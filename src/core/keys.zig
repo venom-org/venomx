@@ -705,6 +705,14 @@ pub const builtin_json =
     \\    "mod+J": { "do": "swap-down", "label": "swap" },
     \\    "mod+K": { "do": "swap-up", "label": "swap" },
     \\    "mod+L": { "do": "swap-right", "label": "swap" },
+    \\    "mod+left": { "do": "focus-left", "label": "focus" },
+    \\    "mod+down": { "do": "focus-down", "label": "focus" },
+    \\    "mod+up": { "do": "focus-up", "label": "focus" },
+    \\    "mod+right": { "do": "focus-right", "label": "focus" },
+    \\    "mod+shift+left": { "do": "swap-left", "label": "swap" },
+    \\    "mod+shift+down": { "do": "swap-down", "label": "swap" },
+    \\    "mod+shift+up": { "do": "swap-up", "label": "swap" },
+    \\    "mod+shift+right": { "do": "swap-right", "label": "swap" },
     \\    "mod+1": { "do": "workspace-1", "label": "workspace n" },
     \\    "mod+2": { "do": "workspace-2", "label": "workspace n" },
     \\    "mod+3": { "do": "workspace-3", "label": "workspace n" },
@@ -2618,7 +2626,11 @@ test "the built-in binds parse, with known actions and no clash" {
     const none = try collect(x, .{}, &.{});
     const km = &none.keymap;
     for ([_][2][]const u8{
-        .{ "alt+h", "focus-left" },        .{ "alt+L", "swap-right" },
+        .{ "alt+h", "focus-left" },         .{ "alt+L", "swap-right" },
+        .{ "alt+left", "focus-left" },      .{ "alt+down", "focus-down" },
+        .{ "alt+up", "focus-up" },          .{ "alt+right", "focus-right" },
+        .{ "alt+shift+left", "swap-left" }, .{ "alt+shift+down", "swap-down" },
+        .{ "alt+shift+up", "swap-up" },     .{ "alt+shift+right", "swap-right" },
         .{
             "alt+3",
             "workspace-3",
@@ -2627,13 +2639,13 @@ test "the built-in binds parse, with known actions and no clash" {
             "alt+shift+3",
             "pane-to-workspace",
         },
-        .{ "alt+#", "pane-to-workspace" }, .{ "alt+t", "open-terminal" },
-        .{ "alt+p", "pane.popup" },        .{ "alt+q", "close-pane" },
+        .{ "alt+#", "pane-to-workspace" },  .{ "alt+t", "open-terminal" },
+        .{ "alt+p", "pane.popup" },         .{ "alt+q", "close-pane" },
         .{
             "alt+v",
             "toggle-pane-float",
         },
-        .{ "alt+z", "zoom" },              .{ "alt+n", "pane.popup" },
+        .{ "alt+z", "zoom" },               .{ "alt+n", "pane.popup" },
         .{
             "alt+<",
             "pane-to-prev-screen",
@@ -2642,7 +2654,7 @@ test "the built-in binds parse, with known actions and no clash" {
             "alt+>",
             "pane-to-next-screen",
         },
-        .{ "alt+/", "all-keys" },          .{ "alt+Q", "quit" },
+        .{ "alt+/", "all-keys" },           .{ "alt+Q", "quit" },
         .{ "alt+,", "pane.popup" },
         .{
             "alt+shift+,",

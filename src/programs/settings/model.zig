@@ -401,7 +401,7 @@ pub fn themeChoices(a: std.mem.Allocator, rows: []Field, listed: Value) !void {
     const themes = json.get(listed, "themes") orelse return;
     if (themes != .array) return;
     const current = json.str(listed, "current") orelse "";
-    var mode: []const u8 = "auto";
+    var mode: []const u8 = "dark";
     for (rows) |*f| if (std.mem.eql(u8, f.key, "theme.mode") and f.value == .string) {
         mode = f.value.string;
     };

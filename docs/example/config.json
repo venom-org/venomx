@@ -116,7 +116,7 @@
   "theme": {
     "dark": "trve",
     "light": "bone",
-    "mode": "auto",
+    "mode": "dark",
     "signal": "orange",
     "transparent": false
   },

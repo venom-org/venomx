@@ -48,14 +48,14 @@ The `theme` object in your config file picks one theme for dark mode, one
 for light mode, and which mode is on:
 
 ```json
-{ "theme": { "dark": "trve", "light": "bone", "mode": "auto", "signal": "orange" } }
+{ "theme": { "dark": "trve", "light": "bone", "mode": "dark", "signal": "orange" } }
 ```
 
 | Key | Default | Meaning |
 |---|---|---|
 | `dark` | `"trve"` | The theme in dark mode: a built-in or a theme file's name |
 | `light` | `"bone"` | The theme in light mode |
-| `mode` | `"auto"` | `"dark"` or `"light"`: which of the two is active. `"auto"` follows your terminal: dark or light as it reports, and dark when it doesn't say |
+| `mode` | `"dark"` | `"dark"` or `"light"`: which of the two is active. `"auto"` follows your terminal: dark or light as it reports, and dark when it doesn't say |
 | `signal` | `"orange"` | The chrome's signal colour (the session block, the focused border): a role, a hue or `#rrggbb` |
 | `transparent` | `false` | Leave the background to your terminal (see below) |
 

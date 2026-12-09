@@ -29,7 +29,8 @@ pub const Settings = struct {
     dark: []const u8 = "trve",
     /// The theme in light mode.
     light: []const u8 = "bone",
-    mode: Mode = .auto,
+    /// Dark by default, whatever the host terminal reports.
+    mode: Mode = .dark,
     /// The chrome's signal colour where a session has no `signal` tag: a
     /// role, a hue or `#rrggbb`.
     signal: []const u8 = "orange",
@@ -262,8 +263,14 @@ test "the theme settings name themes and a colour" {
         "mine",
         (Settings{ .light = "mine", .mode = .light }).active(.dark),
     );
+    // The default is dark, even on a light host.
+    try std.testing.expectEqualStrings("trve", (Settings{ .light = "mine" }).active(.light));
     // auto follows the host's scheme, dark when it gives none.
-    try std.testing.expectEqualStrings("mine", (Settings{ .light = "mine" }).active(.light));
+    try std.testing.expectEqualStrings(
+        "mine",
+        (Settings{ .light = "mine", .mode = .auto }).active(.light),
+    );
+    try std.testing.expectEqualStrings("trve", (Settings{ .mode = .auto }).active(null));
     try std.testing.expectEqualStrings(
         "trve",
         (Settings{ .light = "mine", .mode = .dark }).active(.light),

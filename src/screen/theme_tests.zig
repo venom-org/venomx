@@ -195,8 +195,7 @@ test "theme.mode auto: dark while the host says nothing, light on its CSI ? 997 
     defer themes.deinit();
     var scratch = std.heap.ArenaAllocator.init(a);
     defer scratch.deinit();
-    const settings: chrome_theme.Settings = .{};
-    try expectEqual(chrome_theme.Mode.auto, settings.mode);
+    const settings: chrome_theme.Settings = .{ .mode = .auto };
     try expect(try themes.configure(scratch.allocator(), settings) == null);
     const bindings = d.product.bindings() ++
         .{proto.Binding{ .verb = "events", .handler = proto.VerbHandler.init(&d.events) }} ++
