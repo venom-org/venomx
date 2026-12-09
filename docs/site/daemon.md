@@ -62,7 +62,8 @@ reaps it. All live state is gone after that, unless checkpoints are on.
   closing the last pane leaves the session with one empty workspace and its
   screens on it, showing `alt+t opens a terminal · alt+Q quits`. A session
   ends only when you close it (`alt+s x`, `session remove`), or with its last
-  pane when it was created with `--on-empty remove`.
+  pane when it was created with `--on-empty remove`. Panes started with `run`
+  ignore `--on-exit`: their run decides when they go.
 - **Workspace numbers.** Workspaces have stable numbers in their session
   (1, 2, ...), shown in the status line. Going to a number nobody uses
   (`alt+3`, or `workspace create --number=3`) makes an empty workspace

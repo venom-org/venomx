@@ -218,7 +218,9 @@ The session of step 3 is kept in `$XDG_STATE_HOME/venomx/last-session` (else
 session.
 
 With no session at all (or no server), plain `venomx` makes one, starting
-the server if needed; `venomx attach` fails instead.
+the server if needed; `venomx attach` fails instead. Both need a
+terminal on stdin and stdout, and fail with `unsupported.terminal` (exit 10)
+without one.
 
 A screen starts on a workspace no other screen of the session shows: the one
 its name showed there last, else the lowest-numbered one, else a new empty

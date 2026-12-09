@@ -141,6 +141,9 @@ it the desktop opens a popup on that screen (`pane popup --ticket`), opens a
 drawer there (`drawer toggle --ticket`), moves it (`screen focus --ticket`)
 or opens a pane that belongs to it (`pane open --ticket`).
 
+Registering or removing binds sends a `keys.changed` event, and every
+attached screen reloads its keys on it, so a new bind works at once.
+
 `--bind connection` (the default) drops the binds when the registering
 connection closes, which for a CLI call is at once: a desktop driven from
 the shell uses `--bind daemon`. Its binds then go when its token is revoked,
