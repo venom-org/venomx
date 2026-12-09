@@ -34,8 +34,9 @@ Ghostty's config:
 macos-option-as-alt = true
 ```
 
-`left` makes only the left Option key Alt, so the right one still types
-your layout's characters (`@`, `[`, `{`).
+`true` takes both Option keys. Use `macos-option-as-alt = left` instead to
+make only the left one Alt, so the right one still types your layout's
+characters (`@`, `[`, `{`).
 
 A **bind** is a key sequence and an action. Binds live in **maps**:
 
@@ -107,6 +108,10 @@ All in `root`, shown with `mod` as `alt`:
 | `alt+escape` | `map lock pass` | [Lock mode](#lock-mode) |
 | `alt+p` | `pane.popup` | The [app menu](launcher.md) |
 | `alt+/` | `all-keys` | Searchable list of every key |
+
+A default key no longer reaches the pane. If your shell or editor needs
+`alt+←` and `alt+→` (word moves, say), unbind them with `false` and they go
+to the pane again: `"keys": { "root": { "mod+left": false, "mod+right": false } }`.
 
 ### Shifted keys and keyboard layouts
 
