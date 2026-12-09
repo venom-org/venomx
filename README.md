@@ -44,8 +44,9 @@ is in [Performance](docs/site/performance.md).
 
 ## Install
 
-Each [release](https://github.com/venom-org/venomx/releases/latest) has a static Linux x86_64
-binary, a macOS Apple silicon (arm64) binary and a `sha256sums.txt`. On Linux:
+Each [release](https://github.com/venom-org/venomx/releases/latest) has static Linux binaries
+(x86_64 and arm64), macOS binaries (Apple silicon and Intel, macOS 15 or later) and a
+`sha256sums.txt`. On Linux x86_64 (on arm64, use `venomx-aarch64-linux`):
 
 ```sh
 curl -fsSLO https://github.com/venom-org/venomx/releases/latest/download/venomx-x86_64-linux.tar.gz
@@ -56,13 +57,14 @@ install -m 755 venomx-x86_64-linux/venomx ~/.local/bin/venomx
 
 With Homebrew on Linux, `brew install venom-org/tap/venomx` works too.
 
-On macOS (M1 and later, macOS 13 or later), install it with [Homebrew](https://brew.sh):
+On macOS, install it with [Homebrew](https://brew.sh):
 
 ```sh
 brew install venom-org/tap/venomx
 ```
 
-`brew upgrade` picks up new releases. Without Homebrew:
+`brew upgrade` picks up new releases. Without Homebrew, on Apple silicon (on an Intel Mac, use
+`venomx-x86_64-macos`):
 
 ```sh
 curl -fsSLO https://github.com/venom-org/venomx/releases/latest/download/venomx-aarch64-macos.tar.gz

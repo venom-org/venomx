@@ -5,19 +5,21 @@ order: 1
 
 ## Download
 
-venomx is in alpha. Each release ships two binaries:
+venomx is in alpha. Each release ships four binaries:
 
 | Platform | Download |
 |---|---|
 | Linux x86_64 (static, any distribution) | [venomx-x86_64-linux.tar.gz](https://github.com/venom-org/venomx/releases/latest/download/venomx-x86_64-linux.tar.gz) |
-| macOS on Apple silicon (M1 and later, macOS 13 or later) | [venomx-aarch64-macos.tar.gz](https://github.com/venom-org/venomx/releases/latest/download/venomx-aarch64-macos.tar.gz) |
+| Linux arm64 (static, any distribution) | [venomx-aarch64-linux.tar.gz](https://github.com/venom-org/venomx/releases/latest/download/venomx-aarch64-linux.tar.gz) |
+| macOS on Apple silicon (macOS 15 or later) | [venomx-aarch64-macos.tar.gz](https://github.com/venom-org/venomx/releases/latest/download/venomx-aarch64-macos.tar.gz) |
+| macOS on Intel (macOS 15 or later) | [venomx-x86_64-macos.tar.gz](https://github.com/venom-org/venomx/releases/latest/download/venomx-x86_64-macos.tar.gz) |
 
-Both are listed in
+All four are listed in
 [sha256sums.txt](https://github.com/venom-org/venomx/releases/latest/download/sha256sums.txt).
 Every release, with its notes, is on the
 [releases page](https://github.com/venom-org/venomx/releases).
 
-On Linux:
+On Linux x86_64 (on arm64, replace `x86_64` with `aarch64` throughout):
 
 ```sh
 curl -fsSLO https://github.com/venom-org/venomx/releases/latest/download/venomx-x86_64-linux.tar.gz
@@ -39,7 +41,8 @@ brew install venom-org/tap/venomx
 Homebrew checks the download against the release's sha256, puts `venomx` on your
 `PATH`, and `brew upgrade` picks up new releases. Use the full name
 `venom-org/tap/venomx`, so a different formula named `venomx` can never take its
-place. Without Homebrew:
+place. Without Homebrew, on Apple silicon (on an Intel Mac, replace `aarch64`
+with `x86_64` throughout):
 
 ```sh
 curl -fsSLO https://github.com/venom-org/venomx/releases/latest/download/venomx-aarch64-macos.tar.gz
@@ -50,7 +53,7 @@ mkdir -p ~/.local/bin
 install -m 755 venomx-aarch64-macos/venomx ~/.local/bin/venomx
 ```
 
-The macOS binary is not notarized. Homebrew and `curl` don't mark what they
+The macOS binaries are not notarized. Homebrew and `curl` don't mark what they
 download, so both ways just work. If you download the tarball with a browser
 instead, macOS blocks the binary the first time it runs; clear the quarantine
 flag with `xattr -d com.apple.quarantine ~/.local/bin/venomx`.

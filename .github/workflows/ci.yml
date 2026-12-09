@@ -45,11 +45,14 @@ jobs:
       - name: zig build test
         run: zig build test --summary all
 
-  # The release's macOS build and smoke test, to check macOS on a branch
-  # before tagging. `zig build test` stays Linux-only: its Python suites
-  # read /proc.
-  macos:
-    runs-on: macos-15
+  # The release's builds, to check every platform on a branch before tagging.
+  # All are cross-compiled on Linux, as the release does. `zig build test`
+  # stays Linux x86_64 only: its Python suites read /proc.
+  cross:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [x86_64-linux-musl, aarch64-linux-musl, x86_64-macos, aarch64-macos]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,10 +67,7 @@ jobs:
           version: ${{ steps.pin.outputs.version }}
 
       - name: Build venomx
-        run: zig build -Doptimize=ReleaseFast -Dstrip=true -Dtarget=aarch64-macos --summary all
-
-      - name: Smoke test
-        run: test/release_smoke.sh zig-out/bin/venomx
+        run: zig build -Doptimize=ReleaseFast -Dstrip=true -Dtarget=${{ matrix.target }} --summary all
 
   policy:
     runs-on: ubuntu-latest

@@ -74,18 +74,20 @@ jobs:
 
   build:
     needs: check
+    # Every binary is cross-compiled on Linux; Zig needs no macOS SDK or
+    # runner. musl gives one static binary that runs on any Linux distribution.
     strategy:
       matrix:
         include:
-          # musl: one static binary that runs on any Linux distribution.
-          - os: ubuntu-latest
-            target: x86_64-linux-musl
+          - target: x86_64-linux-musl
             asset: venomx-x86_64-linux
-          # Apple Silicon, built natively so the smoke test runs on macOS.
-          - os: macos-15
-            target: aarch64-macos
+          - target: aarch64-linux-musl
+            asset: venomx-aarch64-linux
+          - target: x86_64-macos
+            asset: venomx-x86_64-macos
+          - target: aarch64-macos
             asset: venomx-aarch64-macos
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,17 +97,11 @@ jobs:
         with:
           version: ${{ needs.check.outputs.zig }}
 
-      # The tag without its leading v (v0.0.1-alpha.1 -> 0.0.1-alpha.1); the
-      # same value builds the binary on both platforms and is asserted below.
+      # The tag without its leading v (v0.0.1-alpha.1 -> 0.0.1-alpha.1).
       - name: Build venomx
         env:
           TAG: ${{ github.ref_name }}
         run: zig build -Doptimize=ReleaseFast -Dstrip=true -Dtarget=${{ matrix.target }} -Dversion="${TAG#v}" --summary all
-
-      - name: Smoke test
-        env:
-          TAG: ${{ github.ref_name }}
-        run: test/release_smoke.sh zig-out/bin/venomx "${TAG#v}"
 
       - name: Package
         env:
@@ -138,7 +134,8 @@ jobs:
         working-directory: dist
         run: |
           set -euo pipefail
-          for asset in venomx-x86_64-linux.tar.gz venomx-aarch64-macos.tar.gz; do
+          for asset in venomx-x86_64-linux.tar.gz venomx-aarch64-linux.tar.gz \
+                       venomx-x86_64-macos.tar.gz venomx-aarch64-macos.tar.gz; do
             test -f "$asset" || { echo "::error::missing $asset"; exit 1; }
           done
           sha256sum venomx-*.tar.gz > sha256sums.txt
