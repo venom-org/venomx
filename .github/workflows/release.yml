@@ -147,7 +147,9 @@ jobs:
       # serves whichever release is marked latest. A pre-release tag (one with
       # a '-', like v0.0.2-alpha.1) is marked latest only while there is no
       # stable release yet; after that it is published as a pre-release and
-      # latest stays on the newest stable release.
+      # latest stays on the newest stable release. A stable release is one
+      # whose tag has no '-': the pre-releases published before it are full
+      # releases on GitHub, so the release's own pre-release flag cannot tell.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -157,7 +159,8 @@ jobs:
           kind=(--latest)
           if [[ "$TAG" == *-* ]]; then
             stable="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts \
-              --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')"
+              --limit 1000 --json tagName \
+              --jq '[.[].tagName | select(contains("-") | not)] | first // ""')"
             if [ -n "$stable" ]; then
               kind=(--prerelease --latest=false)
             fi
