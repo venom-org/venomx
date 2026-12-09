@@ -16,6 +16,7 @@ pub const key_line = @import("key_line.zig");
 pub const layout = @import("layout.zig");
 pub const leader_overlay = @import("leader_overlay.zig");
 pub const log = @import("log.zig");
+pub const NewSessionBox = @import("NewSessionBox.zig");
 pub const overlays = @import("overlays.zig");
 pub const pane_border = @import("pane_border.zig");
 pub const pane_draw = @import("pane_draw.zig");
@@ -48,6 +49,7 @@ test {
     _ = @import("layout.zig");
     _ = @import("leader_overlay.zig");
     _ = @import("log.zig");
+    _ = @import("NewSessionBox.zig");
     _ = @import("overlays.zig");
     _ = @import("pane_border.zig");
     _ = @import("pane_draw.zig");

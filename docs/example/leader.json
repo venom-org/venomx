@@ -49,6 +49,7 @@
       "s s": {"do": "session-picker", "label": "sessions"},
       "s r": {"do": "rename-session", "label": "rename session"},
       "s n": {"do": "new-session", "label": "new session"},
+      "s N": {"do": "new-session-options", "label": "new session with options"},
       "s x": {"do": "close-session", "label": "close session"},
       ":": {"do": "command-prompt", "label": "command"},
       "Q": {"do": "map lock pass", "label": "lock", "section": "system"},

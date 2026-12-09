@@ -100,6 +100,7 @@ All in `root`, shown with `mod` as `alt`:
 | `alt+w`, then `w` / `r` / `n` / `x` | `workspace-picker` / `rename-workspace` / `new-workspace` / `close-workspace` | Pick a workspace from a list (`1`-`9` go to one, `ctrl+r` renames the selected one, `ctrl+x` twice closes it), rename the current one (`enter` renames, `esc` cancels), new workspace, close the workspace |
 | `alt+w`, then `s` / `1`-`9` | `swap-screens` / `workspace-here` | Exchange workspaces with the next screen; bring workspace n to this screen |
 | `alt+s`, then `s` / `r` / `n` / `x` / `d` | `session-picker` / `rename-session` / `new-session` / `close-session` / `detach` | Pick a session from a list and switch every screen of this session to it (`alt+enter`: this screen only; `ctrl+r` renames the selected one, `ctrl+x` closes it, `ctrl+n` makes a new one), rename the current session, a new session with a shell that this screen switches to, close the session (one with panes asks first: `y` closes, `esc` keeps), detach |
+| `alt+s`, then `N` | `new-session-options` | A new session, after a box asks for its name and the working directory of its shell. The directory starts as the focused pane's, and `~` starts at your home. `tab` (or `up` / `down`) moves between the two lines, `enter` makes the session and switches this screen to it, `esc` cancels. A directory that is not absolute is refused in the box. One the server cannot enter is refused too, and no session is made. The session is tagged `root` with the directory, as the app menu's folder sessions are. An empty name or directory keeps the `new-session` defaults |
 | `alt+D` | `detach` | Detach this screen in one key, as `alt+s d` does; also in a [raw attach](#raw-attach) |
 | `alt+n` | `pane.popup` | The [notification centre](notifications.md#the-notification-centre) |
 | `alt+,` | `pane.popup` | [Settings](configuration.md#the-settings-popup): every config key, changed live |
@@ -333,7 +334,7 @@ popup lists its keys this way instead of in its box: the key line then shows
 the popup's title, or the pane's `mode` tag when set, and only those keys. `keys list --pane`
 lists a pane's hints, and every `keys list` the `keys.app` entries and the
 fixed keys of venomx's own surfaces (copy mode and its search line, the
-command prompt, the pickers, the rename box and the confirms), which the
+command prompt, the pickers, the rename and new-session boxes and the confirms), which the
 every-key menu lists too.
 
 A popup that asks for a key to record (the settings popup rebinding one)

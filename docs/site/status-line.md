@@ -101,7 +101,7 @@ tag or an unknown name is `muted`). The workspace list shows that mark after
 the workspace's name too, unless a pane there needs you (`▲`).
 
 Every floating surface (the which-key menu, pickers, the command prompt,
-confirms, the rename box, popups and floats) has one frame: a rounded border
+confirms, the rename and new-session boxes, popups and floats) has one frame: a rounded border
 on the raised ground, in the signal colour while it has the focus and in the
 rule colour otherwise, with one cell of padding inside. Its top line holds
 only the surface's name on the left and a count or a state on the right:
@@ -110,7 +110,7 @@ named by its preset or `--title` (the app menu is `apps`), else by its
 pane's title, never by a pane ID, and shows its `note` tag on the right. The
 menu, pickers, the prompt, confirms, rename and popups dim what is behind
 them; floats and toasts do not. Pickers take half the width and height of
-the pane area (all of it under 100 columns); confirms and the rename box are
+the pane area (all of it under 100 columns); confirms and the rename and new-session boxes are
 48 columns wide; the which-key menu spans the width above the key line.
 
 | Segment | Shows |

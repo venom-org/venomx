@@ -237,6 +237,88 @@ test "leader s s: the session picker lists sessions, typing filters, enter re-at
     try expect(one.app.quit != null);
 }
 
+/// Whether the screen has a queued request for `verb` whose params hold `part`.
+fn queued(c: *Screen, verb: []const u8, part: []const u8) bool {
+    for (c.app.requests.items) |r| if (std.mem.eql(u8, r.verb, verb) and
+        std.mem.indexOf(u8, r.params, part) != null) return true;
+    return false;
+}
+
+test "leader s N: the new-session box makes a named session whose shell starts in the cwd" {
+    var scene = try harness.Scene.init(80, 24);
+    defer scene.deinit();
+    const d = scene.d;
+    const one = &scene.screen;
+    one.app.home = "/";
+
+    // Name first; the focused pane reports no directory, so cwd is empty.
+    _ = try one.app.feedInput("\x02sN");
+    try expect(one.app.new_session_box != null);
+    try expect(try screenHas(one, "new session"));
+    try expect(try screenHas(one, "the server's working directory"));
+
+    // A relative cwd is refused in the box: nothing is sent.
+    _ = try one.app.feedInput("api\ttmp\r");
+    try expect(one.app.new_session_box != null);
+    try expect(try screenHas(one, "cwd: an absolute path"));
+    try expect(!queued(one, "session.create", ""));
+
+    // `~` starts at home; esc would have cancelled, enter makes it.
+    _ = try one.app.feedInput("\x15~/tmp\r");
+    try expect(one.app.new_session_box == null);
+    try expect(queued(one, "session.create", "\"name\":\"api\""));
+    try harness.answerFirst(d, &scene.conn, &one.app);
+    try expect(queued(one, "session.tag", "{\"key\":\"root\",\"value\":\"/tmp\"}"));
+    try expect(queued(one, "workspace.create", "\"cwd\":\"/tmp\""));
+    try harness.answer(d, &scene.conn, &one.app, .{});
+    try expectEqualStrings("s1", one.app.switch_to.?);
+
+    var list = try harness.okValue(d, &scene.conn, "session.list", "{}");
+    defer list.deinit();
+    const made = list.value.object.get("ok").?.object.get("sessions").?.array.items[1];
+    try expectEqualStrings("api", made.object.get("name").?.string);
+    const tag = made.object.get("tags").?.array.items[0].object;
+    try expectEqualStrings("root", tag.get("key").?.string);
+    try expectEqualStrings("/tmp", tag.get("value").?.string);
+}
+
+test "leader s N: the cwd line starts at the focused pane's directory, never another host's" {
+    var scene = try harness.Scene.init(80, 24);
+    defer scene.deinit();
+    const one = &scene.screen;
+    one.app.home = "/home/u";
+    one.app.local_host = "box";
+    const p0 = try harness.paneLive(&one.app, one.app.focus.?, 40, 10);
+
+    try p0.stream.vt.?.feed("\x1b]7;file://box/home/u/src\x07");
+    _ = try one.app.feedInput("\x02sN");
+    try expectEqualStrings("~/src", one.app.new_session_box.?.cwd.items);
+    _ = try one.app.feedInput("\x1b");
+    try one.app.flushEscape();
+    try expect(one.app.new_session_box == null);
+
+    try p0.stream.vt.?.feed("\x1b]7;file://other/srv\x07");
+    _ = try one.app.feedInput("\x02sN");
+    try expectEqualStrings("", one.app.new_session_box.?.cwd.items);
+}
+
+test "leader s N: a cwd the server cannot enter leaves no session behind" {
+    var scene = try harness.Scene.init(80, 24);
+    defer scene.deinit();
+    const d = scene.d;
+    const one = &scene.screen;
+
+    _ = try one.app.feedInput("\x02sN\t/no/such/dir\r");
+    try harness.answer(d, &scene.conn, &one.app, .{});
+    try expect(one.app.switch_to == null);
+    try expect(try screenHas(one, "new-session: not_found.cwd"));
+
+    var list = try harness.okValue(d, &scene.conn, "session.list", "{}");
+    defer list.deinit();
+    const sessions = list.value.object.get("ok").?.object.get("sessions").?.array.items;
+    try expectEqual(@as(usize, 1), sessions.len);
+}
+
 test "the quit confirm counts the panes that end: one pane ends, three panes end" {
     var scene = try harness.Scene.init(80, 24);
     defer scene.deinit();

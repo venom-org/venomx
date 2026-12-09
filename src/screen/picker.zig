@@ -529,7 +529,11 @@ fn workspaceKey(self: *App, k: term.Input.Key, act: ?surface_keys.Picker) !void 
 pub fn openSessions(self: *App, ok: Value) !void {
     // A late reply must not cover the prompt or another picker, or reopen
     // one (`leader s` twice asks twice), or outlive a pending quit.
-    if (self.picker != null or self.rename != null or self.prompt.line != null or self.quit != null)
+    if (self.picker != null or
+        self.rename != null or
+        self.new_session_box != null or
+        self.prompt.line != null or
+        self.quit != null)
         return;
 
     const list = json.get(ok, "sessions") orelse return;
