@@ -278,7 +278,7 @@ pub const descriptions = [_]cfg.FieldPolicy{
 
     .{ .key = "theme.dark", .description = "The theme used when the mode is dark." },
     .{ .key = "theme.light", .description = "The theme used when the mode is light." },
-    .{ .key = "theme.mode", .description = "Dark, light, or auto: follow your terminal." },
+    .{ .key = "theme.mode", .description = "Dark (the default), light, or auto: follow your terminal." },
     .{
         .key = "theme.signal",
         .description = "The signal colour: focus, the selection bar and the mode chip. A colour " ++

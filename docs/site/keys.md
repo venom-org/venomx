@@ -23,7 +23,19 @@ it reconnects for up to five seconds and resumes each pane where it left off.
 venomx takes the keys it has bound; every other key goes to the focused pane.
 There is no prefix: every default is a direct **`mod`** chord, and `mod` is
 `alt`. `alt` keys reach venomx in every terminal; on macOS set Option to act
-as Meta.
+as Meta (or Alt) in your terminal.
+
+In Ghostty on macOS, Option is Alt by default only with a US keyboard
+layout. With any other layout, Option types your layout's characters and
+venomx never sees the `mod` keys (`ctrl+alt` ones included). Add this to
+Ghostty's config:
+
+```text
+macos-option-as-alt = true
+```
+
+`left` makes only the left Option key Alt, so the right one still types
+your layout's characters (`@`, `[`, `{`).
 
 A **bind** is a key sequence and an action. Binds live in **maps**:
 
@@ -66,8 +78,8 @@ All in `root`, shown with `mod` as `alt`:
 
 | Key | Action | What it does |
 |---|---|---|
-| `alt+h j k l` | `focus-left` ... `focus-right` | Move focus; `alt+h` / `alt+l` past the edge focus the session's [drawer](desktops.md) on that side |
-| `alt+H J K L` | `swap-left` ... `swap-right` | Swap the focused pane with its neighbour |
+| `alt+h j k l`, `alt+←↓↑→` | `focus-left` ... `focus-right` | Move focus; `alt+h` / `alt+l` (`alt+←` / `alt+→`) past the edge focus the session's [drawer](desktops.md) on that side |
+| `alt+H J K L`, `alt+shift+←↓↑→` | `swap-left` ... `swap-right` | Swap the focused pane with its neighbour |
 | `alt+1`-`9` | `workspace-1` ... | Switch workspace (an unused number starts it empty) |
 | `alt+shift+1`-`9` | `pane-to-workspace` | Move the focused pane to that workspace; the screen stays unless it [follows](#moving-a-pane-to-a-workspace) |
 | `` alt+` `` | `workspace-last` | Back to the workspace this screen showed before |

@@ -108,8 +108,9 @@ keeps its default.
 
 **`theme`** picks the dark and the light theme, which one is on, the
 signal colour, and whether the background is your terminal's: `{ "dark":
-"trve", "light": "bone", "mode": "auto", "signal": "orange", "transparent":
-false }`. `auto` follows your terminal's dark or light. Either theme can be
+"trve", "light": "bone", "mode": "dark", "signal": "orange", "transparent":
+false }`: dark `trve` by default, whatever your terminal shows; `"mode":
+"auto"` follows your terminal's dark or light instead. Either theme can be
 any built-in (Catppuccin, Tokyo Night, gruvbox and Rosé Pine among them) or
 one of your own theme files in `themes/` beside the config file. See
 [Themes](themes.md).

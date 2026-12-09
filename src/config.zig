@@ -148,7 +148,8 @@ test "the example config parses and is valid" {
         std.debug.print("docs/example/config.json: {s}: {s}\n", .{ v.key, v.code });
         return error.InvalidConfig;
     }
-    try std.testing.expectEqualStrings("bone", config.theme.active(.light));
+    // Dark mode: trve even on a light host.
+    try std.testing.expectEqualStrings("trve", config.theme.active(.light));
     try std.testing.expectEqualStrings("trve", config.theme.active(null));
 }
 
@@ -198,7 +199,7 @@ test "config check rejects a bad notify rule by its key, and a set elsewhere kee
         .{ .io = std.testing.io, .path = path, .validate = validate },
     );
     defer store.deinit();
-    _ = try store.set("theme.mode", "dark");
+    _ = try store.set("theme.mode", "light");
     const bytes = try tmp.dir.readFileAlloc(
         std.testing.io,
         "config.json",
@@ -210,7 +211,7 @@ test "config check rejects a bad notify rule by its key, and a set elsewhere kee
     const alpha = std.mem.indexOf(u8, bytes, "alpha").?;
     const mid = std.mem.indexOf(u8, bytes, "\"mid\"").?;
     try std.testing.expect(zeta < alpha and alpha < mid);
-    try std.testing.expect(std.mem.indexOf(u8, bytes, "\"dark\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "\"light\"") != null);
 
     // A rule with no effect, and one with an unknown origin.
     try tmp.dir.writeFile(
