@@ -62,7 +62,7 @@ jobs:
             exit 1
           fi
 
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - uses: venom-org/setup-zig@54b455cef23db6ee7974704f26b7e6751d448d6a # v2.2.1 on node24
         with:
           version: ${{ steps.pin.outputs.version }}
 
@@ -93,7 +93,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - uses: venom-org/setup-zig@54b455cef23db6ee7974704f26b7e6751d448d6a # v2.2.1 on node24
         with:
           version: ${{ needs.check.outputs.zig }}
 

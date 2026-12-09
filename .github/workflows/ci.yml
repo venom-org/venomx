@@ -32,7 +32,7 @@ jobs:
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - uses: venom-org/setup-zig@54b455cef23db6ee7974704f26b7e6751d448d6a # v2.2.1 on node24
         with:
           version: ${{ steps.pin.outputs.version }}
 
@@ -62,7 +62,7 @@ jobs:
         id: pin
         run: echo "version=$(tr -d '[:space:]' < .zigversion)" >> "$GITHUB_OUTPUT"
 
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - uses: venom-org/setup-zig@54b455cef23db6ee7974704f26b7e6751d448d6a # v2.2.1 on node24
         with:
           version: ${{ steps.pin.outputs.version }}
 
