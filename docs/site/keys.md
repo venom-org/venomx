@@ -38,6 +38,19 @@ macos-option-as-alt = true
 make only the left one Alt, so the right one still types your layout's
 characters (`@`, `[`, `{`).
 
+Ghostty on macOS also binds `alt+←` and `alt+→` to word moves by default:
+it sends `esc b` and `esc f` for them, so venomx sees `alt+b` and `alt+f`
+and `alt+←` / `alt+→` don't move focus. `macos-option-as-alt` doesn't change
+this. Unbind them in Ghostty's config too:
+
+```text
+keybind = alt+left=unbind
+keybind = alt+right=unbind
+```
+
+Outside venomx, `alt+←` and `alt+→` then no longer move by word at a shell
+prompt; bind your shell's word moves to them if you want that back.
+
 A **bind** is a key sequence and an action. Binds live in **maps**:
 
 - `root` is always on and holds the defaults below.
