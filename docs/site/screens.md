@@ -79,6 +79,10 @@ the size of the screen that typed last), set
 "screens": { "same_workspace": "mirror" }
 ```
 
+A screen draws a pane larger than its rectangle cropped around the cursor,
+and a smaller one letterboxed. An empty session or workspace, and a pane the
+screen may not read, show as a state instead of disappearing.
+
 ## Pinning workspaces to screens
 
 Config can pin workspaces to screens, by screen name, as
@@ -207,6 +211,11 @@ joins, first match wins:
 2. the session its name showed last, if it is still there (see below);
 3. the session a screen of yours attached to last;
 4. the newest session.
+
+The session of step 3 is kept in `$XDG_STATE_HOME/venomx/last-session` (else
+`~/.local/state/venomx/last-session`), with the server it belongs to;
+`venomx doctor` warns when the file names another server or a removed
+session.
 
 With no session at all (or no server), plain `venomx` makes one, starting
 the server if needed; `venomx attach` fails instead.

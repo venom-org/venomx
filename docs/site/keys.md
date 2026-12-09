@@ -130,7 +130,10 @@ of a US layout. On another layout, bind the characters your
 shifted digits type (`alt+"` for `alt+shift+2` on a German one) in
 `keys.root`. On a German layout without the protocol, `alt+shift+6` types
 `alt+&` and moves the pane to workspace 7, and `alt+shift+8` types `alt+(`
-and moves it to workspace 9.
+and moves it to workspace 9. Without the protocol an `alt` chord and many
+other keys arrive as an Escape byte and more, so a lone Escape byte from the
+terminal waits 25 ms for the rest of a possible sequence before it goes to
+the pane.
 
 The `shift+` spelling coming first has a cost on a non-US layout with the
 protocol: a key typed with shift runs the `shift+` bind of its key, not the

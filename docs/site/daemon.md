@@ -70,7 +70,10 @@ reaps it. All live state is gone after that, unless checkpoints are on.
   screen ever shows stays until `workspace remove`.
 - **`pane kill`** sends a signal (SIGHUP by default) to the pane's process
   group, then SIGKILL after `--grace-ms` (2000), and answers once the process
-  is reaped. `--remove=true` removes the pane in the same step.
+  is reaped. `--remove=true` removes the pane in the same step. If the
+  process is still alive a second after SIGKILL, the call fails with
+  `timeout.terminate` (exit 7) and nothing is removed. Cancelling the call
+  or disconnecting ends the request, not the termination.
 - **Recursive removal**, `workspace remove` or `session remove` with
   `--recursive=true`, terminates every live pane under one shared deadline
   and removes the whole subtree at once. `workspace remove` on a session's

@@ -159,6 +159,10 @@ format and make a click on it open a calendar; show the git branch, if
 something tagged the pane with it; add a fixed segment of your own; hide a
 segment; and give another product's segment a click.
 
+The older `status.hide` and `status.priority` keys are gone: `config check`
+rejects them with `invalid_params.config_key`. Use a `segments` entry with
+`"show": false` or `priority` instead.
+
 ### Styles
 
 `style` (and `--style`) is a theme colour name: a role (`ok`, `warn`,

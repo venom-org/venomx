@@ -114,6 +114,15 @@ $ venomx workspace apply --session s0 --name build --json --tree '{"axis":"cols"
 {"workspace":"w1","session":"s0","panes":[{"path":"0","pane":"p2"},{"path":"1.0","pane":"p3"},{"path":"1.1","pane":"p4","stashed":true}]}
 ```
 
+`workspace get` returns the tree the other way round, as a flat preorder list
+of `nodes`: `{"kind":"pane","pane":"p2"}` leaves and
+`{"kind":"split","axis":"cols","first":1,"second":2}` branches, whose `first`
+and `second` index into the list. A split carries `ratio` only when its
+shares are not equal. A split puts the existing pane first and the new pane
+second; removing a pane collapses its parent. The workspace's `revision`
+starts at 1 and goes up with every change to its tree, and
+`workspace.layout_changed` events carry the same `nodes`.
+
 `pane open` starts an app without saying where, and venomx places it:
 
 ```console
@@ -273,6 +282,26 @@ server. With [shell integration](getting-started.md#shell-integration) or a
 program that speaks OSC 133, panes also report `command.started` and
 `command.finished` with the exit code. Programs can report their own status
 with OSC 7501.
+
+Filters match resources exactly: a session filter does not include that
+session's workspaces and panes. To see new workspaces, filter on
+`--types '["workspace.*"]'` with no resource filter. Lifecycle events come in
+a fixed order:
+
+- `workspace create`: `workspace.created`, then `pane.created`.
+- `pane split`: `pane.created`, then `workspace.layout_changed`.
+- Removing a pane: `pane.removed`, then `workspace.layout_changed`.
+- Recursive removal: for each workspace in ID order, each pane's
+  `pane.removed` in ID order, then `workspace.removed`; `session.removed`
+  last.
+- A pane being killed fires `pane.terminating` first. A pane removed by its
+  `on_exit` policy fires `pane.exited`, then `pane.removed` with
+  `reason: "on_exit"`; a workspace or session that empties and goes with it
+  fires its `*.removed` with `reason: "empty"`.
+
+`pane.created` carries the pane's tags. `venomx protocol --json` lists every
+verb and event of the build you run, without a server; `venomx protocol get
+--json` asks the running server.
 
 A screen is one attached terminal. `venomx screen list --json` lists the
 screens you can read: id (`scr0`), name (`venomx attach --name left`, else
