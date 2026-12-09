@@ -107,6 +107,8 @@ fn commandSummary(c: keys.Command) []const u8 {
             .rename_session => return "rename the current session",
             .close_session => return "close the current session; one with panes asks first",
             .new_session => return "a new session with a shell; this screen switches to it",
+            .new_session_options => return "a new session, asking first for its name and the " ++
+                "shell's working directory",
             .quit => return "stop the server: every pane ends; asks first while panes run",
             .scroll_line_up => return "scroll up a line",
             .scroll_line_down => return "scroll down a line",

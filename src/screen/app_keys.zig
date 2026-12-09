@@ -99,6 +99,7 @@ pub fn keyEvent(self: *App, k: term.Input.Key) !void {
             try self.suppress(k.codepoint);
             return switch (box) {
                 .rename => self.renameKey(k),
+                .new_session => self.newSessionKey(k),
                 .picker => pickers.key(self, k),
                 .prompt => self.promptKey(k),
                 .confirm => self.confirmKey(k),
@@ -790,6 +791,10 @@ pub fn keyLine(self: *App, a: std.mem.Allocator) !key_line.Line {
     if (self.rename) |r| return .{
         .name = r.title(),
         .hints = try key_line.surfaceHints(a, surface_keys.surface("rename").?.keys, false),
+    };
+    if (self.new_session_box != null) return .{
+        .name = "new session",
+        .hints = try key_line.surfaceHints(a, surface_keys.surface("new session").?.keys, false),
     };
 
     var state: key_line.State = .{

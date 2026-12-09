@@ -245,6 +245,9 @@ pub const Local = enum {
     close_session,
     /// A new session with a shell; this screen switches to it.
     new_session,
+    /// The same, after a box asks for the session's name and the
+    /// shell's working directory.
+    new_session_options,
     /// List the keys, by opening the leader popup now.
     all_keys,
     /// On the newest toast: open it (focus the pane it is about), dismiss
@@ -624,6 +627,7 @@ pub const Section = enum {
                 .rename_session,
                 .close_session,
                 .new_session,
+                .new_session_options,
                 .session_next,
                 .session_prev,
                 .session_next_here,
@@ -774,6 +778,7 @@ pub const builtin_json =
     \\    "mod+s s": { "do": "session-picker", "label": "sessions" },
     \\    "mod+s r": { "do": "rename-session", "label": "rename session" },
     \\    "mod+s n": { "do": "new-session", "label": "new session" },
+    \\    "mod+s N": { "do": "new-session-options", "label": "new session with options" },
     \\    "mod+s x": { "do": "close-session", "label": "close session" },
     \\    "mod+s d": { "do": "detach", "label": "detach" },
     \\    "mod+;": { "do": "command-prompt", "label": "command" },

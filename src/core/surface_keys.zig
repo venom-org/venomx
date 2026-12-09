@@ -214,6 +214,20 @@ pub const rename = [_]Entry(Rename){
     .{ .key = "ctrl+u", .act = .clear, .label = "clear" },
 };
 
+/// The new-session box: typing edits the line that has the cursor.
+pub const NewSession = enum { create, cancel, switch_field, delete, clear };
+
+pub const new_session = [_]Entry(NewSession){
+    .{ .key = "enter", .act = .create, .label = "create", .hint = true },
+    .{ .key = "escape", .act = .cancel, .label = "cancel", .hint = true },
+    .{ .key = "tab", .act = .switch_field, .label = "name/cwd", .hint = true },
+    .{ .key = "shift+tab", .act = .switch_field, .label = "name/cwd" },
+    .{ .key = "up", .act = .switch_field, .label = "name/cwd" },
+    .{ .key = "down", .act = .switch_field, .label = "name/cwd" },
+    .{ .key = "backspace", .act = .delete, .label = "delete" },
+    .{ .key = "ctrl+u", .act = .clear, .label = "clear" },
+};
+
 /// The quit and session close confirms: other keys are swallowed.
 pub const Confirm = enum { yes, keep };
 
@@ -270,6 +284,7 @@ pub const surfaces = [_]Surface{
     .{ .name = "workspaces", .keys = listed(Picker, &workspace_picker) },
     .{ .name = "sessions", .keys = listed(Picker, &session_picker) },
     .{ .name = "rename", .keys = listed(Rename, &rename) },
+    .{ .name = "new session", .keys = listed(NewSession, &new_session) },
     .{ .name = "quit", .keys = listed(Confirm, &quit_confirm) },
     .{ .name = "close session", .keys = listed(Confirm, &session_close_confirm) },
     .{ .name = "close pane", .keys = listed(ClosePane, &close_pane) },
@@ -306,6 +321,7 @@ test "surface keys: every key parses, and the first entry for a key wins" {
         .{ Picker, &workspace_picker },
         .{ Picker, &session_picker },
         .{ Rename, &rename },
+        .{ NewSession, &new_session },
         .{ Confirm, &quit_confirm },
         .{ Confirm, &session_close_confirm },
         .{ ClosePane, &close_pane },

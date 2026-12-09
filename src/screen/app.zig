@@ -35,10 +35,12 @@ const pick_list = @import("../ui/root.zig").pick_list;
 const notify_history = @import("../ui/root.zig").notify_history;
 const surface_frame = @import("surface_frame.zig");
 const styles = @import("style.zig");
+const NewSessionBox = @import("NewSessionBox.zig");
 const surface_rows = @import("../ui/root.zig").surface_rows;
 const fangs = @import("fangs.zig");
 const pane_text = @import("pane_text.zig");
 const pane_name = @import("../core/root.zig").pane_name;
+const cwd_report = @import("../core/root.zig").cwd_report;
 const host_title = @import("host/root.zig").title;
 const top_line = @import("top_line.zig");
 const pickers = @import("picker.zig");
@@ -542,7 +544,7 @@ const Keyboard = struct {
 /// focus flips cannot hold input forever. A cause the run has not timed,
 /// or a snapshot `tick` has not seen, restarts it however long the run.
 /// A box over the panes that takes the keys while it is open.
-pub const Modal = enum { rename, picker, prompt, confirm, session_close };
+pub const Modal = enum { rename, new_session, picker, prompt, confirm, session_close };
 
 pub const Hold = struct {
     pub const Cause = enum { topology, attaching, snapshot, discarding, no_vt };
@@ -774,8 +776,13 @@ pub const App = struct {
     confirm: ?[]u8 = null,
     /// The session whose close waits on its confirm float.
     session_close: ?SessionClose = null,
+    /// The open new-session box (`new-session-options`).
+    new_session_box: ?NewSessionBox = null,
     /// The session `new-session` created, until its first workspace answers.
     new_session: ?[]u8 = null,
+    /// The working directory the next `new-session` starts its shell in and
+    /// tags as the session's root; null for the server's default.
+    new_session_cwd: ?[]u8 = null,
     /// The session the user picked: the transport re-attaches to it.
     switch_to: ?[]u8 = null,
     /// The pane to focus in `switch_to` (`screen.focus`).
@@ -937,7 +944,9 @@ pub const App = struct {
         if (self.rename) |*r| r.deinit(self.a);
         if (self.confirm) |x| self.a.free(x);
         if (self.session_close) |x| x.deinit(self.a);
+        if (self.new_session_box) |*b| b.deinit(self.a);
         if (self.new_session) |x| self.a.free(x);
+        if (self.new_session_cwd) |x| self.a.free(x);
         if (self.switch_to) |x| self.a.free(x);
         if (self.switch_focus) |x| x.deinit(self.a);
         if (self.jump_pane) |x| self.a.free(x);
@@ -972,6 +981,7 @@ pub const App = struct {
     /// the one that gets them first.
     pub fn modal(self: *const App) ?Modal {
         if (self.rename != null) return .rename;
+        if (self.new_session_box != null) return .new_session;
         if (self.picker != null) return .picker;
         if (self.prompt.line != null) return .prompt;
         if (self.confirm != null) return .confirm;
@@ -2690,6 +2700,7 @@ pub const App = struct {
             .mouse => |m| {
                 if (self.picker) |*p| if (p.kind == .keys and
                     self.rename == null and
+                    self.new_session_box == null and
                     self.confirm == null and
                     self.session_close == null)
                 {
@@ -2942,7 +2953,10 @@ pub const App = struct {
             self.paste = null;
         }
         // A paste in the local command prompt is consumed but never executed.
-        if (self.prompt.line != null or self.picker != null or self.rename != null) return;
+        if (self.prompt.line != null or
+            self.picker != null or
+            self.rename != null or
+            self.new_session_box != null) return;
         const p = self.focused() orelse return;
         if (!canInput(p)) return;
         const bracketed = (try p.stream.vt.?.inputModes()).bracketed_paste;
@@ -3176,6 +3190,7 @@ pub const App = struct {
             },
             .quit => try self.quitServer(),
             .new_session => try self.newSession(),
+            .new_session_options => try self.openNewSessionBox(),
             .all_keys => try self.openKeysPicker(),
             .notify_open => try toast_stack.newestToast(self, .open),
             .notify_dismiss => try toast_stack.newestToast(self, .dismiss),
@@ -4091,17 +4106,40 @@ pub const App = struct {
     /// to it once the workspace is there.
     pub fn newSession(self: *App) !void {
         if (self.target != .session) return self.needSession("new-session");
-        try self.requestKeyed("session.create", .new_session, .{ .name = "" });
+        try self.createSession("", null);
+    }
+
+    /// `session.create` named `name`; its shell starts in `cwd`, which also
+    /// becomes its `root` tag (null: the server's default). It owns `cwd`
+    /// once it returns without an error.
+    fn createSession(self: *App, name: []const u8, cwd: ?[]u8) !void {
+        try self.requestKeyed("session.create", .new_session, .{ .name = name });
+        if (self.new_session_cwd) |old| self.a.free(old);
+        self.new_session_cwd = cwd;
     }
 
     fn newSessionReply(self: *App, verb: []const u8, v: Value) !void {
         const err = errorCode(v);
         if (std.mem.eql(u8, verb, "session.create")) {
+            const cwd = self.new_session_cwd;
+            self.new_session_cwd = null;
+            defer if (cwd) |x| self.a.free(x);
             if (err) |code| return self.say("new-session: {s}", .{code});
             const sid = json.str(json.get(v, "ok") orelse return, "session") orelse return;
             if (sid.len == 0) return;
             try ac.setOwned(self.a, &self.new_session, sid);
-            return self.openShell("workspace.create", .new_session, .{ .session = sid });
+            if (cwd) |root| {
+                const Tag = struct { key: []const u8, value: []const u8 };
+                try self.request(
+                    "session.tag",
+                    .{ .session = sid, .set = &[_]Tag{.{ .key = "root", .value = root }} },
+                );
+            }
+            return self.openShell(
+                "workspace.create",
+                .new_session,
+                .{ .session = sid, .cwd = cwd },
+            );
         }
         const sid = self.new_session orelse return;
         defer self.a.free(sid);
@@ -4537,18 +4575,128 @@ pub const App = struct {
             },
             .delete => pick_list.backspace(line),
             .clear => line.clearRetainingCapacity(),
-        } else if (k.mods.ctrl or k.mods.alt) {
-            return;
-        } else if (k.text) |t| {
-            if (t.len > 0 and line.items.len + t.len <= RenameBox.max)
-                try line.appendSlice(self.a, t);
-        } else {
-            const c = keyChar(k);
-            if (c >= 0x20 and c < 0x7f and line.items.len < RenameBox.max)
-                try line.append(self.a, @intCast(c));
-        }
+        } else try self.typeInto(line, RenameBox.max, k);
 
         self.dirty = true;
+    }
+
+    /// A typed key's text appended to a box's input `line`, while it stays
+    /// within `max` bytes; a key with ctrl or alt types nothing.
+    fn typeInto(self: *App, line: *std.ArrayList(u8), max: usize, k: term.Input.Key) !void {
+        if (k.mods.ctrl or k.mods.alt) return;
+        if (k.text) |t| {
+            if (t.len > 0 and line.items.len + t.len <= max) try line.appendSlice(self.a, t);
+            return;
+        }
+        const c = keyChar(k);
+        if (c >= 0x20 and c < 0x7f and line.items.len < max) try line.append(self.a, @intCast(c));
+    }
+
+    /// `new-session-options`: the new-session box, its cwd line holding the
+    /// directory the focused pane reports (from `~` under $HOME); it
+    /// replaces any open picker.
+    fn openNewSessionBox(self: *App) !void {
+        if (self.target != .session) return self.needSession("new-session-options");
+        const p = self.focused();
+        // Another host's directory cannot be entered here: it is left out.
+        const dir = try cwd_report.local(self.a, if (p) |x| pwdOf(x) else null, self.local_host);
+        defer if (dir) |x| self.a.free(x);
+        const shown = if (dir) |x|
+            try pane_text.display(self.a, .{ .host = "", .path = x }, self.home, self.local_host)
+        else
+            try self.a.dupe(u8, "");
+        defer self.a.free(shown);
+        var box = try NewSessionBox.init(self.a, shown);
+        errdefer box.deinit(self.a);
+        pickers.close(self);
+        if (self.new_session_box) |*old| old.deinit(self.a);
+        self.new_session_box = box;
+        self.dirty = true;
+    }
+
+    fn closeNewSessionBox(self: *App) void {
+        if (self.new_session_box) |*b| b.deinit(self.a);
+        self.new_session_box = null;
+        self.dirty = true;
+    }
+
+    /// The new-session box's keys (`surface_keys.new_session`): `enter`
+    /// makes the session, `esc` cancels, `tab` moves to the other line,
+    /// the rest edit the line with the cursor.
+    pub fn newSessionKey(self: *App, k: term.Input.Key) !void {
+        const box = &self.new_session_box.?;
+        const line, const max = box.line();
+        self.dirty = true;
+        // The refused directory's note stays until the next key.
+        box.bad_cwd = false;
+        const act = attach_keys.surfaceAct(
+            surface_keys.NewSession,
+            &surface_keys.new_session,
+            k,
+        ) orelse return self.typeInto(line, max, k);
+
+        switch (act) {
+            .cancel => self.closeNewSessionBox(),
+            .switch_field => box.switchField(),
+            .delete => pick_list.backspace(line),
+            .clear => line.clearRetainingCapacity(),
+            .create => {
+                const cwd = NewSessionBox.resolveCwd(
+                    self.a,
+                    box.cwd.items,
+                    self.home,
+                ) catch |err| switch (err) {
+                    error.NotAbsolute => {
+                        box.bad_cwd = true;
+                        box.at = .cwd;
+                        return;
+                    },
+                    else => |e| return e,
+                };
+                errdefer if (cwd) |x| self.a.free(x);
+                try self.createSession(box.sessionName(), cwd);
+                self.closeNewSessionBox();
+            },
+        }
+    }
+
+    /// The new-session box: an S box centred over the pane area with a
+    /// label row over each of its two input lines. The cursor is on the
+    /// line that takes the keys.
+    fn drawNewSessionBox(self: *App, surface: *Surface, box: *const NewSessionBox) !void {
+        const area = self.surfaceArea();
+        if (area.width < 12 or area.height < 6) return;
+        const outer = surface_frame.place(.s, area, 4);
+        try self.drawFrame(surface, outer, "new session", "");
+        const in = surface_frame.inner(outer);
+        const ground = styles.floatGround(self.chrome);
+        var faint = self.chrome.faintText();
+        faint.bg = ground.bg;
+        var warn = self.chrome.text(self.chrome.theme.roles.warn);
+        warn.bg = ground.bg;
+        const labels = [2]struct { []const u8, Style }{
+            .{ "name", faint },
+            if (box.bad_cwd)
+                .{ "cwd: an absolute path, or one that starts with ~", warn }
+            else
+                .{ "cwd", faint },
+        };
+        for (labels, 0..) |l, i| try surface.text(
+            .{ .x = in.x, .y = in.y + @as(u16, @intCast(2 * i)), .width = in.width, .height = 1 },
+            text_width.fitPrefix(l[0], in.width),
+            l[1],
+        );
+
+        const name_row: Rect = .{ .x = in.x, .y = in.y + 1, .width = in.width, .height = 1 };
+        const cwd_row: Rect = .{ .x = in.x, .y = in.y + 3, .width = in.width, .height = 1 };
+        // The line with the cursor is drawn last: its cursor stays.
+        const rows = [2]struct { Rect, []const u8, []const u8 }{
+            .{ name_row, box.name.items, "unnamed" },
+            .{ cwd_row, box.cwd.items, "the server's working directory" },
+        };
+        const first: usize = if (box.at == .name) 1 else 0;
+        for ([2]usize{ first, 1 - first }) |i|
+            try self.drawInput(surface, rows[i][0], rows[i][1], rows[i][2]);
     }
 
     fn showWorkspace(self: *App, id: []const u8) !void {
@@ -4901,6 +5049,12 @@ pub const App = struct {
             surface.setCursor(null);
             try dimArea(surface, area);
             try self.drawRenameBox(surface, r);
+        }
+
+        if (self.new_session_box) |*b| {
+            surface.setCursor(null);
+            try dimArea(surface, area);
+            try self.drawNewSessionBox(surface, b);
         }
 
         if (self.prompt.line != null) {

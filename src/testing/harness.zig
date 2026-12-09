@@ -434,6 +434,16 @@ pub fn withPanes(c: *Screen) !void {
     try c.app.shared.applyConfig("status", with_panes);
 }
 
+/// Pane `id` of `app` with a fresh terminal of `cols` x `rows`, live and
+/// writable, so bytes fed to its terminal act as its program's output.
+pub fn paneLive(app: *App, id: []const u8, cols: u16, rows: u16) !*app_mod.PaneView {
+    const p = app.pane(id).?;
+    p.stream.vt = try @import("vt").Vt.init(a, .{ .cols = cols, .rows = rows });
+    p.stream.phase = .live;
+    p.stream.writer = true;
+    return p;
+}
+
 /// Whether the screen's drawn cells hold `text`.
 pub fn screenHas(c: *Screen, text: []const u8) !bool {
     const all = try c.drawn();
