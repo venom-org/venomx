@@ -28,7 +28,18 @@ mkdir -p ~/.local/bin
 install -m 755 venomx-x86_64-linux/venomx ~/.local/bin/venomx
 ```
 
-On macOS:
+With Homebrew on Linux, `brew install venom-org/tap/venomx` works too (see below).
+
+On macOS, install it with [Homebrew](https://brew.sh):
+
+```sh
+brew install venom-org/tap/venomx
+```
+
+Homebrew checks the download against the release's sha256, puts `venomx` on your
+`PATH`, and `brew upgrade` picks up new releases. Use the full name
+`venom-org/tap/venomx`, so a different formula named `venomx` can never take its
+place. Without Homebrew:
 
 ```sh
 curl -fsSLO https://github.com/venom-org/venomx/releases/latest/download/venomx-aarch64-macos.tar.gz
@@ -39,8 +50,8 @@ mkdir -p ~/.local/bin
 install -m 755 venomx-aarch64-macos/venomx ~/.local/bin/venomx
 ```
 
-The macOS binary is not notarized. `curl` doesn't mark what it downloads, so
-the commands above just work. If you download the tarball with a browser
+The macOS binary is not notarized. Homebrew and `curl` don't mark what they
+download, so both ways just work. If you download the tarball with a browser
 instead, macOS blocks the binary the first time it runs; clear the quarantine
 flag with `xattr -d com.apple.quarantine ~/.local/bin/venomx`.
 
