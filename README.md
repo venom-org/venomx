@@ -54,7 +54,15 @@ mkdir -p ~/.local/bin
 install -m 755 venomx-x86_64-linux/venomx ~/.local/bin/venomx
 ```
 
-On macOS (M1 and later, macOS 13 or later):
+With Homebrew on Linux, `brew install venom-org/tap/venomx` works too.
+
+On macOS (M1 and later, macOS 13 or later), install it with [Homebrew](https://brew.sh):
+
+```sh
+brew install venom-org/tap/venomx
+```
+
+`brew upgrade` picks up new releases. Without Homebrew:
 
 ```sh
 curl -fsSLO https://github.com/venom-org/venomx/releases/latest/download/venomx-aarch64-macos.tar.gz
