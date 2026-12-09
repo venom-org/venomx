@@ -62,7 +62,8 @@ reaps it. All live state is gone after that, unless checkpoints are on.
   closing the last pane leaves the session with one empty workspace and its
   screens on it, showing `alt+t opens a terminal · alt+Q quits`. A session
   ends only when you close it (`alt+s x`, `session remove`), or with its last
-  pane when it was created with `--on-empty remove`.
+  pane when it was created with `--on-empty remove`. Panes started with `run`
+  ignore `--on-exit`: their run decides when they go.
 - **Workspace numbers.** Workspaces have stable numbers in their session
   (1, 2, ...), shown in the status line. Going to a number nobody uses
   (`alt+3`, or `workspace create --number=3`) makes an empty workspace
@@ -70,7 +71,10 @@ reaps it. All live state is gone after that, unless checkpoints are on.
   screen ever shows stays until `workspace remove`.
 - **`pane kill`** sends a signal (SIGHUP by default) to the pane's process
   group, then SIGKILL after `--grace-ms` (2000), and answers once the process
-  is reaped. `--remove=true` removes the pane in the same step.
+  is reaped. `--remove=true` removes the pane in the same step. If the
+  process is still alive a second after SIGKILL, the call fails with
+  `timeout.terminate` (exit 7) and nothing is removed. Cancelling the call
+  or disconnecting ends the request, not the termination.
 - **Recursive removal**, `workspace remove` or `session remove` with
   `--recursive=true`, terminates every live pane under one shared deadline
   and removes the whole subtree at once. `workspace remove` on a session's
