@@ -3,42 +3,43 @@ title: Performance
 order: 9
 ---
 
-venomx keeps a full terminal emulator per pane in the daemon and another in
-each attached client, and still aims to be at least as fast as the
-multiplexers it replaces. `test/muxbench.py` measures that by driving each
-multiplexer's real client on a PTY, the way a person would.
+venomx keeps a full terminal emulator per pane in the server and another in
+each attached client. `test/muxbench.py` compares it with the multiplexers it
+replaces by driving each one's real client on a PTY, the way a person would.
 
 ## Results
 
 200×50 pane, 16 MiB flood, 5 trials, medians, venomx built with
-ReleaseFast. AMD Ryzen 7 9800X3D, Linux 7.3; tmux 3.8, zellij 0.45.1, tuios
-0.12.1, each with its default config.
+ReleaseFast. AMD Ryzen 7 9800X3D (performance governor), Linux 7.3; tmux
+3.8, zellij 0.46.1, tuios 0.13.3, each with its default config.
 
 **Text with heavy styling** (256-colour foreground plus bold or dim on every
 word):
 
 | Metric | Better | venomx | tmux | zellij | tuios |
 |---|---|---|---|---|---|
-| Flood throughput (MiB/s) | higher | **92.4** | 25.1 | 59.6 | 73.7 |
-| Flood CPU (s) | lower | **0.28** | 0.47 | 0.32 | 0.53 |
-| Startup (ms) | lower | **14.8** | 23.8 | 77.4 | 69.3 |
-| Echo latency p50 / p90 (ms) | lower | 0.37 / 0.57 | **0.14 / 0.19** | 11.37 / 11.45 | 2.14 / 2.60 |
-| Idle memory, PSS (MiB) | lower | 11.5 | **4.3** | 94.7 | 80.0 |
-| Memory after flood (MiB) | lower | 19.7 | **6.4** | 162.1 | 121.2 |
+| Flood throughput (MiB/s) | higher | 106.7 | 25.3 | **113.0** | 87.5 |
+| Flood CPU (s) | lower | 0.24 | 0.45 | **0.18** | 0.46 |
+| Startup (ms) | lower | **15.8** | 21.0 | 105.1 | 68.4 |
+| Echo latency p50 / p90 (ms) | lower | 0.59 / 0.63 | **0.32 / 0.40** | 0.63 / 0.70 | 1.62 / 1.70 |
+| Idle memory, PSS (MiB) | lower | 15.1 | **4.4** | 57.8 | 83.5 |
+| Memory after flood (MiB) | lower | 22.8 | **6.6** | 96.2 | 124.6 |
 
 **Plain ASCII:**
 
 | Metric | Better | venomx | tmux | zellij | tuios |
 |---|---|---|---|---|---|
-| Flood throughput (MiB/s) | higher | **177.9** | 77.1 | 37.2 | 80.5 |
-| Flood CPU (s) | lower | **0.15** | 0.21 | 0.49 | 0.46 |
-| Startup (ms) | lower | **15.7** | 21.8 | 77.4 | 68.8 |
-| Echo latency p50 / p90 (ms) | lower | 0.39 / 0.58 | **0.14 / 0.19** | 11.36 / 11.48 | 2.14 / 2.57 |
-| Idle memory, PSS (MiB) | lower | 11.5 | **4.3** | 94.9 | 79.9 |
-| Memory after flood (MiB) | lower | 19.2 | **5.6** | 136.2 | 104.6 |
+| Flood throughput (MiB/s) | higher | 216.5 | 77.9 | **509.7** | 197.7 |
+| Flood CPU (s) | lower | 0.11 | 0.19 | **0.06** | 0.21 |
+| Startup (ms) | lower | **15.7** | 19.4 | 104.7 | 69.0 |
+| Echo latency p50 / p90 (ms) | lower | 0.60 / 0.65 | **0.35 / 0.40** | 0.64 / 0.72 | 1.62 / 1.68 |
+| Idle memory, PSS (MiB) | lower | 15.1 | **4.5** | 58.3 | 85.0 |
+| Memory after flood (MiB) | lower | 22.4 | **5.9** | 78.6 | 109.8 |
 
-The defaults are not equal on every count: tmux keeps 2000 lines of history,
-venomx 10000.
+tmux and venomx keep 2000 lines of history by default, zellij 10000.
+
+venomx starts fastest. zellij floods fastest and with the least CPU, and tmux
+has the lowest echo latency and memory. venomx comes second on each of those.
 
 ## What is measured
 

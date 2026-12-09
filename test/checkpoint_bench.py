@@ -66,15 +66,15 @@ daemon = None
 try:
     (root / 'run').mkdir(mode=0o700)
     (root / 'cfg' / 'venomx').mkdir(parents=True)
-    (root / 'cfg' / 'venomx' / 'config.zon').write_text(
-        '.{ .recovery = .{ .enabled = true, .interval_ms = 3600000, .max_checkpoints = 2, .max_checkpoint_bytes = 67108864,'
-        ' .terminal_text = .plain, .text_max_rows = 100000, .text_max_bytes = 16777216 } }\n')
+    (root / 'cfg' / 'venomx' / 'config.json').write_text(
+        '{ "recovery": { "enabled": true, "interval_ms": 3600000, "max_checkpoints": 2, "max_checkpoint_bytes": 67108864,'
+        ' "terminal_text": "plain", "text_max_rows": 100000, "text_max_bytes": 16777216 } }\n')
     env = {k: v for k, v in os.environ.items() if not k.startswith('VENOMX_')}
     env.update(HOME=str(root), XDG_RUNTIME_DIR=str(root / 'run'), XDG_CONFIG_HOME=str(root / 'cfg'), XDG_CONFIG_DIRS=str(root / 'cfg' / 'xdg'), XDG_STATE_HOME=str(state),
                VENOMX_TEST_SCROLLBACK_LINES=str(LINES + 1000))
     daemon = subprocess.Popen([args.exe, 'serve', '--json'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
-    sock = root / 'run' / 'venom' / 'venomx.sock'
-    owner = root / 'run' / 'venom' / 'venomx.owner'
+    sock = root / 'run' / 'venomx' / 'venomx.sock'
+    owner = root / 'run' / 'venomx' / 'venomx.owner'
     deadline = time.monotonic() + 30
     while not owner.exists() or not sock.exists():
         assert daemon.poll() is None and time.monotonic() < deadline, daemon.stderr.read()
@@ -83,7 +83,7 @@ try:
     ctl = Wire(sock, token)
     ctl.call('session.create', {'name': 'bench'})
     script = f"python3 -c \"import sys; l=('x'*{WIDTH}+chr(10)).encode(); sys.stdout.buffer.write(l*{LINES}); sys.stdout.buffer.write(b'BENCH-END')\"; exec sleep 3600"
-    panes = [ctl.call('window.create', {'session': 's0', 'argv': ['/bin/sh', '-c', script], 'cols': COLS, 'rows': ROWS})['pane']]
+    panes = [ctl.call('workspace.create', {'session': 's0', 'argv': ['/bin/sh', '-c', script], 'cols': COLS, 'rows': ROWS})['pane']]
     for _ in range(args.panes - 1):
         panes.append(ctl.call('pane.split', {'pane': panes[0], 'axis': 'rows', 'argv': ['/bin/sh', '-c', script]})['pane'])
     for p in panes:

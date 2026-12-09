@@ -10,15 +10,13 @@ reactor boundary?
 
 ## Method
 
-`test/checkpoint_bench.py` runs the seam build with `terminal_text=.plain`,
-`text_max_rows=100000`, `text_max_bytes=16777216` and
-`max_checkpoint_bytes=67108864`. It fills one 200x50 pane with 99,864 rows of
-167 ASCII bytes, which is 16 MiB of text and a 17,197,395-byte checkpoint. It
-then sends `recovery.checkpoint` three times on one connection while a second
-connection sends `ping` in a tight loop. The longest ping round trip during
-a checkpoint is the **reactor stall**: for that long no request, PTY read
-or attach frame is serviced. State is on ext4 on NVMe (`--state-parent
-~/.cache`), not tmpfs. The test machine is Linux 7.3 on x86_64.
+`test/checkpoint_bench.py` runs the seam build with `recovery.terminal_text` set to `"plain"`,
+`text_max_rows` 100000, `text_max_bytes` 16777216 and `max_checkpoint_bytes` 67108864. It fills one
+200x50 pane with 99,864 rows of 167 ASCII bytes, which is 16 MiB of text and a 17,197,395-byte
+checkpoint. It then sends `recovery.checkpoint` three times on one connection while a second
+connection sends `ping` in a tight loop. The longest ping round trip during a checkpoint is the
+**reactor stall**: for that long no request, PTY read or attach frame is serviced. State is on ext4
+on NVMe (`--state-parent ~/.cache`), not tmpfs. The test machine is Linux 7.3 on x86_64.
 
 ```sh
 zig build -Dtest-seams=true [-Doptimize=ReleaseFast] --prefix <p>
@@ -83,6 +81,6 @@ fsync can take seconds, and the scan and prune grow with `max_checkpoints` x
   concurrently.
 
 The remaining stall is `Vt.exportPlain` (per-cell grid lookups), which only
-applies with `terminal_text=.plain`. Capture must happen at one reactor
-boundary, so speeding it up belongs in venom-term. With `terminal_text=.off` (the default), capture is the topology
-only and has no text export.
+applies with `terminal_text` set to `"plain"`. Capture must happen at one reactor
+boundary, so speeding it up belongs in venom-term. With `"off"` (the default), capture is the
+topology only and has no text export.

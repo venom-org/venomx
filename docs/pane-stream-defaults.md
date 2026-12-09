@@ -102,10 +102,10 @@ to 150–186 MiB/s in the two runs with 2 and 3 resyncs. The other three runs at
 256 KiB reached 323–326 MiB/s, more than the 277–306 MiB/s at 1 MiB, so this
 shows what a resync costs and not that the larger ring is faster.
 
-The [raw attach](raw-attach.md) measurements saw the same thing: their narrow-window and full-width probes overran
-the default ring. Rerunning `raw_bench.py` with 64 MiB of 198-byte lines did
-not reproduce a failure at either size (5 of 5 passed at 256 KiB, 3 of 3 at
-1 MiB), so that bench is not the evidence here.
+The [raw attach](raw-attach.md) measurements saw the same thing: their narrow-window and full-width
+probes overran the default ring. Rerunning `raw_bench.py` with 64 MiB of 198-byte lines did not
+reproduce a failure at either size (5 of 5 passed at 256 KiB, 3 of 3 at 1 MiB), so that bench is not
+the evidence here.
 
 ### Slow clients do not benefit
 
@@ -160,7 +160,7 @@ the 4.0 s at 64 KiB/s and the 1.0 s at 256 KiB/s above.
   record can't be split. They are not capped.
 - **Several panes flooding on one connection get worse from about 8.** A
   connection queues one frame per daemon turn, shared by its streams, and each
-  pane can produce 64 KiB per turn. `venomx attach` puts a window's panes on one
+  pane can produce 64 KiB per turn. `venomx attach` puts a workspace's panes on one
   connection. Two 4 s runs per case, on 200-byte floods:
 
   | Flooding panes | Overflows/s per stream, no cap | With cap | MiB/s delivered, no cap | With cap |
@@ -200,8 +200,8 @@ is made, so every page is touched from the start. 32 idle panes:
 | 4 MiB | 8.7 MiB | 193.6 MiB | 205.2 MiB |
 
 So the move to 1 MiB costs an idle Debug or ReleaseSafe daemon about 25 MiB over
-32 panes. The numbers on this page are ReleaseFast. venom-os has to pin its
-build mode for them to hold.
+32 panes. The numbers on this page are ReleaseFast. A distribution that ships
+venomx has to pin its build mode for them to hold.
 
 **A lagging client costs more than its share of the ring.** A connection's send
 buffer keeps its largest size until the client disconnects. 64 clients that read
@@ -247,8 +247,9 @@ through a short gap, not for speed.
 **Laptop sleep.** On one machine, sleep suspends the daemon and its programs
 together, so no output is produced and the ring doesn't move: resume always
 works. The window only applies when the client stops and the daemon doesn't,
-such as a stopped client process or a future remote transport. There, 1 MiB covers about 7 s of a build, and no ring size covers a
-long sleep of anything busy; the fallback snapshot handles that.
+such as a stopped client process or a future remote transport. There, 1 MiB covers about 7 s
+of a build, and no ring size covers a long sleep of anything busy; the fallback snapshot handles
+that.
 
 ## Hold (`latest_hold_ms`)
 
@@ -323,11 +324,10 @@ measures the cost of faster snapshots without changing code. Pane 200×50,
 | 30 | 4.3% | 1.0 / 1.8 ms | 0.10 / 1.8 ms |
 | 94 | 14.3% | 1.0 / 2.5 ms | 0.11 / 2.3 ms |
 
-That is about 1.5 ms of CPU per snapshot, in line with the earlier
-estimate of ≤ 1.2 ms for the encode alone; the `vt` format costs about 1.1 ms. Under a flood the daemon
-is already saturated, so CPU shows nothing and throughput shows no trend below
-noise up to 100/s. The largest echo delay matches the snapshot, as expected:
-the encode runs on the reactor.
+That is about 1.5 ms of CPU per snapshot, in line with the earlier estimate of ≤ 1.2 ms for the
+encode alone; the `vt` format costs about 1.1 ms. Under a flood the daemon is already saturated, so
+CPU shows nothing and throughput shows no trend below noise up to 100/s. The largest echo delay
+matches the snapshot, as expected: the encode runs on the reactor.
 
 The real overflow path, on an 80-byte flood with a fast watcher and an echo
 probe. Slow clients read 1 MiB/s and ask for all history:

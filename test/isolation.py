@@ -3,58 +3,37 @@
 
 With isolation off (the default) the user's own processes drive the daemon
 with nothing set, like tmux: from a shell outside venomx with no token, and
-from a pane with the token venomx gave it. `respond`, `files` and `admin`
-stay the owner's, and `venomx.*` stays reserved. Turning
-isolation on brings back the read-only default.
+from a pane with the token venomx gave it. They hold every right, config
+and audit included; only `venomx.*` stays reserved. Turning isolation on
+brings back the read-only default once the server restarts.
 
 Only an isolating venomx marks itself as a process manager next to its
 socket: with isolation off, other venom daemons treat its panes as the
 user's terminal. Its own owner token stays refused inside its panes.
 """
+import functools
 import json
-import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
-import time
+
+import vxtest
+from vxtest import until
 
 EXE = str(Path(sys.argv[1]).resolve())
 TIMEOUT = 10
 
 
-def until(fn, timeout=TIMEOUT):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        value = fn()
-        if value:
-            return value
-        time.sleep(.02)
-    raise AssertionError('condition did not become true')
-
-
 with tempfile.TemporaryDirectory(prefix='vx-iso-') as root:
     root = Path(root)
-    path = str(root / 'd.sock')
-    env = {k: v for k, v in os.environ.items() if not (k.endswith('_TOKEN') or k.endswith('_PRINCIPAL') or k.startswith('VENOMX_'))}
-    env.update(HOME=str(root), XDG_CONFIG_HOME=str(root / 'cfg'), XDG_CONFIG_DIRS=str(root / 'cfg' / 'xdg'), XDG_STATE_HOME=str(root / 'state'))
-    owner = dict(env, VENOMX_TOKEN='@owner')
+    # A plain script's calls: no token unless one is given.
+    c = vxtest.Case(EXE, root, socket=root / 'd.sock')
+    path = str(c.socket)
+    cli = functools.partial(c.cli, token=None)
+    err = functools.partial(c.err, code=4, token=None)
 
-    def run(args, environ):
-        return subprocess.run([EXE, *args, '--socket', path, '--json'], stdin=subprocess.DEVNULL, env=environ, capture_output=True, text=True, timeout=TIMEOUT)
-
-    def cli(*args, code=0, environ=None):
-        r = run(args, environ or env)
-        assert r.returncode == code, (args, r.returncode, r.stdout, r.stderr)
-        return json.loads(r.stdout) if r.stdout.strip() else {}
-
-    def err(*args, code=4, environ=None):
-        return cli(*args, code=code, environ=environ)['error']['code']
-
-    d = subprocess.Popen([EXE, 'serve', '--socket', path, '--json'], stdin=subprocess.DEVNULL, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    d = c.serve()
     try:
-        until(lambda: Path(path).exists() or d.poll() is not None)
-        assert d.poll() is None, d.communicate()
 
         def marked():
             return bool(list(root.glob(f'manager-{d.pid}-*')))
@@ -70,9 +49,9 @@ with tempfile.TemporaryDirectory(prefix='vx-iso-') as root:
         who = cli('whoami')
         assert who['principal'] == 'unknown' and {'right': 'write', 'scope': '*'} in who['grants'], who
         s0 = cli('session', 'create', '--name=main')['session']
-        shell = cli('window', 'create', f'--session={s0}', '--argv=["/bin/sh"]')
-        cli('notify', 'post', '--text=deploy done')
-        assert any(n['text'] == 'deploy done' for n in cli('notify', 'list')['notifications'])
+        shell = cli('workspace', 'create', f'--session={s0}', '--argv=["/bin/sh"]')
+        cli('notify', 'post', '--summary=deploy done')
+        assert any(n['summary'] == 'deploy done' for n in cli('notify', 'list')['notifications'])
         # With ttl_ms, bind defaults to daemon: the segment outlives the call.
         cli('status', 'set', '--id=user.build', '--text=build ok', '--style=ok', '--ttl-ms=60000')
         seg = [s for s in cli('status', 'list')['segments'] if s['id'] == 'user.build']
@@ -84,10 +63,11 @@ with tempfile.TemporaryDirectory(prefix='vx-iso-') as root:
         until(lambda: 'HELLO-FROM-SCRIPT' in cli('pane', 'capture', f'--pane={shell["pane"]}')['text'])
         # Namespaces are names only, but venomx.* stays reserved.
         cli('status', 'set', '--id=venom.other', '--text=x', '--ttl-ms=60000')
-        assert err('status', 'set', '--id=venomx.session', '--text=x', '--ttl-ms=60000') == 'denied.namespace'
-        # The owner's rights stay the owner's.
-        assert err('config', 'set', '--key=grants.isolation', '--value=true').startswith('denied.')
-        assert err('grant', 'issue', '--grants=[{"right":"respond","scope":"*"}]') == 'denied.delegation'
+        assert err('status', 'set', '--id=venomx.session', '--text=x', '--ttl-ms=60000')['code'] == 'denied.namespace'
+        # Every right, the owner's included: config, reload, audit.
+        cli('config', 'set', '--key=status.position', '--value=bottom')
+        cli('config', 'reload')
+        cli('audit')
 
         # In a pane the owner made: its own token, the same rights.
         script = ('import json,subprocess,sys\n'
@@ -95,35 +75,44 @@ with tempfile.TemporaryDirectory(prefix='vx-iso-') as root:
                   'def r(*a):\n'
                   f'    p=subprocess.run([{EXE!r},*a,"--socket",S,"--json"],capture_output=True,text=True)\n'
                   '    return p.returncode\n'
-                  f'codes=[r("notify","post","--text=from pane"),r("pane","send","--pane={shell["pane"]}","--text=echo PANE-WROTE\\r"),'
+                  f'codes=[r("notify","post","--summary=from pane"),r("pane","send","--pane={shell["pane"]}","--text=echo PANE-WROTE\\r"),'
                   'r("status","set","--id=venom.pane","--text=x","--ttl-ms=60000"),r("status","set","--id=venomx.x","--text=x","--ttl-ms=60000"),'
-                  'r("config","set","--key=grants.isolation","--value=true")]\n'
+                  'r("config","set","--key=status.position","--value=top"),r("config","reload"),r("audit")]\n'
                   'print("CODES:"+json.dumps(codes,separators=(",",":")),flush=True)\n')
-        pane = cli('window', 'create', f'--session={s0}', f'--argv={json.dumps([sys.executable, "-c", script])}', environ=owner)['pane']
+        pane = cli('workspace', 'create', f'--session={s0}', f'--argv={json.dumps([sys.executable, "-c", script])}', token='@owner')['pane']
         text = until(lambda: (v['text'] if 'CODES:' in (v := cli('pane', 'capture', f'--pane={pane}'))['text'] else None))
         codes = json.loads(text.split('CODES:')[1].split()[0])
-        assert codes == [0, 0, 0, 4, 4], codes
+        assert codes == [0, 0, 0, 4, 0, 0, 0], codes
         until(lambda: 'PANE-WROTE' in cli('pane', 'capture', f'--pane={shell["pane"]}')['text'])
         # venomx's own owner token stays refused in its panes.
         probe = (f'VENOMX_TOKEN=@owner {EXE} whoami --socket {path} --json; echo OWNER-RC=$?')
-        refused = cli('window', 'create', f'--session={s0}', f'--argv={json.dumps(["/bin/sh", "-c", probe + "; sleep 30"])}')['pane']
+        refused = cli('workspace', 'create', f'--session={s0}', f'--argv={json.dumps(["/bin/sh", "-c", probe + "; sleep 30"])}')['pane']
         text = until(lambda: (v['text'] if 'OWNER-RC=' in (v := cli('pane', 'capture', f'--pane={refused}'))['text'] else None))
         assert 'OWNER-RC=4' in text and 'owner_context' in text, text
 
-        # Turning isolation on: unknown is read-only again, the segment stays.
-        cli('config', 'set', '--key=grants.isolation', '--value=true', environ=owner)
-        cli('config', 'reload', environ=owner)
+        # Turning isolation on waits for a restart: reload keeps the running mode.
+        cli('config', 'set', '--key=grants.isolation', '--value=true', token='@owner')
+        assert cli('config', 'reload', token='@owner')['restart_required']
+        assert not marked()
+        cli('notify', 'post', '--summary=still open')
+        pending = [c for c in cli('doctor')['checks'] if c['id'] == 'grants.isolation_pending'][0]
+        assert pending['status'] == 'warn', pending
+        # After a restart unknown is read-only again.
+        d.terminate()
+        d.communicate(timeout=TIMEOUT)
+        d = c.serve()
         until(marked)
         assert 'marked as a process manager' in marker_check()['message'] and 'not marked' not in marker_check()['message'], marker_check()
-        assert err('notify', 'post', '--text=again').startswith('denied.')
-        assert err('status', 'set', '--id=user.build', '--text=x', '--ttl-ms=60000').startswith('denied.')
-        assert any(s['id'] == 'user.build' for s in cli('status', 'list')['segments'])
+        assert err('notify', 'post', '--summary=again')['code'].startswith('denied.')
+        assert err('status', 'set', '--id=user.build', '--text=x', '--ttl-ms=60000')['code'].startswith('denied.')
+        assert err('config', 'set', '--key=status.position', '--value=top')['code'] == 'denied.admin'
+        assert err('audit')['code'] == 'denied.admin'
         assert cli('whoami')['grants'] == [{'right': 'read', 'scope': '*'}]
-        # And off again: the default comes back on reload.
-        cli('config', 'set', '--key=grants.isolation', '--value=false', environ=owner)
-        cli('config', 'reload', environ=owner)
-        until(lambda: not marked())
-        cli('notify', 'post', '--text=open again')
+        # And off again: also only after a restart.
+        cli('config', 'set', '--key=grants.isolation', '--value=false', token='@owner')
+        assert cli('config', 'reload', token='@owner')['restart_required']
+        assert marked()
+        assert err('notify', 'post', '--summary=not yet')['code'].startswith('denied.')
     finally:
         d.terminate()
         d.communicate(timeout=TIMEOUT)

@@ -1,0 +1,192 @@
+{
+  "grants": {
+    "isolation": false,
+    "interactive": [
+      { "right": "read", "scope": "session:{session}" },
+      { "right": "write", "scope": "self" },
+      { "right": "spawn", "scope": "self" }
+    ],
+    "max_token_ttl": 86400
+  },
+  "pane_stream": {
+    "ring_bytes": 1048576,
+    "client_backlog_bytes": 1048576,
+    "size_policy": "latest",
+    "max_history_rows": 2000
+  },
+  "log": {
+    "level": "info",
+    "stderr_level": "warn"
+  },
+  "daemon": {
+    "startup": "explicit",
+    "startup_timeout_ms": 5000,
+    "interactive_start": true
+  },
+  "recovery": {
+    "enabled": true,
+    "auto": false,
+    "interval_ms": 30000,
+    "max_checkpoints": 3,
+    "terminal_text": "off",
+    "env_keep": []
+  },
+  "run": {
+    "max_active": 64,
+    "retain_count": 256
+  },
+  "attach": {
+    "on_session_end": "exit",
+    "host_title": false
+  },
+  "status": {
+    "position": "top",
+    "left": ["venomx.session", "venomx.mode", "venomx.workspaces", "venomx.panes", "venomx.pane"],
+    "right": ["venomx.message", "venomx.notify", "venomx.tray", "venomx.sessions", "venomx.floats", "venomx.clock"],
+    "unlisted": "show",
+    "segments": [
+      { "id": "venomx.clock", "format": "{clock:%a %H:%M}" },
+      { "id": "venomx.pane", "format": "[ {pane.tag.branch}]" },
+      { "id": "user.where", "format": "{user}@{host}", "side": "left", "style": "info", "priority": 99 },
+      { "id": "user.prod", "text": " PROD ", "style": "danger", "side": "center", "priority": 98, "when": [{ "key": "env", "value": "prod" }] },
+      { "id": "user.battery", "exec": { "argv": ["battery-status"], "every_ms": 30000 }, "group": "tray", "click": { "exec": ["gnome-power-statistics"], "label": "power" } },
+      {
+        "id": "user.last_fail",
+        "format": "✗ {event.exit_code}",
+        "style": "danger",
+        "scope": "event",
+        "ttl_ms": 30000,
+        "rule": {
+          "on": ["command.finished"],
+          "clear_on": ["command.started"],
+          "match": [{ "key": "exit_code", "op": "ne", "value": "0" }]
+        }
+      }
+    ],
+    "keys_line": true
+  },
+  "attention": {
+    "sticky": false,
+    "from_bell": true
+  },
+  "keys": {
+    "mod": "alt",
+    "leader": "ctrl+b",
+    "menu_delay_ms": 600,
+    "start": "root",
+    "root": {
+      "mod+g": { "exec": ["lazygit-float", "{pane}"], "label": "lazygit" },
+      "mod+u": "map user",
+      "mod+H": false
+    },
+    "main": {
+      "u z": "zoom"
+    },
+    "maps": {
+      "user": {
+        "p": { "do": "pane.popup", "args": { "argv": ["fzf"], "preset": "user.monitor" }, "label": "picker" },
+        "z": "zoom"
+      },
+      "lock": {
+        "ctrl+alt+u": { "do": "map root", "label": "unlock" }
+      }
+    },
+    "labels": {
+      "main": { "u": "user" }
+    },
+    "app": {
+      "htop": { "pass": ["mod+p"], "hints": { "q": "quit" } }
+    }
+  },
+  "floats": {
+    "default": { "width": "60%", "height": "60%", "anchor": "center", "border": "rounded" },
+    "presets": {
+      "user.monitor": { "width": "50%", "height": "40%", "anchor": "bottom_right", "title": "monitor" }
+    }
+  },
+  "screens": {
+    "same_workspace": "swap",
+    "order": ["left", "right"],
+    "follow_move": false,
+    "pins": {
+      "left": { "workspaces": ["1", "2", "3"], "default": "1" },
+      "right": { "workspaces": ["4", "5"], "default": "4" }
+    }
+  },
+  "theme": {
+    "dark": "trve",
+    "light": "bone",
+    "mode": "auto",
+    "signal": "orange",
+    "transparent": false
+  },
+  "notify": {
+    "history": 256,
+    "history_per_app": 32,
+    "forward": {
+      "when": "unseen",
+      "min_urgency": "normal",
+      "via": "auto",
+      "exec": ["notify-send", "-a", "{app}", "-u", "{urgency}", "{summary}", "{body}"],
+      "exec_timeout_ms": 5000,
+      "exec_max": 4
+    },
+    "limits": { "burst": 5, "per_minute": 20, "inband_per_minute": 6 },
+    "inband": true,
+    "bell": "attention",
+    "rules": [
+      { "when": { "app": "cargo" }, "urgency": "low" },
+      { "when": { "session": "scratch" }, "mute": true },
+      { "when": { "app": "claude*", "origin": "osc" }, "urgency": "critical", "ttl_ms": 0 },
+      { "when": { "summary_prefix": "deploy" }, "style": "ok", "forward": true }
+    ],
+    "on": [
+      { "event": "command.finished", "where": [{ "key": "duration_ms", "op": "ge", "value": "30000" }], "unseen": true,
+        "summary": "{event.cmdline|a command} finished", "body": "{pane.title}[ · exit {event.exit_code}]" },
+      { "event": "command.finished", "where": [{ "key": "exit_code", "op": "ge", "value": "1" }, { "key": "exit_code", "op": "ne", "value": "130" }, { "key": "duration_ms", "op": "lt", "value": "30000" }], "unseen": true,
+        "summary": "{event.cmdline|a command} failed", "body": "{pane.title} · exit {event.exit_code}" },
+      { "event": "pane.exited", "where": [{ "key": "exit_code", "op": "ge", "value": "1" }, { "key": "exit_code", "op": "ne", "value": "130" }], "unseen": true,
+        "summary": "{pane.title} exited with {event.exit_code}" },
+      { "event": "pane.attention_changed", "where": [{ "key": "level", "op": "ne", "value": "none" }, { "key": "level", "op": "ne", "value": "info" }],
+        "unseen": true, "while_matched": true, "ttl_ms": 0, "tag": "attention.{event.pane}",
+        "summary": "{pane.title} needs you", "body": "{event.reason}" }
+    ]
+  },
+  "clipboard": { "write": true, "max_bytes": 100000 },
+  "rules": [
+    { "when": { "app": "lazygit" }, "layer": "float", "float": "user.monitor" },
+    { "when": { "app": "htop" }, "workspace": "monitor", "tags": { "kind": "monitor" } },
+    { "when": { "app": "btop" }, "screen": "right" },
+    { "when": { "app": "claude*", "tags": { "role": "agent" } }, "on_exit": "keep" }
+  ],
+  "autostart": {
+    "exec": [
+      { "argv": ["sh", "/path/to/venomx/examples/minidesk.sh"], "namespace": "minidesk",
+        "grants": [
+          { "right": "read", "scope": "*" },
+          { "right": "write", "scope": "server:root" },
+          { "right": "spawn", "scope": "server:root" }
+        ] }
+    ],
+    "sessions": [
+      { "name": "main", "tags": { "signal": "blue" }, "workspaces": [
+        { "name": "code", "tree": { "axis": "cols", "ratio": 6000, "children": [
+          { "argv": ["nvim"], "cwd": "~/src" },
+          { "axis": "rows", "children": [ { "argv": ["zsh"] }, { "argv": ["htop"], "stash": true } ] }
+        ] } }
+      ] }
+    ]
+  },
+  "launcher": {
+    "sources": ["entries", "recent", "catalogue"],
+    "cwd": "focused",
+    "on_exit": "keep_failed",
+    "history": 500,
+    "folders": ["~/src", "~/notes"],
+    "entries": [
+      { "name": "lazygit", "argv": ["lazygit"], "layer": "float", "float": "user.monitor", "keywords": ["git"] },
+      { "name": "api logs", "cmd": "journalctl -fu api | less", "cwd": "~", "workspace": "logs" },
+      { "name": "claude", "argv": ["claude"], "env": { "CLAUDE_CONFIG_DIR": "~/.claude-work" }, "tags": { "role": "agent" }, "restore": "relaunch" }
+    ]
+  }
+}

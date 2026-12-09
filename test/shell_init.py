@@ -8,14 +8,15 @@ real exit status on `command.finished`. Shells that are not installed are
 skipped and named.
 """
 import json
-import os
 from pathlib import Path
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
-import time
+
+import vxtest
+from vxtest import until
 
 EXE = str(Path(sys.argv[1]).resolve())
 TIMEOUT = 10
@@ -27,34 +28,15 @@ SHELLS = {
 }
 
 
-def until(fn, what='condition'):
-    deadline = time.monotonic() + TIMEOUT
-    while time.monotonic() < deadline:
-        value = fn()
-        if value:
-            return value
-        time.sleep(.05)
-    raise AssertionError(f'{what} did not become true')
-
-
 with tempfile.TemporaryDirectory(prefix='vx-shell-') as root:
     root = Path(root)
-    path = str(root / 'd.sock')
-    env = {k: v for k, v in os.environ.items() if not k.endswith('_TOKEN') and not k.startswith('VENOMX_')}
-    env.update(HOME=str(root), XDG_CONFIG_HOME=str(root / 'cfg'), XDG_STATE_HOME=str(root / 'state'))
-    owner = dict(env, VENOMX_TOKEN='@owner')
-
-    def cli(*args):
-        r = subprocess.run([EXE, *args, '--socket', path, '--json'], stdin=subprocess.DEVNULL, env=owner, capture_output=True, text=True, timeout=TIMEOUT)
-        assert r.returncode == 0, (args, r.returncode, r.stdout, r.stderr)
-        return json.loads(r.stdout)
+    c = vxtest.Case(EXE, root, socket=root / 'd.sock')
+    env, cli = c.env, c.cli
 
     def events(after=None):
-        args = [EXE, 'events', '--follow=false', *([f'--after={after}'] if after else []), '--socket', path, '--json']
-        r = subprocess.run(args, stdin=subprocess.DEVNULL, env=owner, capture_output=True, text=True, timeout=TIMEOUT)
-        assert r.returncode == 0, (r.stdout, r.stderr)
-        items = [json.loads(x) for x in r.stdout.splitlines()]
-        return items if after is None else [e for e in items if e['type'] not in ('stream.checkpoint', 'state.snapshot')]
+        if after is None:
+            return c.events()
+        return [e for e in c.events(f'--after={after}') if e['type'] not in ('stream.checkpoint', 'state.snapshot')]
 
     # Without --json the command prints only the script; outside a pane it does nothing.
     plain = subprocess.run([EXE, 'shell', 'init', '--shell=bash'], env=env, capture_output=True, text=True, timeout=TIMEOUT)
@@ -63,18 +45,16 @@ with tempfile.TemporaryDirectory(prefix='vx-shell-') as root:
     assert outside.stdout.strip() == '[]', outside
     assert json.loads(subprocess.run([EXE, 'shell', 'init', '--shell=fish', '--json'], env=env, capture_output=True, text=True, timeout=TIMEOUT).stdout)['shell'] == 'fish'
 
-    d = subprocess.Popen([EXE, 'serve', '--socket', path, '--json'], stdin=subprocess.DEVNULL, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    d = c.serve()
     try:
-        until(lambda: Path(path).exists() or d.poll() is not None, 'daemon socket')
-        assert d.poll() is None, d.communicate()
-        sid = cli('session', 'create')['session']
+        sid = cli('session', 'create', '--on-empty=keep')['session']
         ran = []
         for shell, (argv, load) in SHELLS.items():
             if shutil.which(argv[0]) is None:
                 print(f'skip {shell}: not installed')
                 continue
             argv = [shutil.which(argv[0]), *argv[1:]]
-            created = cli('window', 'create', f'--session={sid}', f'--argv={json.dumps(argv)}')
+            created = cli('workspace', 'create', f'--session={sid}', f'--argv={json.dumps(argv)}')
             pane = created['pane']
             mark = events()[-1]  # the checkpoint names the current position
             after = f"{mark['source']}:{mark['seq']}"

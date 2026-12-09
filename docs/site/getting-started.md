@@ -60,9 +60,9 @@ zig build -Doptimize=ReleaseFast
 install -m 755 zig-out/bin/venomx ~/.local/bin/venomx
 ```
 
-Once a daemon is running (next section), `venomx doctor` checks the config,
-the socket, the key tables and the process tree, and prints a `fix` command
-for each check that fails.
+Once a server is running (next section), `venomx doctor` checks the config,
+the socket, the key binds and the process tree, and prints a `fix` command
+for each check that warns or fails.
 
 ## Your first session
 
@@ -70,32 +70,35 @@ for each check that fails.
 venomx
 ```
 
-The bare command does three things: it starts a daemon if none is running,
-creates a session named after the current directory with your login shell in
-it, and attaches. The status line at the top shows the session, its windows
-and the focused pane.
+The first time, the bare command does three things: it starts a server if none
+is running, creates a session named after the current directory with your
+login shell in it, and attaches. Run it again in a second terminal (on a
+second monitor, say) and that terminal joins the same session as another
+[screen](screens.md), showing a workspace the first one does not show. The
+status line at the top shows the session, its workspaces and the focused pane.
 
-Press `ctrl+b` (the **leader**), wait a moment, and a popup lists the keys
-you can press next. A few to start with:
+Every key is an `alt` chord, with no prefix. A few to start with:
 
 | Keys | Does |
 |---|---|
-| `ctrl+b \` | split right |
-| `ctrl+b -` | split down |
-| `ctrl+b h j k l` | move focus |
-| `ctrl+b c` | new window |
-| `ctrl+b n` / `p` | next / previous window |
-| `ctrl+b d` | detach |
-| `ctrl+b ?` | search every key |
+| `alt+t` | a new shell next to the focused pane |
+| `alt+h j k l` | move focus |
+| `alt+1`-`9` | go to workspace 1-9 (an unused number starts it empty) |
+| `alt+q` | close the focused pane |
+| `alt+p` | the app menu |
+| `alt+D` | detach (also `alt+s d`) |
+| `alt+Q` | quit: stop the server and every pane |
+| `alt+/` | search every key |
 
-The full table is in [Keys and the attach client](keys.md).
+The full table is in [Keys and the screen](keys.md).
 
 ## Detach and come back
 
-`ctrl+b d` detaches. Your shells keep running in the daemon.
+`alt+D` (or `alt+s d`) detaches. Your shells keep running in the server.
 
 ```console
-$ venomx attach                 # back to the most recent session
+$ venomx                        # back to the running session
+$ venomx attach                 # the same, but never starts or creates anything
 $ venomx new --name work        # a second session, named
 $ venomx new -A --name work     # attach to "work" if it exists, else create it
 $ venomx new -d -- htop         # create one in the background, running htop
@@ -104,18 +107,23 @@ $ venomx new -d -- htop         # create one in the background, running htop
 `venomx new` takes `--name`, `--cwd`, `-A`, `-d` and a trailing
 `-- program args...`. Without a program it runs your login shell: `$SHELL` if
 it is an absolute executable path, else the shell from the password database,
-else `/bin/sh`.
+else `/bin/sh`. Inside a venomx pane it refuses unless you add `--nested`: then
+it uses the pane's own rights on the running server and never starts one.
 
-Typing `exit` in the last shell of a session removes the pane, the window and
-the session. When the last session goes, a daemon that `venomx` started on
-its own stops too. A daemon you started with `venomx serve` keeps running; see
-[Daemon lifetime](daemon.md).
+Typing `exit` in the last shell of a session removes the pane but keeps the
+session, with one empty workspace: `alt+t` opens a new shell there. To quit,
+press `alt+Q`: it stops the server and every pane, and asks first while panes
+are running. `alt+s x` closes just the session. The next `venomx` starts a
+fresh, empty server. The old one's checkpoints are kept:
+`venomx recovery list` and `venomx recovery restore --checkpoint <id>` bring
+one back (see [Checkpoints and restore](daemon.md#checkpoints-and-restore)).
+See [Server lifetime](daemon.md).
 
 ## Shell integration
 
 The status line names what runs in the focused pane. Without help it can only
 see the process name (`ping`). Load the snippet for your shell and it shows
-the whole command line (`ping example.com`), and the daemon learns where each
+the whole command line (`ping example.com`), and the server learns where each
 prompt and command starts, which powers jumping between commands in
 scrollback and the `command.started` / `command.finished` events:
 

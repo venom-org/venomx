@@ -11,21 +11,21 @@ work; the shared terminal changes live in venom-term.
 venomx attach --pane p0 --raw=true
 ```
 
-Boolean flags take explicit values (`--raw=true`). The generated local-command schema
-exposes `raw` in help, docs and completions, and rejects a session selector in
-raw mode. Interactive local commands remain absent from MCP and the agent skill.
+The generated local-command schema exposes `raw` in help, docs and completions, and rejects a
+session selector in raw mode. Interactive local commands remain absent from MCP and the agent skill.
 
 The client requests only VT snapshots, checks dimensions at READY, resets the
 host and writes the replay there. Subsequent PTY bytes go through a tokenizer
 and straight to stdout without a client VT. Retained history comes from replay;
 subsequent scrollback, selection and scrolling belong to the host. Host input
-bytes retain their original keyboard/mouse/paste encodings. Ctrl-B d detaches;
-Ctrl-B Ctrl-B sends a literal prefix. Terminal modes and termios are restored
-on exit.
+bytes retain their original keyboard/mouse/paste encodings. With a leader set
+(`keys.leader`, none by default), the leader then `d` detaches and the leader twice sends it to
+the pane; with none, every key goes to the pane. Terminal modes and termios are restored on
+exit.
 
 The tokenizer removes queries already answered by the authoritative daemon and
-clipboard reads. Clipboard writes require a writer and `raw_clipboard =
-.external`; `.off` removes them. Tests cover sequences split across frames,
+clipboard reads. Clipboard writes require a writer and `pane_stream.raw_clipboard` set to
+`"external"` (the default); `"off"` removes them. Tests cover sequences split across frames,
 C1 controls versus UTF-8 continuations, aborted strings, repeated ESC, overlong
 strings and continuation across an offset resume. Control strings over 64 KiB
 are discarded through their terminator with bounded memory.
@@ -33,7 +33,7 @@ are discarded through their terminator with bounded memory.
 A host resize or authoritative pane-size mismatch stops passthrough immediately.
 The client requests emulation with VT format on the same stream, discards PTY
 until READY, and then renders a cropped/letterboxed single pane. It stays in
-emulation for that attachment. VT-only switching avoids assuming the daemon's
+emulation for that attachment. VT-only switching avoids assuming the server's
 Ghostty pin matches the client. Connection recovery resumes the existing host
 and tokenizer state when possible and resets both for a fresh snapshot.
 
@@ -46,7 +46,7 @@ also repeats `input: boolean`. Older clients ignore the extra JSON members.
 ## Measurement method
 
 2026-11-07; Linux 7.3.1, AMD Ryzen 7 9800X3D, Zig 0.17.0 ReleaseFast,
-Kitty 0.49.2 with `--config NONE`; actual host size 284 × 69. Venomx uses
+Kitty 0.49.2 with `--config NONE`; actual host size 284 × 69. venomx uses
 a venom-term build with the terminal throughput changes.
 
 ```sh
@@ -72,7 +72,9 @@ build cannot silently replace the measured binary.
 
 ## Results
 
-Seven trials per final configuration; median elapsed seconds:
+Seven trials per final configuration; median elapsed seconds. The ring and backlog default was
+256 KiB then; it is now 1 MiB (see [pane-stream defaults](pane-stream-defaults.md)), and these
+numbers have not been re-measured since.
 
 | File/configuration | Direct | Raw attach | Extra time |
 |---|---:|---:|---:|
@@ -84,7 +86,7 @@ Raw samples: [8 MiB](measurements/raw-attach-8mib.json),
 [64 MiB](measurements/raw-attach-64mib.json), and
 [full-width buffered](measurements/raw-attach-full-width-buffered.json).
 The buffered experiment is a separate configuration, not a default change.
-Some additional narrow-window/full-width probes overran the default ring and
+Some additional narrow-terminal/full-width probes overran the default ring and
 failed byte equality; they are not reported as passing throughput measurements.
 
 The first implementation measured 1.258 s raw versus 0.041 s direct for 8 MiB

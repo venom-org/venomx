@@ -267,8 +267,9 @@ class Zellij(Mux):
 
     def argv(self, prog, trial_dir, env):
         cfg = trial_dir / 'zellij.kdl'
-        cfg.write_text('show_startup_tips false\nshow_release_notes false\nsession_serialization false\n'
-                       'disable_session_metadata true\n')
+        # Skip the one-off screens (0.46 adds a setup screen that takes the keys) and disk writes.
+        cfg.write_text('show_startup_tips false\nshow_release_notes false\nshow_setup_screen false\n'
+                       'session_serialization false\ndisable_session_metadata true\n')
         # Default layout (tab bar + status bar); the pane runs $SHELL.
         return [self.exe, '--config', str(cfg)]
 

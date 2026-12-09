@@ -4,39 +4,129 @@ order: 4
 ---
 
 The status line is a row of **segments** on three sides: left, center and
-right. venomx draws its own (`venomx.session`, `venomx.windows`, ...), and
-anything with the right grant can add more: venom shows its agents there, a
-script can show a build result, and your config can run a command for the
+right. venomx draws its own (`venomx.session`, `venomx.workspaces`, ...), and
+anything with the right grant can add more: an orchestrator can show its
+agents there, a script can show a build result, and your config can run a command for the
 battery level.
 
 ## Layout
 
-```zon
-.status = .{
-    .position = .top,      // or .bottom
-    .left = .{ "venomx.session", "venomx.nested", "venomx.mode", "venomx.windows", "venomx.panes", "venomx.pane" },
-    .center = .{},
-    .right = .{ "venomx.message", "venomx.notify", "venomx.tray", "venomx.attention", "venomx.clock" },
-    .unlisted = .show,     // .hide draws only the segments listed above
-},
+```json
+"status": {
+  "position": "top",
+  "left": ["venomx.session", "venomx.nested", "venomx.mode", "venomx.workspaces", "venomx.panes", "venomx.pane"],
+  "center": [],
+  "right": ["venomx.message", "venomx.notify", "venomx.tray", "venomx.sessions", "venomx.floats", "venomx.clock"],
+  "unlisted": "show"
+}
 ```
 
-These are the defaults. The lists set the drawing order on each side. A
-segment someone else publishes and you did not list goes on the side it asks
-for, unless `.unlisted = .hide`.
+These are the defaults. `position` is `top` or `bottom`. The lists set the
+drawing order on each side. A segment someone else publishes and you did not
+list goes on the side it asks for, unless `"unlisted": "hide"`, which draws
+only the segments listed. `venomx.panes` and `venomx.attention` are drawn
+only when listed (or given `"show": true` in `segments`): a `left` list of
+your own without `venomx.panes` leaves the panes out, and `venomx.attention`
+is off by default, since a workspace with a pane that needs you is marked.
+
+## Zones
+
+With the default lists, the left side reads as three zones whose grounds
+step down:
+
+- **Session.** The session name in the session's signal colour, closed by a
+  `◤` cut. In a special mode (`LOCKED`, `RESIZE`, `COPY`, `LEADER` or another
+  kept-open map) the mode chip sits in this zone, a cell after the name, and
+  the cut closes the zone after the chip. At the root map there is no chip.
+- **Workspaces.** The workspace list on a lighter ground (`ash`), closed by
+  a quieter `◤` in that colour.
+- **Panes.** The panes of the workspace on the line's own ground, the
+  focused one bold.
+
+Opening a popup changes nothing in the top line: popups never appear among
+the panes, and the line keeps showing the pane the popup took the focus
+from.
+
+When the line is too short, it gives way in this order: the panes fold to
+the focused pane and `+n`; then the clock goes; then the other sessions fold
+and become one count; then the panes go; then the workspace names are cut
+with `…`; last, the mode chip shrinks to one letter. The session block and
+every `▲` never drop.
+
+## Key line
+
+The key line lists the keys that work right now for the focused pane, with
+the leader (`ctrl+b menu`) at the right when you set one. It shows only when
+it helps: while a map other than `root` is open (resize, lock, your own maps,
+a pending sequence), in copy mode, while the which-key menu, a picker, the
+command prompt or a confirm box is open, and while the focused pane is a
+popup or names its keys. At the `root` map with nothing open there is none
+and the panes keep that row. It is drawn over the bottom row, so no pane is
+resized when it comes or goes; it folds while copy mode's search line is
+typed. A float or popup that reaches the bottom row moves up one row while
+the line shows; one as tall as the workspace folds it. A drawer drawn over
+the panes (on a narrow terminal) ends above the line. Clicks on the line
+do nothing. While a
+map is kept open it lists that map's first level for the pane, the most
+specific bind (one with a `when` filter) first. When the program in the focused
+pane names the keys it reads itself (`keys hint`, or `keys.app.<id>.hints`
+in the config), those come first, under its name (the pane's `app` tag).
+Both end with the `root` keys, the most used first (`alt+t terminal`,
+`alt+p launch an app`, `alt+q close pane`, `alt+/ every key`). While the which-key
+menu, copy mode, the command prompt, a picker or a confirm box is open, it
+shows that one's name in capitals and its keys instead (`SESSIONS enter go ·
+…`, `STOP y stop · esc keep`). The which-key menu already lists its keys,
+so there the line shows only the keys typed so far and `esc cancel`
+(`LEADER alt+w › workspaces`). A focused popup is named by its title (`APPS`,
+`NOTIFICATIONS`), or by its `mode` tag when the program in it sets one
+(`SWITCH`), and lists only the keys that program names: never the `root`
+keys behind it. No floating box prints its own keys. Give a
+binding a `label` to list it; keys of one map with the same label share a
+hint (`h j k l focus`, `alt+shift+1-9`), and a key that does the same as
+one already listed (`alt+!` beside `alt+shift+1`) is left out; the every-key
+menu still has it. Hints that do not fit drop from the right.
+`"keys_line": false` in `status` turns it off everywhere; with a status line
+at the `bottom` it is drawn on the row above it.
+
+## Pane borders
+
+Each tiled pane has a border. Its top line holds the pane's title (its `title`
+tag when set, else what runs in it) and its cwd on the left, and on the right
+the pane's `note` tag (set by an app with `pane.tag`), else its `group` tag.
+The focused pane's border and title are in the session's signal colour. The
+mark after the title is venomx's own (attention, exit, the program's report)
+unless the pane has a `mark` tag: one glyph, drawn in its `mark_color` tag (a
+theme role, a hue or `#rrggbb`, such as `info`, `warn`, `blue`, `faint`; no
+tag or an unknown name is `muted`). The workspace list shows that mark after
+the workspace's name too, unless a pane there needs you (`▲`).
+
+Every floating surface (the which-key menu, pickers, the command prompt,
+confirms, the rename box, popups and floats) has one frame: a rounded border
+on the raised ground, in the signal colour while it has the focus and in the
+rule colour otherwise, with one cell of padding inside. Its top line holds
+only the surface's name on the left and a count or a state on the right:
+`╭─ sessions ──── 3 ─╮`, `2 of 3` while a filter leaves some out. A popup is
+named by its preset or `--title` (the app menu is `apps`), else by its
+pane's title, never by a pane ID, and shows its `note` tag on the right. The
+menu, pickers, the prompt, confirms, rename and popups dim what is behind
+them; floats and toasts do not. Pickers take half the width and height of
+the pane area (all of it under 100 columns); confirms and the rename box are
+48 columns wide; the which-key menu spans the width above the key line.
 
 | Segment | Shows |
 |---|---|
 | `venomx.session` | The session name |
-| `venomx.nested` | A mark when this client runs inside another venomx pane |
-| `venomx.mode` | The active key group, or `LOCK` |
-| `venomx.windows` | The window list, the current one marked |
-| `venomx.panes` | The panes of the window as `cwd › process`, tiles then floats; a float hidden on this client is dimmed and marked `⊘` |
+| `venomx.nested` | A mark when this screen runs inside another venomx pane |
+| `venomx.mode` | The key state when it is not the root map: `LEADER` while keys are pending, `RESIZE`, `LOCKED`, `NORMAL`, `COPY` or another kept-open map's name, in the session zone when `venomx.session` is on the same side. At the root map there is no chip |
+| `venomx.workspaces` | The workspace list, `1 shell  2 logs ▲`, on its own ground: the current one bold, `▲` on a workspace with a pane that needs you (the current one then filled). Click a workspace to show it on this screen, as its `mod+<n>` key does |
+| `venomx.sessions` | Every session, only with more than one: `home · scratch ▲2 · on-call ✕1`, the current one bold, each with the glyph of its highest attention level and how many of its panes need you. Click a session to switch to it |
+| `venomx.panes` | The panes of the workspace, like a taskbar: each pane's border title, tiles then floats, the focused one bold; a float hidden on this screen is dimmed and marked `⊘`. Popups never show here. Click a pane to focus it. On a narrow line the panes fold to the focused one and `+n` first, then the clock and the other sessions give way, then the title is cut with `…`, then the panes go before the workspace names are cut. `"format": "{pane.label}"` shows `cwd › process` instead |
 | `venomx.pane` | Notes on the focused pane: zoomed, floating, watching only, an archive, its attention reason |
-| `venomx.message` | Messages from this client, such as a binding that failed |
-| `venomx.notify` | The latest notification |
+| `venomx.message` | Messages from this screen, such as a binding that failed |
+| `venomx.notify` | The worst level's glyph and the unread count, in that level's colour (`✕ 3` when one is an error or critical, `◆ 3` when the worst is info); `◌ dnd 3` (muted) while do-not-disturb is on; hidden at zero with it off. A click opens the notification centre |
 | `venomx.tray` | Small icons from segments in the `tray` group |
 | `venomx.attention` | How many panes need attention |
+| `venomx.floats` | `◰ n floats` while the workspace has floats, also while they are hidden on this screen |
 | `venomx.clock` | The time |
 
 When the line is too short, segments with a lower `priority` (0 to 100) go
@@ -44,48 +134,99 @@ first, across all three sides.
 
 ## Segments in config
 
-`.segments` changes any segment, yours or another product's, by id:
+`status.segments` changes any segment, yours or another product's, by id:
 
-```zon
-.status = .{
-    .segments = .{
-        // Only the focused pane: process, then ID.
-        .{ .id = "venomx.panes", .panes = .focused, .format = "{pane.process} <{pane.id}>" },
-        .{ .id = "venomx.clock", .format = "{clock:%a %d %H:%M}" },
-        // The git branch, if something tagged the pane with it.
-        .{ .id = "venomx.pane", .format = "{pane.tag.branch|}" },
-        // A fixed segment of your own.
-        .{ .id = "user.host", .text = "devbox", .side = .left, .priority = 20 },
-        // Hide one.
-        .{ .id = "venomx.attention", .show = false },
-        // Give another product's segment a click.
-        .{ .id = "venom.agents", .priority = 70, .click = .{ .local = "zoom" } },
+```json
+"status": {
+  "segments": [
+    { "id": "venomx.panes", "panes": "focused", "format": "{pane.process} <{pane.id}>" },
+    {
+      "id": "venomx.clock",
+      "format": "{clock:%a %d %H:%M}",
+      "click": { "exec": ["gnome-calendar"], "label": "calendar" }
     },
-},
+    { "id": "venomx.pane", "format": "{pane.tag.branch|}" },
+    { "id": "user.host", "text": "devbox", "side": "left", "priority": 20 },
+    { "id": "venomx.attention", "show": false },
+    { "id": "ci.jobs", "priority": 70, "click": "zoom" }
+  ]
+}
 ```
 
-Your own segment ids start with `user.`. A click runs a
-[key binding target](configuration.md#your-own-key-tables) as the clicking
-client. `:toggle-segment <id>` at the command prompt hides or shows a segment
-on one client until it detaches.
+In order, these entries: show only the focused pane in `venomx.panes`, its
+process then its ID (`panes` is `all` or `focused`); change the clock's
+format and make a click on it open a calendar; show the git branch, if
+something tagged the pane with it; add a fixed segment of your own; hide a
+segment; and give another product's segment a click.
+
+### Styles
+
+`style` (and `--style`) is a theme colour name: a role (`ok`, `warn`,
+`danger`, `info`, `muted`, `accent`, `fg_dim`, ...), a hue (`orange`,
+`blue`, ...) or `#rrggbb`, at most 32 bytes. `ok` starts the text with `●`,
+`warn` with `▲`, `danger` (also bold) with `✕`, `info` with `◆` and `muted`
+with `○`, so state never depends on colour alone. No style, or a name the
+theme doesn't know, draws in the bar's own text colour.
+
+Your own segment ids start with `user.`. A `click` is written as a
+[key bind](configuration.md#maps-and-binds) is: an action name (`"zoom"`, a
+verb when it has a dot), or `{"do": ..., "args": {...}}` or
+`{"exec": [...]}`, with an optional `label`. A left click runs it as the
+clicking screen; `"click": false` makes a click do nothing, even on a
+built-in. An `exec` click gets no venomx token, so with isolation on its
+program can only read. `:toggle-segment <id>` at the command prompt hides or
+shows a segment on one screen until it detaches.
 
 ### Templates
 
-`.format` takes `{name}`, `{name:spec}` and `{name|fallback}`. Text in
+`format` takes `{name}`, `{name:spec}` and `{name|fallback}`. Text in
 `[...]` is dropped when any variable inside it is empty, so
 `"[{pane.tag.branch}] "` draws nothing on a pane with no branch tag.
 
-Variables: `session.*`, `window.*`, `pane.*` (including `pane.tag.<key>`),
+Variables: `session.*`, `workspace.*`, `pane.*` (including `pane.tag.<key>`
+and `pane.border_title`, the pane's border title as the taskbar shows it),
 `attention.count`, `host`, `user` and `clock`.
 
 ### The tray
 
-`venomx.tray` draws every segment with `.group = "tray"` as its icon, or its
-text when it has none, and disappears while it has no members.
+`venomx.tray` draws every segment with `"group": "tray"` as its icon, or its
+text when it has none, and disappears while it has no members. Its members
+go by priority, the highest first; when the line is short of room the
+lowest go first and a `+n` says how many went (a click on it opens the
+notification centre, which lists every tray item with its full text).
+
+A group of your own works the same way. A `user.*` entry with `group_of` draws every segment
+whose `group` is that name, as `venomx.tray` does for `tray`. A group name is lowercase letters,
+digits and `-`, at most 32 bytes. Any segment moves into a group by its `group` key in
+`status.segments`:
+
+```json
+{ "id": "user.sys", "group_of": "sys", "side": "left" },
+{ "id": "ci.jobs", "group": "sys", "icon": "C" }
+```
+
+A program in a pane owns one tray item of its own with only `write` on its
+pane, so it works with isolation on:
+
+```sh
+venomx status set --id user.build --pane "$VENOMX_PANE" --icon B --text "ok"
+```
+
+It shows on screens of the pane's session and goes when the pane's program
+exits. Its text is at most 8 cells, and it has no `--click`: a click focuses
+the pane on the clicking screen, or with `--on-click event` only sends the
+owner `status.clicked`. A second item for the same pane, or a click target, fails
+with `denied.tray_item`; more items, the server scope and click targets need
+write on the session or `status:root`.
+
+`venomx status click --id <id>` clicks a segment or tray item as a screen
+(a ticket's, every screen viewing `--from-pane`, the one `--screen` names, else
+the caller's own): the keyboard path to a click.
 
 ## Publishing from a program
 
-A program with `write` on the server publishes a segment with `status set`.
+A program with `write` on `status:root` (or on the server, which includes
+it) publishes a segment with `status set`.
 With isolation off (the default, see [Isolation](isolation.md)) that is any
 program you run. With `--ttl-ms` the segment lasts until it expires or is
 cleared. Without it, it lasts until the program's connection closes
@@ -98,78 +239,83 @@ venomx status list
 ```
 
 `status set` also takes `--side`, `--priority`, `--group`, `--icon` and
-`--click`. Any namespace but `venomx` is yours to use. With isolation on, a
-program can only touch ids in its own namespace.
+`--click`. On the command line, as with `keys register`, a click is an object
+and its `args` are JSON object text:
+`--click '{"do":"pane.split","args":"{\"axis\":\"cols\"}"}'`. As with a
+registered key bind, the `{ticket}` a click hands out is bound to the
+program that set the segment: only it and the clicking screen may spend it. Any
+namespace but `venomx` is yours to use. With isolation on, a program can only
+touch ids in its own namespace.
 
 ## Rules: segments from events
 
 A **rule** turns [events](agents.md#events) into a segment inside the
-daemon, so nothing has to stay connected and push updates. A rule only sees
+server, so nothing has to stay connected and push updates. A rule only sees
 events its owner can read, and needs `--ttl-ms`, `--clear-on`, or both:
 
 ```sh
 venomx status rule set --id user.failed --on '["command.finished"]' \
     --match '[{"key":"exit_code","op":"ne","value":"0"}]' \
     --clear-on '["command.started"]' \
-    --format 'failed ({event.exit_code})' --style error --ttl-ms 5000 --bind daemon
+    --format 'failed ({event.exit_code})' --style danger --ttl-ms 5000 --bind daemon
 ```
 
 This shows the last failure for five seconds, or until the next command
 starts. A rule goes when the connection that set it closes, so from a shell
-pass `--bind daemon` to keep it until `status rule clear`. `command.*` events need [shell integration](getting-started.md#shell-integration).
+pass `--bind daemon` to keep it until `status rule clear`. `command.*` events
+need [shell integration](getting-started.md#shell-integration).
 `command.finished` carries the exit code and a command ID (`p0/c3`), not the
 command line: only `command.started` has `cmdline`, so a rule can't pick out
 one command by name when it ends (see [Test results](#test-results) for that).
 `--scope event` puts the segment only in the session of the pane the event
 came from. `status rule list` and `status rule clear` manage rules.
 
-Rules can live in config too, as a `.segments` entry with a `.rule` and a
-`.format`.
+Rules can live in config too, as a `segments` entry with a `rule` and a
+`format`, as in the recipes below.
 
 ## Exec sources
 
 An exec source runs a command from your config and shows what it prints:
 
-```zon
-.status = .{ .segments = .{
-    .{ .id = "user.battery", .exec = .{ .argv = .{ "battery-status", "--short" }, .every_ms = 30000 }, .group = "tray" },
-} },
+```json
+"status": {
+  "segments": [
+    { "id": "user.battery", "exec": { "argv": ["battery-status", "--short"], "every_ms": 30000 }, "group": "tray" }
+  ]
+}
 ```
 
-With `.every_ms`, the command runs on that interval and the last line it
+With `every_ms`, the command runs on that interval and the last line it
 prints is the segment. Without it, the command keeps running and every line
 replaces the segment (restarted with a backoff from 1 to 60 seconds if it
 exits). A line starting with `{` is read as JSON `{"text","style","icon"}`.
 
 The command runs with no shell, stdin from `/dev/null`, in `$HOME`, with
-`VENOMX_SEGMENT` set to the segment id and no venomx token. Only the owner can
-add or change an exec entry with `config set`. `doctor` lists the ones that
-fail.
+`VENOMX_SEGMENT` set to the segment id and no venomx token. Exec entries
+live only in `user.*`. Only the owner adds, removes or changes one with
+`config set`, with isolation on or off: from a shell, pass
+`VENOMX_TOKEN=@owner`; any other caller gets `denied.owner`. `doctor` lists
+the ones that fail.
 
 ## Notifications
 
-```sh
-venomx notify post --text "deploy done"
-venomx notify list
-venomx notify dismiss --id n0
-```
-
-A notification shows in `venomx.notify` on every client. The daemon keeps the
-newest 64. Dismissing hides it for your connection; `--all=true` hides it for
-everyone.
+Notifications show as toasts over the pane area, not in the status line. See
+[Notifications](notifications.md).
 
 ## Attention
 
-A pane can ask for you. `venomx pane attention --pane p1 --level warn
---reason "needs review"` marks it on every client and adds it to the count in
-`venomx.attention`. Nothing moves anyone's focus: `ctrl+b !` jumps to the next
-pane that needs attention. A bell in a pane marks it too, unless
-`attention.from_bell` is `false`.
+A pane can ask for you.
+`venomx pane attention --pane p1 --level warn --reason "needs review"` marks
+it on every screen and adds it to the count in `venomx.attention`. Nothing
+moves anyone's focus: `alt+a` jumps to the next pane that needs attention in
+any session, most urgent first, switching session when it has to. A bell in a
+pane marks it too, unless `attention.from_bell` is `false` or `notify.bell` is
+not `"attention"`.
 
 ## Recipes
 
-Each of these works on its own. To combine them, merge the `.segments`
-entries into one `.status` block with one entry per id: two recipes that both
+Each of these works on its own. To combine them, merge the `segments`
+entries into one `status.segments` list with one entry per id: two recipes that both
 change `venomx.panes` become one entry. `venomx config check` rejects
 anything else it can't use.
 
@@ -193,8 +339,8 @@ _venomx_branch() {
 precmd_functions+=(_venomx_branch)
 ```
 
-```zon
-.{ .id = "venomx.pane", .format = "[ {pane.tag.branch}]" },
+```json
+{ "id": "venomx.pane", "format": "[ {pane.tag.branch}]" }
 ```
 
 Outside a repository the tag goes away and the brackets drop the segment.
@@ -204,8 +350,8 @@ Outside a repository the tag goes away and the brackets drop the segment.
 An agent that reports its state with OSC 7501 (`working`, `blocked`, `done`,
 ...) sets `pane.program`. Put it in every pane block:
 
-```zon
-.{ .id = "venomx.panes", .format = "{pane.label}[ ·{pane.program}]" },
+```json
+{ "id": "venomx.panes", "format": "{pane.border_title}[ ·{pane.program}]" }
 ```
 
 A pane with no state draws as before.
@@ -213,15 +359,15 @@ A pane with no state draws as before.
 ### ✓ or ✗ for the last command
 
 Two rules on `command.finished`, one per outcome. Each clears when the next
-command starts, and `.scope = "event"` keeps it to the session it came from:
+command starts, and `"scope": "event"` keeps it to the session it came from:
 
-```zon
-.{ .id = "user.last_ok", .format = "✓", .style = .ok, .scope = "event", .ttl_ms = 30000,
-   .rule = .{ .on = .{"command.finished"}, .clear_on = .{"command.started"},
-              .match = .{.{ .key = "exit_code", .op = .eq, .value = "0" }} } },
-.{ .id = "user.last_fail", .format = "✗ {event.exit_code}", .style = .@"error", .scope = "event", .ttl_ms = 30000,
-   .rule = .{ .on = .{"command.finished"}, .clear_on = .{"command.started"},
-              .match = .{.{ .key = "exit_code", .op = .ne, .value = "0" }} } },
+```json
+{ "id": "user.last_ok", "format": "✓", "style": "ok", "scope": "event", "ttl_ms": 30000,
+  "rule": { "on": ["command.finished"], "clear_on": ["command.started"],
+            "match": [{ "key": "exit_code", "op": "eq", "value": "0" }] } },
+{ "id": "user.last_fail", "format": "✗ {event.exit_code}", "style": "danger", "scope": "event", "ttl_ms": 30000,
+  "rule": { "on": ["command.finished"], "clear_on": ["command.started"],
+            "match": [{ "key": "exit_code", "op": "ne", "value": "0" }] } }
 ```
 
 ### Test results
@@ -235,7 +381,7 @@ t() {
   if (( rc == 0 )); then
     venomx status set --id user.tests --text "tests ok" --style ok --ttl-ms 600000 >/dev/null
   else
-    venomx status set --id user.tests --text "tests failed" --style error --ttl-ms 600000 >/dev/null
+    venomx status set --id user.tests --text "tests failed" --style danger --ttl-ms 600000 >/dev/null
   fi
   return rc
 }
@@ -250,23 +396,23 @@ An exec source that prints JSON picks its own icon and style. This one turns
 
 ```sh
 #!/bin/sh
-# battery-status, somewhere on the daemon's PATH
+# battery-status, somewhere on the server's PATH
 cap=$(cat /sys/class/power_supply/BAT0/capacity)
-if [ "$cap" -lt 20 ]; then style=warn; else style=normal; fi
+if [ "$cap" -lt 20 ]; then style=warn; else style=''; fi
 printf '{"text":"%s%%","icon":"🔋","style":"%s"}\n' "$cap" "$style"
 ```
 
-```zon
-.{ .id = "user.battery", .exec = .{ .argv = .{"battery-status"}, .every_ms = 30000 }, .group = "tray" },
+```json
+{ "id": "user.battery", "exec": { "argv": ["battery-status"], "every_ms": 30000 }, "group": "tray" }
 ```
 
 ### A loud PROD marker
 
-`.when` shows a segment only while the focused pane has those tags:
+`when` shows a segment only while the focused pane has those tags:
 
-```zon
-.{ .id = "user.prod", .text = " PROD ", .style = .@"error", .side = .center, .priority = 98,
-   .when = .{.{ .key = "env", .value = "prod" }} },
+```json
+{ "id": "user.prod", "text": " PROD ", "style": "danger", "side": "center", "priority": 98,
+  "when": [{ "key": "env", "value": "prod" }] }
 ```
 
 Tag the pane from whatever opens the connection, for example an ssh wrapper:
@@ -281,20 +427,20 @@ venomx pane tag --pane "$VENOMX_PANE" --unset '["env"]'
 
 Only what you list, at the bottom, with `user@host` in front:
 
-```zon
-.status = .{
-    .position = .bottom,
-    .left = .{ "venomx.mode", "user.where", "venomx.panes" },
-    .center = .{"venomx.windows"},
-    .right = .{ "venomx.attention", "venomx.clock" },
-    .unlisted = .hide,
-    .segments = .{
-        .{ .id = "user.where", .format = "{user}@{host}", .style = .accent, .priority = 99 },
-        .{ .id = "venomx.panes", .panes = .focused, .format = "{pane.cwd}" },
-        .{ .id = "venomx.clock", .format = "{clock:%a %H:%M}" },
-    },
-},
+```json
+"status": {
+  "position": "bottom",
+  "left": ["venomx.mode", "user.where", "venomx.panes"],
+  "center": ["venomx.workspaces"],
+  "right": ["venomx.attention", "venomx.clock"],
+  "unlisted": "hide",
+  "segments": [
+    { "id": "user.where", "format": "{user}@{host}", "style": "info", "priority": 99 },
+    { "id": "venomx.panes", "panes": "focused", "format": "{pane.cwd}" },
+    { "id": "venomx.clock", "format": "{clock:%a %H:%M}" }
+  ]
+}
 ```
 
-With `.unlisted = .hide`, segments other programs publish don't show up
+With `"unlisted": "hide"`, segments other programs publish don't show up
 until you add their ids to a list.

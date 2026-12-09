@@ -18,170 +18,37 @@ import json
 import os
 from pathlib import Path
 import secrets
-import socket
-import subprocess
 import sys
 import tempfile
 import time
 
+import vxtest
+from vxtest import until, Wire
+
 EXE = str(Path(sys.argv[1]).resolve())
-TIMEOUT = 15
 CANARY = 'cnry' + secrets.token_hex(8)
-VOLATILE = {'run', 'key', 'pane', 'window', 'session', 'principal', 'pid', 'started_at', 'completed_at', 'duration_ms', 'source'}
 
 
-def until(fn, timeout=TIMEOUT):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        value = fn()
-        if value:
-            return value
-        time.sleep(.02)
-    raise AssertionError('condition did not become true')
+class Daemon(vxtest.Case):
+    """One headless daemon in its own runtime directory; its log is
+    `daemon.err` there."""
 
-
-def clean_env():
-    return {k: v for k, v in os.environ.items() if not (k.endswith('_TOKEN') or k.endswith('_PRINCIPAL') or k.startswith('VENOMX_') or 'vnt1.' in v)}
-
-
-def stable(record):
-    """A record without the fields that differ between two equal runs."""
-    return {k: v for k, v in record.items() if k not in VOLATILE}
-
-
-class Wire:
-    """One persistent NDJSON connection."""
-
-    def __init__(self, path, token=None, max_frame=1048576):
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.settimeout(TIMEOUT)
-        self.sock.connect(path)
-        self.io = self.sock.makefile('rwb', buffering=0)
-        self.next = 1
-        self.pending = []
-        params = {'proto': [1], 'caps': ['cancel'], 'max_frame': max_frame}
-        if token:
-            params['auth'] = {'token': token}
-        self.send({'id': 0, 'verb': 'hello', 'params': params})
-        assert 'ok' in self.read(), 'hello failed'
-
-    def send(self, value):
-        self.io.write(json.dumps(value, separators=(',', ':')).encode() + b'\n')
-
-    def read(self):
-        line = self.io.readline()
-        assert line, 'connection closed'
-        return json.loads(line)
-
-    def request(self, verb, params=None):
-        n = self.next
-        self.next += 1
-        self.send({'id': n, 'verb': verb, 'params': params or {}})
-        return n
-
-    def reply(self, n):
-        for i, m in enumerate(self.pending):
-            if m.get('id') == n:
-                return self.pending.pop(i)
-        while True:
-            m = self.read()
-            if m.get('id') == n and ('ok' in m or 'error' in m):
-                return m
-            self.pending.append(m)
-
-    def call(self, verb, params=None):
-        return self.reply(self.request(verb, params))
-
-    def close(self):
-        self.io.close()
-        self.sock.close()
-
-
-class Daemon:
     def __init__(self, root, name, extra=None, reuse=False):
-        self.root = Path(root) / name
-        self.root.mkdir(mode=0o700, exist_ok=reuse)
-        self.path = str(self.root / 'd.sock')
-        self.siglog = self.root / 'signals.log'
-        env = clean_env()
-        env.update(HOME=str(self.root), XDG_CONFIG_HOME=str(self.root / 'cfg'), XDG_CONFIG_DIRS=str(self.root / 'cfg' / 'xdg'), XDG_STATE_HOME=str(self.root / 'state'), VENOMX_TEST_SIGNAL_LOG=str(self.siglog))
+        r = Path(root) / name
+        r.mkdir(mode=0o700, exist_ok=reuse)
+        self.siglog = r / 'signals.log'
+        daemon = dict(VENOMX_TEST_SIGNAL_LOG=str(self.siglog), **(extra or {}))
+        clients = {k: v for k, v in daemon.items() if not k.startswith('VENOMX_')}
         # These cases test grants and namespaces, so isolation is on.
-        (Path(self.root) / 'cfg' / 'xdg' / 'venomx').mkdir(parents=True, exist_ok=True); (Path(self.root) / 'cfg' / 'xdg' / 'venomx' / 'defaults.zon').write_text('.{ .grants = .{ .isolation = true } }\n')
-        env.update(extra or {})
-        self.env = env
-        self.client_env = {k: v for k, v in env.items() if not k.startswith('VENOMX_')}
-        self.stderr = open(self.root / 'daemon.err', 'w')
-        self.proc = subprocess.Popen([EXE, 'serve', '--socket', self.path, '--json'], stdin=subprocess.DEVNULL, stdout=self.stderr, stderr=self.stderr, env=env, cwd=str(self.root))
-        until(lambda: Path(self.path).exists() or self.proc.poll() is not None)
-        assert self.proc.poll() is None, 'daemon failed to start'
-        self.token = (self.root / 'd.owner').read_text().strip()
-        self.outputs = []
-
-    def stop(self):
-        if self.proc.poll() is None:
-            self.proc.terminate()
-            try:
-                self.proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait()
-        self.stderr.close()
-
-    def run(self, args, token='@owner'):
-        environ = dict(self.client_env, VENOMX_TOKEN=token) if token else self.client_env
-        r = subprocess.run([EXE, *args, '--socket', self.path, '--json'], stdin=subprocess.DEVNULL, env=environ, capture_output=True, text=True, timeout=TIMEOUT)
-        self.outputs.append(r.stdout + r.stderr)
-        return r
-
-    def cli(self, *args, code=0, token='@owner'):
-        r = self.run(args, token)
-        assert r.returncode == code, (args, r.returncode, r.stdout, r.stderr)
-        assert not r.stderr, r.stderr
-        return json.loads(r.stdout)
-
-    def err(self, *args, code, token='@owner'):
-        return self.cli(*args, code=code, token=token)['error']
-
-    def mcp(self, name, arguments, token='@owner'):
-        msgs = [{'jsonrpc': '2.0', 'id': 0, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '0'}}},
-                {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
-                {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': arguments}}]
-        environ = dict(self.client_env, VENOMX_TOKEN=token) if token else self.client_env
-        r = subprocess.run([EXE, 'mcp', '--socket', self.path], input=''.join(json.dumps(m) + '\n' for m in msgs), capture_output=True, text=True, timeout=TIMEOUT, env=environ)
-        assert r.returncode == 0 and not r.stderr, (r.returncode, r.stderr)
-        reply = [json.loads(line) for line in r.stdout.splitlines() if json.loads(line).get('id') == 1][0]['result']
-        self.outputs.append(reply['content'][0]['text'])
-        body = json.loads(reply['content'][0]['text'])
-        return (body['error'], True) if reply['isError'] else (body['result'], False)
-
-    def via(self, how, verb, params, token='@owner'):
-        """(ok, body, exit) through the CLI or MCP."""
-        if how == 'cli':
-            args = verb.split('.')
-            for k, v in params.items():
-                args.append(f'--{k.replace("_", "-")}={v if isinstance(v, str) else json.dumps(v)}')
-            r = self.run(args, token)
-            assert not r.stderr, r.stderr
-            out = json.loads(r.stdout)
-            if 'error' in out:
-                return False, out['error'], r.returncode
-            return True, out, r.returncode
-        body, is_error = self.mcp(verb.replace('.', '_d'), params, token)
-        return (not is_error), body, None
-
-    def events(self):
-        out = self.cli('events', '--follow=false')
-        return out if isinstance(out, list) else []
+        super().__init__(EXE, r, socket=r / 'd.sock', isolation=True, serve_env=daemon, **clients)
+        self.serve(cwd=str(r), log=r / 'daemon.err')
 
     def event_lines(self, token='@owner', resources=None):
         """Every retained event, replayed from the start of this source."""
         source = self.cli('run', 'list')['source']
-        args = ['events', '--follow=false', f'--after={source}:0']
-        if resources:
-            args.append('--resources=' + json.dumps(resources))
-        r = self.run(args, token)
+        args = [f'--after={source}:0'] + (['--resources=' + json.dumps(resources)] if resources else [])
         # principal.* events are not run state.
-        return [e for e in map(json.loads, filter(str.strip, r.stdout.splitlines())) if not e.get('type', '').startswith('principal.')]
+        return [e for e in self.events(*args, token=token) if not e.get('type', '').startswith('principal.')]
 
     def signals(self):
         return self.siglog.read_text().splitlines() if self.siglog.exists() else []
@@ -222,59 +89,46 @@ def main():
     print('run.py: all run/wait cases passed')
 
 
-def start(d, key, how='cli', code=0, **params):
+def start(d, key, code=0, **params):
     params = dict({'key': key, 'session': 's0'}, **params)
-    ok, body, exit_code = d.via(how, 'run', params)
+    ok, body, exit_code = d.verb('run', params)
     assert ok, body
     assert body['reused'] is False and body['run'].startswith('r') and body['key'] == key, body
     return body
 
 
-def wait(d, run, how='cli', **params):
-    ok, body, exit_code = d.via(how, 'run.wait', dict({'run': run}, **params))
+def wait(d, run, **params):
+    ok, body, exit_code = d.verb('run.wait', dict({'run': run}, **params))
     assert ok, body
-    if how == 'cli':
-        assert exit_code == body['status'], (exit_code, body)
+    assert exit_code == body['status'], (exit_code, body)
     return body
 
 
-def both(d, key, params, check):
-    """Case through the CLI and MCP; returns the two (parity-checked) records."""
-    out = []
-    for how in ('cli', 'mcp'):
-        r = start(d, f'{key}-{how}', how, **params)
-        rec = wait(d, r['run'], how)
-        check(rec)
-        out.append(rec)
-    assert stable(out[0]) == stable(out[1]), out
-    return out
+def once(d, key, params, check):
+    """One run through the CLI, waited for and checked. MCP parity is the
+    conformance suite's."""
+    rec = wait(d, start(d, key, **params)['run'])
+    check(rec)
+    return rec
 
 
 def cases(root, d):
     d.cli('session', 'create', '--name=main')
 
     # Exit zero.
-    both(d, 'c1', {'argv': ['true']}, lambda r: r['outcome'] == 'succeeded' and r['exit_code'] == 0 and r['status'] == 0 and r['state'] == 'completed' or fail(r))
-    # Nonzero exits, including the shell's own 127.
-    for key, params, code in (('c2a', {'shell': 'exit 3'}, 3), ('c2b', {'argv': ['false']}, 1), ('c2c', {'shell': 'nosuchcmd'}, 127)):
-        both(d, key, params, lambda r, code=code: (r['outcome'] == 'failed' and r['exit_code'] == code and r['status'] == code) or fail(r))
+    once(d, 'c1', {'argv': ['true']}, lambda r: r['outcome'] == 'succeeded' and r['exit_code'] == 0 and r['status'] == 0 and r['state'] == 'completed' or fail(r))
+    # A nonzero exit, the shell's own 127; run.zig maps the other statuses.
+    once(d, 'c2', {'shell': 'nosuchcmd'}, lambda r: (r['outcome'] == 'failed' and r['exit_code'] == 127 and r['status'] == 127) or fail(r))
 
     # Exec failure: no run, no side effects, key reusable, marker unwritten.
-    noexec = root / 'noexec'
-    noexec.write_text('#!/bin/sh\necho >> x\n')
+    # The other spawn failures are spawn.py's.
     noshebang = root / 'noshebang.sh'
     noshebang.write_text('echo >> x\n')
     noshebang.chmod(0o755)
     before = counts(d)
     high = len(d.event_lines())
-    errors = []
-    for how in ('cli', 'mcp'):
-        for i, argv in enumerate((['/nonexistent/prog'], [str(noexec)], [str(noshebang)])):
-            ok, body, code = d.via(how, 'run', {'key': f'c3-{i}', 'session': 's0', 'argv': argv})
-            assert not ok and body['code'] == 'unavailable.spawn', body
-            assert how == 'mcp' or code == 6
-            errors.append(body)
-    assert errors[:3] == errors[3:], errors
+    ok, body, code = d.verb('run', {'key': 'c3-0', 'session': 's0', 'argv': [str(noshebang)]})
+    assert not ok and body['code'] == 'unavailable.spawn' and code == 6, body
     assert counts(d) == before
     assert len(d.event_lines()) == high
     assert not (root / 'main' / 'x').exists()
@@ -282,7 +136,7 @@ def cases(root, d):
     assert wait(d, r['run'])['outcome'] == 'succeeded'
 
     # Death by signal.
-    both(d, 'c4', {'shell': 'kill -SEGV $$'}, lambda r: (r['outcome'] == 'signaled' and r['signal'] == 'SIGSEGV' and 'exit_code' not in r and r['status'] == 139) or fail(r))
+    once(d, 'c4', {'shell': 'kill -SEGV $$'}, lambda r: (r['outcome'] == 'signaled' and r['signal'] == 'SIGSEGV' and 'exit_code' not in r and r['status'] == 139) or fail(r))
 
     # Deadline: plain, HUP-trapping exit 0, HUP-ignoring (escalates).
     t0 = time.monotonic()
@@ -302,12 +156,11 @@ def cases(root, d):
     r6 = start(d, 'c6', shell=f'echo >> {mpath}; sleep 100')
     until(lambda: mcount() == 1)
     sent = len(d.signals())
-    for how in ('cli', 'mcp'):
-        ok, body, code = d.via(how, 'run.wait', {'run': r6['run'], 'timeout_ms': 100})
-        assert not ok and body == {'code': 'timeout.wait', 'message': f'run {r6["run"]} is still running', 'data': {'run': r6['run'], 'state': 'running'}}, body
-        assert how == 'mcp' or code == 7
+    ok, body, code = d.verb('run.wait', {'run': r6['run'], 'timeout_ms': 100})
+    assert not ok and body == {'code': 'timeout.wait', 'message': f'run {r6["run"]} is still running', 'data': {'run': r6['run'], 'state': 'running'}}, body
+    assert code == 7
     assert d.err('run', 'wait', f'--run={r6["run"]}', '--timeout-ms=0', code=7)['code'] == 'timeout.wait'
-    w = Wire(d.path, d.token)
+    w = Wire(d.socket, d.token)
     n = w.request('run.wait', {'run': r6['run']})
     time.sleep(.2)
     w.call('cancel', {'id': n})
@@ -325,15 +178,15 @@ def cases(root, d):
     sent = len(d.signals())
     again = d.cli('run', 'cancel', f'--run={r6["run"]}')
     assert again == first and len(d.signals()) == sent
-    ok, body, _ = d.via('mcp', 'run.cancel', {'run': r6['run']})
-    assert ok and body == first
 
     # A process whose SIGKILL is withheld: timeout.terminate, still
     # terminating, completes with cause cancel once it finally exits.
     stuck = root / 'venomx-stuck'
     stuck.symlink_to('/bin/sh')
     pidfile = root / 'c8.pid'
-    r8 = start(d, 'c8', argv=[str(stuck), '-c', f'echo $$ > {pidfile}; trap "" HUP TERM INT; while :; do sleep 0.05; done'])
+    # The pid is written only once the signals are ignored, so the cancel
+    # below can never reach the shell before its trap.
+    r8 = start(d, 'c8', argv=[str(stuck), '-c', f'trap "" HUP TERM INT; echo $$ > {pidfile}.tmp; mv {pidfile}.tmp {pidfile}; while :; do sleep 0.05; done'])
     until(pidfile.exists)
     e8 = d.err('run', 'cancel', f'--run={r8["run"]}', '--grace-ms=0', code=7)
     assert e8['code'] == 'timeout.terminate' and e8['data'] == {'panes': [r8['pane']]}, e8
@@ -346,14 +199,14 @@ def cases(root, d):
 
     # pane.kill and recursive removal record their causes; waiters get it.
     r9 = start(d, 'c9a', argv=['sleep', '100'])
-    w = Wire(d.path, d.token)
+    w = Wire(d.socket, d.token)
     n = w.request('run.wait', {'run': r9['run'], 'output': False})
     d.cli('pane', 'kill', f'--pane={r9["pane"]}')
     rec = w.reply(n)['ok']
     assert rec['cause'] == 'pane_kill' and rec['outcome'] == 'terminated' and rec['status'] == 125, rec
     r9b = start(d, 'c9b', argv=['sleep', '100'])
     n = w.request('run.wait', {'run': r9b['run'], 'output': False})
-    d.cli('window', 'remove', f'--window={r9b["window"]}', '--recursive=true')
+    d.cli('workspace', 'remove', f'--workspace={r9b["workspace"]}', '--recursive=true')
     rec = w.reply(n)['ok']
     assert rec['cause'] == 'removal' and rec['outcome'] == 'terminated', rec
     # The record outlives its removed pane.
@@ -376,7 +229,7 @@ def cases(root, d):
     evs = [e['type'] for e in d.event_lines() if about(e, r10)]
     assert evs.index('pane.exited') < evs.index('run.completed'), evs
     # A failure marker does not make a zero exit fail.
-    both(d, 'c11', {'shell': r'printf "\033]133;D;1\007"; exit 0'}, lambda r: r['outcome'] == 'succeeded' or fail(r))
+    once(d, 'c11', {'shell': r'printf "\033]133;D;1\007"; exit 0'}, lambda r: r['outcome'] == 'succeeded' or fail(r))
 
     # Output beyond the row limit: the last 100 non-blank rows.
     r12 = start(d, 'c12', argv=['seq', '1', '400'], cols=40, rows=5)
@@ -384,22 +237,16 @@ def cases(root, d):
     out = rec['output']
     assert len(out['lines']) == 100 and out['complete'] is False and out['start'] > 0, out
     assert [x.strip() for x in out['lines']] == [str(i) for i in range(301, 401)], out['lines'][:3]
-    assert out['end'] - out['start'] == 100 and out['cols'] == 40 and out['rows'] == 5 and out['screen'] == 'primary'
+    assert out['end'] - out['start'] == 100 and out['cols'] == 40 and out['rows'] == 5 and out['buffer'] == 'primary'
     # The rows before the tail stay readable with pane.capture_rows.
     before = d.cli('pane', 'capture-rows', f'--pane={r12["pane"]}', f'--epoch={out["epoch"]}', f'--end={out["start"]}', '--max-rows=10000')
     assert [x.strip() for x in before['lines']][-3:] == ['298', '299', '300'] and before['start'] == out['oldest'], before['lines'][-3:]
 
-    # Byte limits keep whole rows; zero rows; trailing blank rows.
-    rows3 = r'printf "\342\202\254\342\202\254\342\202\254\n\342\202\254\342\202\254\342\202\254\n\342\202\254\342\202\254\342\202\254\n"'
-    rec = wait(d, start(d, 'c13a', shell=rows3, cols=3, rows=10, output_bytes=22)['run'])
-    assert rec['output']['lines'] == ['€€€', '€€€'] and rec['output']['complete'] is False, rec['output']
-    rec = wait(d, start(d, 'c13b', shell=rows3, cols=3, rows=10, output_rows=0)['run'])
-    assert rec['output']['lines'] == [] and rec['output']['start'] == rec['output']['end'], rec['output']
-    rec = wait(d, start(d, 'c13c', shell=rows3, cols=3, rows=10)['run'])
-    assert len(rec['output']['lines']) == 3 and rec['output']['end'] == rec['output']['oldest'] + 3 and rec['output']['complete'] is True, rec['output']
+    # Byte limits, zero rows and trailing blank rows are run.zig's
+    # output tail test.
 
     # A reply over max_frame fails with its size; output=false fits.
-    small = Wire(d.path, d.token, max_frame=4096)
+    small = Wire(d.socket, d.token, maximum=4096)
     e = small.call('run.get', {'run': r12['run']})['error']
     assert e['code'] == 'unsupported.result_size' and e['data']['bytes'] > 4096, e
     assert 'output' not in small.call('run.get', {'run': r12['run'], 'output': False})['ok']
@@ -409,12 +256,12 @@ def cases(root, d):
     # after completion); different argv: conflict; another principal: new run.
     mpath, mcount = marker(root, 'c16')
     params = {'key': 'K16', 'session': 's0', 'argv': ['sh', '-c', f'echo >> {mpath}']}
-    a = Wire(d.path, d.token).call('run', params)['ok']
-    b = Wire(d.path, d.token).call('run', params)['ok']
+    a = Wire(d.socket, d.token).call('run', params)['ok']
+    b = Wire(d.socket, d.token).call('run', params)['ok']
     assert b == dict(a, reused=True), (a, b)
     wait(d, a['run'])
-    ok, c, _ = d.via('mcp', 'run', params)
-    assert ok and c == b, c
+    c = Wire(d.socket, d.token).call('run', params)['ok']
+    assert c == b, c
     e = d.err('run', '--key=K16', '--session=s0', '--argv=["sh","-c","true"]', code=5)
     assert e == {'code': 'conflict.run_key', 'message': 'key is bound to a run with different parameters', 'data': {'run': a['run']}}, e
     other = d.issue([{'right': 'spawn', 'scope': '*'}, {'right': 'read', 'scope': '*'}])
@@ -428,21 +275,15 @@ def cases(root, d):
 
     # Key syntax.
     before = counts(d)
-    for key in ('bad key', 'k' * 129, ''):
+    # One row; the rule is run.zig's key syntax test.
+    for key in ('bad key',):
         e = d.err('run', f'--key={key}', '--session=s0', '--argv=["true"]', code=2)
         assert e == {'code': 'invalid_params.key', 'message': 'key must be 1-128 bytes of [A-Za-z0-9._:-]', 'data': {'param': 'key', 'reason': 'syntax'}}, e
-    # Command and target forms.
-    w = Wire(d.path, d.token)
-    for params, code, reason in (
-            ({'session': 's0'}, 'invalid_params.command', 'missing'),
-            ({'session': 's0', 'argv': ['true'], 'shell': 'true'}, 'invalid_params.command', 'exclusive'),
-            ({'argv': ['true']}, 'invalid_params.target', 'missing'),
-            ({'session': 's0', 'pane': 'p0', 'argv': ['true']}, 'invalid_params.target', 'exclusive'),
-            ({'session': 's0', 'axis': 'cols', 'argv': ['true']}, 'invalid_params.target', 'misplaced'),
-            ({'session': 's0', 'shell': 'a\u0000b'}, 'invalid_params.command', 'nul'),
-            ({'session': 's0', 'shell': ''}, 'invalid_params.command', 'size')):
-        e = w.call('run', dict(params, key='k19'))['error']
-        assert e['code'] == code and e['data']['reason'] == reason, (params, e)
+    # Command and target forms: one row, NUL over the wire; the table is
+    # run.zig's.
+    w = Wire(d.socket, d.token)
+    e = w.call('run', {'key': 'k19', 'session': 's0', 'shell': 'a\u0000b'})['error']
+    assert e['code'] == 'invalid_params.command' and e['data']['reason'] == 'nul', e
     w.close()
     assert counts(d) == before
 
@@ -462,7 +303,7 @@ def cases(root, d):
     e2 = d.err('run', '--key=k20', '--session=s404', '--argv=["true"]', code=4, token=scoped)
     assert e1['code'] == e2['code'] == 'denied.spawn' and e1['data']['resource'] == 'session:s0', (e1, e2)
     assert counts(d) == before
-    audit = (root / 'main' / 'state' / 'venom' / 'venomx' / 'audit.ndjson').read_text()
+    audit = (root / 'main' / 'state' / 'venomx' / 'audit.ndjson').read_text()
     assert '"verb":"run"' in audit and 'denied.spawn' in audit
 
     # Delegation beyond the caller's own grants.
@@ -491,7 +332,7 @@ def cases(root, d):
 
     # max_active bounds concurrent runs.
     d.config('run.max_active', '4')
-    w = Wire(d.path, d.token)
+    w = Wire(d.socket, d.token)
     ids = [w.request('run', {'key': f'c23-{i}', 'session': 's0', 'argv': ['sleep', '100'], 'output_rows': 1}) for i in range(50)]
     replies = [w.reply(n) for n in ids]
     started = [x['ok'] for x in replies if 'ok' in x]
@@ -532,7 +373,7 @@ def cases(root, d):
     d.config('run.retain_bytes', '10')
     # A record over the byte budget is evicted in its completion turn; a
     # waiter that was already waiting still receives it.
-    w = Wire(d.path, d.token)
+    w = Wire(d.socket, d.token)
     for i in range(2):
         b = start(d, f'c24-b{i}', shell='sleep 0.2; echo twelve bytes')
         assert w.call('run.wait', {'run': b['run']})['ok']['outcome'] == 'succeeded'
@@ -543,10 +384,10 @@ def cases(root, d):
     d.cli('run', 'cancel', f'--run={hung["run"]}')
 
     # Event order, snapshot entity, frozen grants after pane removal.
-    sub = Wire(d.path, d.token)
+    sub = Wire(d.socket, d.token)
     sub.request('events', {'follow': True})
     r25 = start(d, 'c25', argv=['sleep', '100'])
-    snapshot = [x for x in d.run(['events', '--follow=false']).stdout.splitlines() if '"state.snapshot"' in x][0]
+    snapshot = [x for x in d.run('events', '--follow=false').stdout.splitlines() if '"state.snapshot"' in x][0]
     ents = {e['resource']: json.loads(e['content']) for e in json.loads(snapshot)['data']['entities']}
     assert ents[f'run:{r25["run"]}'] == {'run': r25['run'], 'pane': r25['pane'], 'state': 'running'}, ents.get(f'run:{r25["run"]}')
     d.cli('run', 'cancel', f'--run={r25["run"]}')
@@ -558,8 +399,8 @@ def cases(root, d):
             seen.append(m['item']['type'])
     sub.close()
     i = seen.index
-    assert i('window.created') < i('pane.created') < i('run.started') < i('pane.terminating') < i('run.terminating') < i('pane.exited') < i('run.completed') < i('pane.removed'), seen
-    snapshot = [x for x in d.run(['events', '--follow=false']).stdout.splitlines() if '"state.snapshot"' in x][0]
+    assert i('workspace.created') < i('pane.created') < i('run.started') < i('pane.terminating') < i('run.terminating') < i('pane.exited') < i('run.completed') < i('pane.removed'), seen
+    snapshot = [x for x in d.run('events', '--follow=false').stdout.splitlines() if '"state.snapshot"' in x][0]
     ents = {e['resource']: json.loads(e['content']) for e in json.loads(snapshot)['data']['entities']}
     assert ents[f'run:{r25["run"]}']['outcome'] == 'terminated' and ents[f'run:{r25["run"]}']['cause'] == 'cancel', ents
     assert d.cli('run', 'get', f'--run={r25["run"]}', '--output=false', token=sess)['run'] == r25['run']
@@ -567,8 +408,9 @@ def cases(root, d):
     # retained events through the frozen containment data.
     kinds = [e['type'] for e in d.event_lines(token=sess, resources=[f'run:{r25["run"]}'])]
     assert 'run.completed' in kinds and 'run.started' in kinds, kinds
-    hidden = d.event_lines(token=panes_only, resources=[f'run:{r25["run"]}'])
-    assert all(e.get('error', {}).get('code') == 'denied.event_scope' or not e.get('type', '').startswith('run.') for e in hidden), hidden
+    scope = '--resources=' + json.dumps([f'run:{r25["run"]}'])
+    hidden = d.err('events', '--follow=false', scope, code=4, token=panes_only)
+    assert hidden['code'] == 'denied.event_scope', hidden
 
     # A descendant that escapes the process group does not delay completion.
     late = root / 'c26.late'
@@ -580,8 +422,8 @@ def cases(root, d):
 
     # A run in a split pane that prompts, answered with pane.send.
     host = start(d, 'c27-host', argv=['sleep', '100'])
-    ok, r27, _ = d.via('cli', 'run', {'key': 'c27', 'pane': host['pane'], 'axis': 'rows', 'shell': 'read x; exit $x'})
-    assert ok and r27['window'] == host['window'], r27
+    ok, r27, _ = d.verb('run', {'key': 'c27', 'pane': host['pane'], 'axis': 'rows', 'shell': 'read x; exit $x'})
+    assert ok and r27['workspace'] == host['workspace'], r27
     time.sleep(.3)
     d.cli('pane', 'send', f'--pane={r27["pane"]}', '--text=4\r')
     rec = wait(d, r27['run'], output='false')
@@ -616,30 +458,30 @@ def cases(root, d):
     }
     for name, body in surfaces.items():
         assert CANARY not in json.dumps(body), (name, json.dumps(body)[:200])
-    snapshot = d.run(['events', '--follow=false']).stdout
+    snapshot = d.run('events', '--follow=false').stdout
     assert CANARY not in snapshot, snapshot[:200]
     for args in (['doctor'], ['events', '--follow=false', f'--after={rec["source"]}:0'], ['events', '--follow=false']):
-        out = d.run(args).stdout
+        out = d.run(*args).stdout
         assert out and CANARY not in out, (args, out[:200])
-    assert CANARY not in d.run(['events', '--follow=false', f'--after={rec["source"]}:0']).stdout
+    assert CANARY not in d.run('events', '--follow=false', f'--after={rec["source"]}:0').stdout
 
     # 9 (shutdown): stopping the daemon terminates running runs; a waiter
     # receives the record or `cancelled` (best effort).
     r9c = start(d, 'c9c', argv=['sleep', '100'])
-    w = Wire(d.path, d.token)
+    w = Wire(d.socket, d.token)
     n = w.request('run.wait', {'run': r9c['run']})
     time.sleep(.1)
-    d.proc.terminate()
+    d.daemon.terminate()
     reply = w.reply(n)
     assert reply.get('ok', {}).get('cause') == 'shutdown' or reply['error']['code'].startswith('cancelled'), reply
     w.close()
-    d.proc.wait(timeout=10)
+    d.daemon.wait(timeout=10)
 
 
 def about(event, run):
-    """Whether an event concerns this run, its pane or its window."""
+    """Whether an event concerns this run, its pane or its workspace."""
     data = event.get('data', {})
-    return data.get('run') == run['run'] or data.get('pane') == run['pane'] or (data.get('window') == run['window'] and 'pane' not in data)
+    return data.get('run') == run['run'] or data.get('pane') == run['pane'] or (data.get('workspace') == run['workspace'] and 'pane' not in data)
 
 
 def fail(r):
@@ -649,7 +491,7 @@ def fail(r):
 def canaries(d):
     """28. Canaries appear only in results that return them."""
     logs = (d.root / 'daemon.err').read_text()
-    audit = (d.root / 'state' / 'venom' / 'venomx' / 'audit.ndjson').read_text()
+    audit = (d.root / 'state' / 'venomx' / 'audit.ndjson').read_text()
     assert CANARY not in logs and CANARY not in audit, 'canary leaked into logs or audit'
     for out in d.outputs:
         if CANARY in out:
@@ -666,7 +508,7 @@ def drops(root):
             d.cli('session', 'create')
             mpath, mcount = marker(root, f'c15-{mode}')
             params = {'key': 'K15', 'session': 's0', 'argv': ['sh', '-c', f'echo >> {mpath}']}
-            w = Wire(d.path, d.token)
+            w = Wire(d.socket, d.token)
             w.request('run', params)
             line = w.io.readline()
             w.close()
@@ -674,11 +516,11 @@ def drops(root):
                 assert not line or json.loads(line)['error']['code'] == 'cancelled', line
                 time.sleep(.3)
                 assert mcount() == 0 and d.cli('run', 'list')['runs'] == [] and d.cli('pane', 'list')['panes'] == []
-                again = Wire(d.path, d.token).call('run', params)['ok']
+                again = Wire(d.socket, d.token).call('run', params)['ok']
                 assert again['reused'] is False
             else:
                 assert not line, line
-                again = Wire(d.path, d.token).call('run', params)['ok']
+                again = Wire(d.socket, d.token).call('run', params)['ok']
                 assert again['reused'] is True and again['run'] == 'r0', again
             until(lambda: mcount() >= 1)
             time.sleep(.3)
@@ -715,7 +557,7 @@ def recovered(root):
     def daemon(reuse):
         cfg = Path(root) / 'recovery' / 'cfg' / 'venomx'
         cfg.mkdir(parents=True, exist_ok=True)
-        (cfg / 'config.zon').write_text('.{ .recovery = .{ .enabled = true, .interval_ms = 3600000 } }\n')
+        (cfg / 'config.json').write_text('{ "recovery": { "enabled": true, "auto": false, "interval_ms": 3600000 } }\n')
         return Daemon(root, 'rec', reuse=reuse, extra={'XDG_CONFIG_HOME': str(Path(root) / 'recovery' / 'cfg'), 'XDG_STATE_HOME': str(Path(root) / 'recovery' / 'state')})
     d = daemon(False)
     try:

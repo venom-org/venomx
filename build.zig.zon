@@ -5,12 +5,12 @@
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .venom_std = .{
-            .url = "git+https://github.com/venom-org/venom-std#0b10ea2c144fece3bcc22d145e03a09714e6dc68",
-            .hash = "venom_std-0.0.0-sfz3ulAvEABCUHs4RJVQke-rLrNwtTC_NCfeG20ioILK",
+            .url = "git+https://github.com/venom-org/venom-std#5c69b675064116ddc7f249da48e2a84022780201",
+            .hash = "venom_std-0.0.0-sfz3usQTFQCvaq9rgufkVN2dG6p_KB2V_6QUmtcTcawI",
         },
         .venom_term = .{
-            .url = "git+https://github.com/venom-org/venom-term#acddc3c9226dec545eb3b2667dbb128005adfce6",
-            .hash = "venom_term-0.0.0-UGsCytrWDgDgiVnxaGxjpNtiuXgJEpgPtmcews9MZJpM",
+            .url = "git+https://github.com/venom-org/venom-term#67181ab3f5a897ebf633fd3b60e888d3814d58f3",
+            .hash = "venom_term-0.0.0-UGsCyscJDwDhZ1-tSZoSZARM0yhP3CVGQl5vTVI1Kkr-",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "README.md", ".zigversion", "conformance", "test" },

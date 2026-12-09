@@ -5,47 +5,29 @@ against the real daemon, as the lead pane's own principal, with the binary
 symlinked as `tmux`. Also checks that everything else fails clearly and
 leaves the daemon untouched.
 """
-import json, os, shlex, subprocess, sys, tempfile, time
+import json, os, shlex, subprocess, sys, tempfile
 from pathlib import Path
+
+import vxtest
+from vxtest import until
 
 EXE = str(Path(sys.argv[1]).resolve())
 CALLS = json.loads((Path(__file__).parent / 'tmux_calls.json').read_text())
 T = 15
 
 
-def until(fn, what, timeout=T):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        v = fn()
-        if v:
-            return v
-        time.sleep(.05)
-    raise AssertionError(what)
-
-
 with tempfile.TemporaryDirectory(prefix='vx-tmux-') as root:
     root = Path(root)
-    (root / 'run').mkdir(mode=0o700)
-    (root / 'bin').mkdir()
+    (root / 'bin').mkdir(parents=True)
     os.symlink(EXE, root / 'bin' / 'tmux')
-    env = {k: v for k, v in os.environ.items() if not k.startswith('VENOMX_') and not k.endswith('_TOKEN')}
-    env.update(HOME=str(root), XDG_RUNTIME_DIR=str(root / 'run'), XDG_CONFIG_HOME=str(root / 'cfg'),
-               XDG_CONFIG_DIRS=str(root / 'cfg' / 'xdg'), XDG_STATE_HOME=str(root / 'state'), SHELL='/bin/sh')
-    owner = dict(env, VENOMX_TOKEN='@owner')
-    sock = root / 'run' / 'venom' / 'venomx.sock'
+    c = vxtest.Case(EXE, root, SHELL='/bin/sh')
+    cli = c.cli
 
-    def cli(*a):
-        r = subprocess.run([EXE, *a, '--json'], env=owner, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=T)
-        assert r.returncode == 0, (a, r.stdout, r.stderr)
-        return json.loads(r.stdout)
-
-    d = subprocess.Popen([EXE, 'serve', '--json'], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    d = c.serve()
     try:
-        until(lambda: sock.exists() or d.poll() is not None, 'socket')
-        cli('ping')
         cli('session', 'create', '--name=lead')
         grants = json.dumps([{'right': r, 'scope': '*'} for r in ('read', 'write', 'spawn')])
-        lead = cli('window', 'create', '--session=s0', '--name=lead', '--argv=["/bin/sh"]', f'--grants={grants}')
+        lead = cli('workspace', 'create', '--session=s0', '--name=lead', '--argv=["/bin/sh"]', f'--grants={grants}')
         # The shim runs inside the lead pane's shell: its token is bound to that process tree.
         lp0 = lead['pane']
         pdir = root / 'io'
@@ -84,24 +66,24 @@ with tempfile.TemporaryDirectory(prefix='vx-tmux-') as root:
         assert second != first
         sess = [s for s in cli('session', 'list')['sessions'] if s['name'] == 'claude-swarm']
         assert len(sess) == 1
-        wins = cli('session', 'get', f'--session={sess[0]["session"]}')['windows']
+        wins = cli('session', 'get', f'--session={sess[0]["session"]}')['workspaces']
         assert [w['name'] for w in wins] == ['swarm-view']
         _, err = tmux(*ext[2], code=1); assert 'duplicate session' in err
         # --- inside path: the lead pane's window
         ins = CALLS['inside']
         lp = '%' + lead['pane'][1:]
-        lw = '@' + lead['window'][1:]
+        lw = '@' + lead['workspace'][1:]
         assert tmux(*ins[0])[0].strip() == lp
         assert tmux(*fill(ins[1], PANE=lp))[0].strip() == lw
         assert tmux(*fill(ins[2], WINDOW=lw))[0].split() == [lp]
         t1 = tmux(*fill(ins[3], PANE=lp))[0].strip()
         assert tmux(*fill(ins[4], WINDOW=lw))[0].split() == [lp, t1]
-        win = cli('window', 'get', f'--window={lead["window"]}')
+        win = cli('workspace', 'get', f'--workspace={lead["workspace"]}')
         assert win['nodes'][0]['axis'] == 'cols'
         ratio = win['nodes'][0].get('ratio')
         assert ratio is not None and ratio < 5000, win  # the lead keeps about 30 percent
         t2 = tmux(*fill(ins[5], SECOND=t1))[0].strip()
-        assert cli('window', 'get', f'--window={lead["window"]}')['nodes'][2]['axis'] == 'rows'
+        assert cli('workspace', 'get', f'--workspace={lead["workspace"]}')['nodes'][2]['axis'] == 'rows'
         # --- per teammate: title, respawn, drive, capture, close
         for new in (t1, t2):
             calls = [fill(c, NEW=new) for c in CALLS['per_teammate']]
@@ -156,7 +138,7 @@ with tempfile.TemporaryDirectory(prefix='vx-tmux-') as root:
         # The sampled foreground follows the panes' own jobs, not these calls.
         def topology():
             panes = [{k: v for k, v in x.items() if k not in ('process', 'title_current')} for x in cli('pane', 'list')['panes']]
-            return json.dumps(panes) + json.dumps(cli('window', 'get', f'--window={lead["window"]}'))
+            return json.dumps(panes) + json.dumps(cli('workspace', 'get', f'--workspace={lead["workspace"]}'))
         before = topology()
         for call in CALLS['rejected']:
             _, err = tmux(*fill(call, PANE=lp, WINDOW=lw), code=1)

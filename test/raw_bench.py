@@ -85,10 +85,10 @@ with tempfile.TemporaryDirectory(prefix='vx-raw-bench-') as root:
                XDG_STATE_HOME=str(root / 'state'), TERM='xterm-256color')
     owner = dict(env, VENOMX_TOKEN='@owner')
     if args.ring_mib:
-        config = root / 'cfg' / 'venomx' / 'config.zon'
+        config = root / 'cfg' / 'venomx' / 'config.json'
         config.parent.mkdir(parents=True)
         size = args.ring_mib * 1024 * 1024
-        config.write_text(f'.{{ .pane_stream = .{{ .ring_bytes = {size}, .client_backlog_bytes = {size} }} }}')
+        config.write_text(json.dumps({'pane_stream': {'ring_bytes': size, 'client_backlog_bytes': size}}))
     line = b'x' * args.line_width + b'\r\n'
     payload = (line * ((args.mib * 1024 * 1024 // len(line)) + 1))[:args.mib * 1024 * 1024]
     file = root / 'large.txt'
@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory(prefix='vx-raw-bench-') as root:
                 if mode == 'direct':
                     proc, fd = spawn([sys.executable, '-c', runner, str(file)], env)
                 else:
-                    pane = cli('window', 'create', '--session', session, '--cols', str(cols), '--rows', str(rows),
+                    pane = cli('workspace', 'create', '--session', session, '--cols', str(cols), '--rows', str(rows),
                                '--argv', json.dumps([sys.executable, '-c', runner, str(file)]))['pane']
                     # Ensure READY is in the snapshot or live stream.
                     proc, fd = spawn([args.exe, 'attach', '--pane', pane, '--raw=true', '--history=0', '--socket', path], env)

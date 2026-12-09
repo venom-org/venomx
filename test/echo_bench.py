@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keystroke-to-echo latency through an emulating `venomx attach`.
 
-One window runs a raw echo program that answers every byte with `\\r` and
+One workspace runs a raw echo program that answers every byte with `\\r` and
 that byte, so each keystroke changes one cell: the typing case. The attach
 client runs on a PTY of --cols x --rows. Each trial writes one key to the
 client and times until the echoed key appears on the client's stdout.
@@ -10,7 +10,7 @@ Startup, the snapshot and the first frames are excluded.
     python3 test/echo_bench.py zig-out/bin/venomx --cols 200 --rows 50
 
 --max-ms fails the run when the median exceeds it (regression gate).
---split N splits the window into N panes so the host shows several panes.
+--split N splits the workspace into N panes so the host shows several panes.
 """
 import argparse
 import fcntl
@@ -32,7 +32,7 @@ parser.add_argument('exe', type=lambda p: str(Path(p).resolve()))
 parser.add_argument('--cols', type=int, default=200)
 parser.add_argument('--rows', type=int, default=50)
 parser.add_argument('--trials', type=int, default=60)
-parser.add_argument('--split', type=int, default=1, help='Panes in the window (filled with text)')
+parser.add_argument('--split', type=int, default=1, help='Panes in the workspace (filled with text)')
 parser.add_argument('--raw', action='store_true', help='Measure `attach --pane --raw=true` instead')
 parser.add_argument('--max-ms', type=float, help='Fail when the median exceeds this')
 args = parser.parse_args()
@@ -83,7 +83,7 @@ with tempfile.TemporaryDirectory(prefix='vx-echo-bench-') as root:
             assert time.monotonic() < deadline and daemon.poll() is None, 'daemon did not start'
             time.sleep(.01)
         session = cli('session', 'create')['session']
-        created = cli('window', 'create', '--session', session, '--cols', str(args.cols), '--rows', str(args.rows),
+        created = cli('workspace', 'create', '--session', session, '--cols', str(args.cols), '--rows', str(args.rows),
                       '--argv', json.dumps([sys.executable, '-c', ECHO]))
         pane = created['pane']
         for i in range(args.split - 1):

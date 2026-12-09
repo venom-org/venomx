@@ -1,0 +1,537 @@
+//! Status line conformance cases: the status line's layout
+//! lists, built-in templates, the tray, clicks and the
+//! centre, drawn by real screens (the harness of
+//! testing/harness.zig).
+
+const std = @import("std");
+const proto = @import("proto");
+const cfg = @import("cfg");
+const status_layout = @import("../core/root.zig").status_layout;
+const cs = @import("term_chrome").status;
+const status_tray = @import("status_tray.zig");
+const harness = @import("../testing/root.zig").harness;
+const events = @import("../testing/root.zig").events;
+const Daemon = harness.Daemon;
+const Screen = harness.Screen;
+const a = std.testing.allocator;
+const expect = std.testing.expect;
+const expectEqual = std.testing.expectEqual;
+const expectEqualStrings = std.testing.expectEqualStrings;
+
+const lone_workspace = events.workspaceCreated(.{ .workspace = "w0", .nodes = events.lone("p0") });
+
+/// A `status.changed` event for a pushed segment, as the daemon sends it.
+fn segmentEvent(buf: []u8, id: []const u8, text: []const u8, extra: []const u8) ![]const u8 {
+    return std.fmt.bufPrint(
+        buf,
+        "{{\"id\":2,\"item\":{{\"type\":\"status.changed\",\"data\":{{\"id\":\"{s}\"," ++
+            "\"revision\":1,\"segment\":{{\"id\":\"{s}\",\"text\":\"{s}\",\"side\":\"right\"," ++
+            "\"priority\":50,\"style\":\"normal\",\"when\":[],\"scope\":\"server\"," ++
+            "\"bind\":\"connection\",\"revision\":1{s}}}}}}}}}",
+        .{ id, id, text, extra },
+    );
+}
+
+fn clearedEvent(buf: []u8, id: []const u8) ![]const u8 {
+    return std.fmt.bufPrint(
+        buf,
+        "{{\"id\":2,\"item\":{{\"type\":\"status.cleared\",\"data\":{{\"id\":\"{s}\"," ++
+            "\"reason\":\"clear\"}}}}}}",
+        .{id},
+    );
+}
+
+fn has(line: []const u8, needle: []const u8) bool {
+    return std.mem.indexOf(u8, line, needle) != null;
+}
+
+/// Applies `content` as the screen's `status` config, as `config.get` does.
+fn configure(c: *Screen, content: []const u8) !void {
+    try c.app.shared.applyConfig("status", content);
+    c.app.dirty = true;
+}
+
+/// The screen's placed status items, for positions.
+fn placed(c: *Screen, arena: std.mem.Allocator) ![]const cs.Placed {
+    const items = try c.app.statusItems(arena);
+    return status_tray.layout(arena, items, c.app.cols);
+}
+
+fn find(list: []const cs.Placed, id: []const u8) ?cs.Placed {
+    for (list) |p| if (std.mem.eql(u8, p.id, id)) return p;
+    return null;
+}
+
+test "with the default config the line is the default status line" {
+    var c = try Screen.init(80, 6);
+    defer c.deinit();
+    try c.app.control(lone_workspace);
+    const before = try c.status();
+    defer a.free(before);
+    try expect(harness.inOrder(before, &.{ " s0 ", "1", " p0 " }));
+    // The built-in defaults spelled out change nothing.
+    try configure(
+        &c,
+        "{ \"position\": \"top\", \"left\": [\"venomx.session\", \"venomx.nested\", " ++
+            "\"venomx.mode\", \"venomx.workspaces\", \"venomx.panes\", \"venomx.pane\"], " ++
+            "\"right\": [\"venomx.message\", \"venomx.notify\", \"venomx.tray\", " ++
+            "\"venomx.sessions\", \"venomx.clock\"] }",
+    );
+    const after = try c.status();
+    defer a.free(after);
+    try expectEqualStrings(before, after);
+    try expect(has(after, "14:02"));
+}
+
+test ".left without venomx.workspaces and .unlisted = .hide hides the workspaces; a new .left moves segments live" {
+    var c = try Screen.init(80, 6);
+    defer c.deinit();
+    try c.app.control(lone_workspace);
+    var buf: [512]u8 = undefined;
+    try c.app.control(try segmentEvent(&buf, "venom.agents", "agents", ""));
+    try configure(
+        &c,
+        "{ \"left\": [\"venomx.session\"], \"right\": [\"venomx.clock\"], \"unlisted\": \"hide\" }",
+    );
+
+    {
+        const line = try c.status();
+        defer a.free(line);
+        try expect(has(line, " s0 "));
+        try expect(!has(line[0..std.mem.indexOf(u8, line, "14:02").?], "1"));
+        try expect(!has(line, "agents"));
+        try expect(has(line, "14:02"));
+    }
+
+    // A config change (what `config set` and the reload send) moves the
+    // workspaces first and shows them, with no restart.
+    try configure(
+        &c,
+        "{ \"left\": [\"venomx.workspaces\", \"venomx.session\"], \"right\": [\"venom.agents\"]," ++
+            " \"unlisted\": \"hide\" }",
+    );
+
+    {
+        const line = try c.status();
+        defer a.free(line);
+        const workspaces = std.mem.indexOf(u8, line, "1").?;
+        const session = std.mem.indexOf(u8, line, " s0 ").?;
+        try expect(workspaces < session);
+        try expect(has(line, "agents"));
+        try expect(!has(line, "14:02"));
+    }
+}
+
+test "venomx.panes with .panes = .focused and {pane.id} shows the focused pane's ID on that screen only" {
+    const d = try Daemon.create();
+    defer d.destroy();
+    try harness.topology(d);
+    var one = try Screen.init(80, 24);
+    defer one.deinit();
+    var two = try Screen.init(80, 24);
+    defer two.deinit();
+    try one.sync(d);
+    try two.sync(d);
+    const config = "{ \"segments\": [{ \"id\": \"venomx.panes\", \"show\": true, \"panes\": " ++
+        "\"focused\", \"format\": \"<{pane.id}>\" }] }";
+    try configure(&one, config);
+    try configure(&two, config);
+    const focus = one.app.focus.?;
+    const want = try std.fmt.allocPrint(a, "<{s}>", .{focus});
+    defer a.free(want);
+    {
+        const line = try one.status();
+        defer a.free(line);
+        try expect(has(line, want));
+        // Only the focused pane is listed.
+        try expect(!has(line, "<p1>") or std.mem.eql(u8, focus, "p1"));
+    }
+
+    try one.app.run(.{ .local = .focus_next });
+    const moved = try std.fmt.allocPrint(a, "<{s}>", .{one.app.focus.?});
+    defer a.free(moved);
+    try expect(!std.mem.eql(u8, moved, want));
+    const l1 = try one.status();
+    defer a.free(l1);
+    try expect(has(l1, moved));
+    try expect(!has(l1, want));
+    const l2 = try two.status();
+    defer a.free(l2);
+    try expect(has(l2, want));
+}
+
+test "{pane.tag.branch|-} shows - and then main after pane.tag sets it" {
+    var scene = try harness.Scene.init(80, 24);
+    defer scene.deinit();
+    const d = scene.d;
+    const c = &scene.screen;
+    try configure(
+        c,
+        "{ \"segments\": [{ \"id\": \"venomx.pane\", \"format\": \"branch:{pane.tag.branch|-}\" " ++
+            "}] }",
+    );
+
+    {
+        const line = try c.status();
+        defer a.free(line);
+        try expect(has(line, "branch:-"));
+    }
+
+    var buf: [128]u8 = undefined;
+    try d.ok(
+        &d.owner,
+        "pane.tag",
+        try std.fmt.bufPrint(
+            &buf,
+            "{{\"pane\":\"{s}\",\"set\":[{{\"key\":\"branch\",\"value\":\"main\"}}]}}",
+            .{c.app.focus.?},
+        ),
+    );
+
+    try c.sync(d);
+    const line = try c.status();
+    defer a.free(line);
+    try expect(has(line, "branch:main"));
+    // An empty template means the fixed notes again.
+    try configure(c, "{ \"segments\": [{ \"id\": \"venomx.pane\", \"format\": \"\" }] }");
+    const plain = try c.status();
+    defer a.free(plain);
+    try expect(!has(plain, "branch:"));
+}
+
+test "[ › {pane.process}] drops the whole bracket when the process is empty" {
+    var c = try Screen.init(80, 6);
+    defer c.deinit();
+    try c.app.control(lone_workspace);
+    try configure(
+        &c,
+        "{ \"segments\": [{ \"id\": \"user.where\", \"format\": \"at[ › {pane.process}][ " ++
+            "#{pane.id}]\", \"side\": \"left\" }] }",
+    );
+    const line = try c.status();
+    defer a.free(line);
+    try expect(has(line, "at #p0"));
+    try expect(!has(line, "›  "));
+    try expect(!has(line, "at ›"));
+}
+
+test "an unknown variable fails config check with invalid_params.template; layout and source errors too" {
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const x = arena.allocator();
+    const parse = struct {
+        fn f(al: std.mem.Allocator, text: []const u8) !status_layout.StatusConfig {
+            return cfg.json.parseValue(status_layout.StatusConfig, al, text, null);
+        }
+    }.f;
+
+    try expectEqualStrings(
+        "invalid_params.template",
+        status_layout.statusFailure(
+            try parse(x, "{ \"segments\": [{ \"id\": \"user.x\", \"format\": \"{nope}\" }] }"),
+        ).?,
+    );
+
+    try expectEqualStrings(
+        "invalid_params.status_layout",
+        status_layout.statusFailure(
+            try parse(x, "{ \"left\": [\"venomx.clock\"], \"right\": [\"venomx.clock\"] }"),
+        ).?,
+    );
+
+    try expectEqualStrings(
+        "invalid_params.segment",
+        status_layout.statusFailure(try parse(x, "{ \"segments\": [{ \"id\": \"user.x\" }] }")).?,
+    );
+
+    try expectEqualStrings(
+        "invalid_params.segment",
+        status_layout.statusFailure(
+            try parse(
+                x,
+                "{ \"segments\": [{ \"id\": \"user.x\", \"text\": \"a\", \"format\": \"b\" }] }",
+            ),
+        ).?,
+    );
+
+    try expect(
+        status_layout.statusFailure(
+            try parse(
+                x,
+                "{ \"segments\": [{ \"id\": \"venomx.clock\", \"format\": \"{clock:%a %H:%M}\" " ++
+                    "}, { \"id\": \"user.host\", \"text\": \"devbox\" }] }",
+            ),
+        ) == null,
+    );
+}
+
+test "two pushed segments in group tray show as icons inside venomx.tray; no tray when both are cleared" {
+    var c = try Screen.init(80, 6);
+    defer c.deinit();
+    try c.app.control(lone_workspace);
+    var buf: [512]u8 = undefined;
+    try c.app.control(
+        try segmentEvent(&buf, "venom-os.wifi", "wifi", ",\"group\":\"tray\",\"icon\":\"W\""),
+    );
+    try c.app.control(try segmentEvent(&buf, "venom-os.bat", "81%", ",\"group\":\"tray\""));
+    {
+        var arena = std.heap.ArenaAllocator.init(a);
+        defer arena.deinit();
+        const list = try placed(&c, arena.allocator());
+        const tray = find(list, "venomx.tray").?;
+        // Same priority: by id. The one without an icon draws its text.
+        try expectEqualStrings("81% W", tray.text);
+        try expect(find(list, "venom-os.wifi") == null);
+        try expectEqual(@as(usize, 2), tray.members.len);
+    }
+    try c.app.control(try clearedEvent(&buf, "venom-os.wifi"));
+    try c.app.control(try clearedEvent(&buf, "venom-os.bat"));
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    try expect(find(try placed(&c, arena.allocator()), "venomx.tray") == null);
+    const line = try c.status();
+    defer a.free(line);
+    try expect(!has(line, "81%"));
+}
+
+test "a click runs a do target with the clicking screen's identity; a pushed click can't do more than that screen" {
+    var scene = try harness.Scene.init(100, 24);
+    defer scene.deinit();
+    const d = scene.d;
+    const c = &scene.screen;
+    var buf: [512]u8 = undefined;
+    const click = ",\"click\":{\"do\":\"pane.split\",\"args\":\"{\\\"pane\\\":\\\"{pane}\\\"," ++
+        "\\\"axis\\\":\\\"cols\\\",\\\"argv\\\":[\\\"true\\\"]}\"}";
+    try c.app.control(try segmentEvent(&buf, "venom.split", "split", click));
+    try c.app.control(try segmentEvent(&buf, "venom.plain", "plain", ""));
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const list = try placed(c, arena.allocator());
+    const target = find(list, "venom.split").?;
+    const plain = find(list, "venom.plain").?;
+    c.app.requests.clearRetainingCapacity();
+    // A click on a segment without a target does nothing.
+    var seq: [32]u8 = undefined;
+    _ = try c.app.feedInput(
+        try std.fmt.bufPrint(&seq, "\x1b[<0;{d};1M\x1b[<0;{d};1m", .{ plain.x + 1, plain.x + 1 }),
+    );
+
+    try expectEqual(@as(usize, 0), c.app.requests.items.len);
+    _ = try c.app.feedInput(
+        try std.fmt.bufPrint(&seq, "\x1b[<0;{d};1M\x1b[<0;{d};1m", .{ target.x + 1, target.x + 1 }),
+    );
+
+    try expectEqual(@as(usize, 1), c.app.requests.items.len);
+    try expectEqualStrings("pane.split", c.app.requests.items[0].verb);
+    try expect(has(c.app.requests.items[0].params, c.app.focus.?));
+    // Sent as a read-only screen, the daemon refuses it: the target held
+    // no authority of its own.
+    var reader = d.connection(try d.principal(&.{.{ .right = .read, .scope = "*" }}, "venom"));
+
+    defer reader.deinit();
+    const r = c.app.requests.items[0];
+    var refused = try d.call(&reader, r.verb, r.params);
+    defer refused.deinit();
+    try expect(
+        std.mem.startsWith(
+            u8,
+            refused.value.object.get("error").?.object.get("code").?.string,
+            "denied.",
+        ),
+    );
+
+    const panes = d.product.panes.items.len;
+    try d.ok(&d.owner, r.verb, r.params);
+    try expectEqual(panes + 1, d.product.panes.items.len);
+    for (c.app.requests.items) |q| a.free(q.params);
+    c.app.requests.clearRetainingCapacity();
+    // A config slot override's click wins over the product's.
+    try configure(
+        c,
+        "{ \"segments\": [{ \"id\": \"venom.split\", \"click\": \"zoom\" }] }",
+    );
+
+    _ = try c.app.feedInput(
+        try std.fmt.bufPrint(&seq, "\x1b[<0;{d};1M\x1b[<0;{d};1m", .{ target.x + 1, target.x + 1 }),
+    );
+
+    try expectEqual(@as(usize, 0), c.app.requests.items.len);
+    try expect(c.app.zoomed() != null);
+}
+
+test "a program's click mints a ticket only its setter spends; a config click's is unbound" {
+    var scene = try harness.Scene.init(100, 24);
+    defer scene.deinit();
+    const d = scene.d;
+    const c = &scene.screen;
+    var vconn = d.connection(try d.principal(
+        &.{ .{ .right = .write, .scope = "*" }, .{ .right = .read, .scope = "*" } },
+        "venom",
+    ));
+    defer vconn.deinit();
+    var app = d.connection(try d.principal(&.{.{ .right = .read, .scope = "*" }}, "app"));
+    defer app.deinit();
+    const exec = "{\"exec\":[\"venom\",\"jump\",\"{ticket}\"]}";
+    try d.ok(&vconn, "status.set", "{\"id\":\"venom.jump\",\"text\":\"jump\",\"click\":" ++
+        exec ++ "}");
+    try c.sync(d);
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const at = find(try placed(c, arena.allocator()), "venom.jump").?;
+    var seq: [32]u8 = undefined;
+    const col = at.x + 1;
+    const press = try std.fmt.bufPrint(&seq, "\x1b[<0;{d};1M\x1b[<0;{d};1m", .{ col, col });
+    for ([_]bool{ true, false }) |pushed| {
+        if (!pushed) try configure(c, "{ \"segments\": [{ \"id\": \"venom.jump\", \"click\": " ++
+            exec ++ " }] }");
+        _ = try c.app.feedInput(press);
+        try harness.answer(d, &scene.conn, &c.app, .{});
+        try expectEqual(@as(usize, 1), c.app.execs.items.len);
+        const x = c.app.execs.orderedRemove(0);
+        defer x.deinit(a);
+        const focus =
+            try std.fmt.allocPrint(a, "{{\"ticket\":\"{s}\",\"pane\":\"p1\"}}", .{x.argv[2]});
+        defer a.free(focus);
+        // The setter's ticket is refused to anyone else; a config
+        // override's is not bound to anyone.
+        try d.expectCode(&app, "screen.focus", focus, if (pushed) "denied.screen_ticket" else "ok");
+        if (pushed) try d.expectCode(&vconn, "screen.focus", focus, "ok");
+    }
+}
+
+test "at 80 columns centre, left and right drop together by priority, and the centre never overlaps a side" {
+    var c = try Screen.init(80, 6);
+    defer c.deinit();
+    try c.app.control(lone_workspace);
+    var buf: [512]u8 = undefined;
+    try c.app.control(
+        try std.fmt.bufPrint(
+            &buf,
+            "{{\"id\":2,\"item\":{{\"type\":\"status.changed\"," ++
+                "\"data\":{{\"id\":\"venom.centre\",\"revision\":1," ++
+                "\"segment\":{{\"id\":\"venom.centre\",\"text\":\"centre centre centre\"," ++
+                "\"side\":\"center\",\"priority\":70,\"style\":\"normal\",\"when\":[]," ++
+                "\"scope\":\"server\",\"bind\":\"connection\",\"revision\":1}}}}}}}}",
+            .{},
+        ),
+    );
+
+    try c.app.control(
+        try std.fmt.bufPrint(
+            &buf,
+            "{{\"id\":2,\"item\":{{\"type\":\"status.changed\",\"data\":{{\"id\":\"venom.low\"," ++
+                "\"revision\":1,\"segment\":{{\"id\":\"venom.low\",\"text\":\"low low low low " ++
+                "low low low low\",\"side\":\"center\",\"priority\":5,\"style\":\"normal\"," ++
+                "\"when\":[],\"scope\":\"server\",\"bind\":\"connection\",\"revision\":1}}}}}}}}",
+            .{},
+        ),
+    );
+
+    try c.app.control(try segmentEvent(&buf, "venom.wide", "a fairly wide right-hand segment", ""));
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const list = try placed(&c, arena.allocator());
+    const centre = find(list, "venom.centre").?;
+    // The lowest priority goes first, whatever its side: it is dropped, or
+    // kept cut with `…` as the last one placed.
+    if (find(list, "venom.low")) |low| try expect(std.mem.endsWith(u8, low.text, "…"));
+
+    try expect(find(list, "venom.wide") != null);
+    var left_end: usize = 0;
+    var right_start: usize = 80;
+    for (list) |p| switch (p.side) {
+        .left => left_end = @max(left_end, p.x + cs.width(p.text)),
+        .right => right_start = @min(right_start, p.x),
+        .center => {},
+    };
+
+    try expect(centre.x >= left_end + 1);
+    try expect(centre.x + cs.width(centre.text) + 1 <= right_start);
+    const line = try c.status();
+    defer a.free(line);
+    try expect(has(line, "centre centre centre"));
+}
+
+test "toggle-segment hides a segment on this screen only, and shows it again" {
+    var c = try Screen.init(80, 6);
+    defer c.deinit();
+    try c.app.control(lone_workspace);
+    try c.app.toggleSegment("venomx.clock");
+    {
+        const line = try c.status();
+        defer a.free(line);
+        try expect(!has(line, "14:02"));
+    }
+    // Through the command prompt, as a human types it.
+    try c.app.run(.{ .local = .command_prompt });
+    _ = try c.app.feedInput("toggle-segment venomx.clock\r");
+    const line = try c.status();
+    defer a.free(line);
+    try expect(has(line, "14:02"));
+}
+
+test "a config .when shows a segment only while the focused pane has its tags, and replaces a pushed segment's own when" {
+    var scene = try harness.Scene.init(160, 24);
+    defer scene.deinit();
+    const d = scene.d;
+    const c = &scene.screen;
+    // venom.flag pushes its own when (env=prod); the config replaces it with role=ops.
+    try c.app.control(
+        "{\"id\":2,\"item\":{\"type\":\"status.changed\",\"data\":{\"id\":\"venom.flag\"," ++
+            "\"revision\":1,\"segment\":{\"id\":\"venom.flag\",\"text\":\"FLAG\"," ++
+            "\"side\":\"right\",\"priority\":50,\"style\":\"normal\",\"when\":[{\"key\":\"env\"," ++
+            "\"value\":\"prod\"}],\"scope\":\"server\",\"bind\":\"connection\",\"revision\":1}}}}",
+    );
+
+    try configure(
+        c,
+        "{ \"segments\": [{ \"id\": \"user.prod\", \"text\": \"PROD\", \"when\": [{ \"key\": " ++
+            "\"env\", \"value\": \"prod\" }] }, { \"id\": \"venom.flag\", \"when\": [{ \"key\": " ++
+            "\"role\", \"value\": \"ops\" }] }] }",
+    );
+
+    const focus = c.app.focus.?;
+    var buf: [256]u8 = undefined;
+    {
+        const line = try c.status();
+        defer a.free(line);
+        try expect(!has(line, "PROD"));
+        try expect(!has(line, "FLAG"));
+    }
+
+    try d.ok(
+        &d.owner,
+        "pane.tag",
+        try std.fmt.bufPrint(
+            &buf,
+            "{{\"pane\":\"{s}\",\"set\":[{{\"key\":\"env\",\"value\":\"prod\"}}]}}",
+            .{focus},
+        ),
+    );
+
+    try c.sync(d);
+    {
+        const line = try c.status();
+        defer a.free(line);
+        try expect(has(line, "PROD"));
+        // The pushed when (env=prod) holds, but the config's role=ops replaces it.
+        try expect(!has(line, "FLAG"));
+    }
+
+    try d.ok(
+        &d.owner,
+        "pane.tag",
+        try std.fmt.bufPrint(
+            &buf,
+            "{{\"pane\":\"{s}\",\"set\":[{{\"key\":\"role\",\"value\":\"ops\"}}]," ++
+                "\"unset\":[\"env\"]}}",
+            .{focus},
+        ),
+    );
+
+    try c.sync(d);
+    const line = try c.status();
+    defer a.free(line);
+    try expect(!has(line, "PROD"));
+    try expect(has(line, "FLAG"));
+}

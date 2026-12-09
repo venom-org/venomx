@@ -1,0 +1,13 @@
+{
+  "apps": [
+    { "name": "btop", "description": "system monitor", "keywords": ["top", "processes"] },
+    { "name": "htop", "description": "process viewer", "keywords": ["top", "processes"] },
+    { "name": "k9s", "description": "Kubernetes clusters", "keywords": ["kubernetes"] },
+    { "name": "lazydocker", "description": "Docker containers", "keywords": ["docker"] },
+    { "name": "lazygit", "description": "git", "keywords": ["git"] },
+    { "name": "ncdu", "description": "disk usage", "keywords": ["disk"] },
+    { "name": "nvim", "description": "editor", "keywords": ["vim", "editor"] },
+    { "name": "tig", "description": "git history", "keywords": ["git"] },
+    { "name": "yazi", "description": "file manager", "keywords": ["files"] }
+  ]
+}

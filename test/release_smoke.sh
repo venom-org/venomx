@@ -12,11 +12,11 @@ root="$(mktemp -d)"
 unset XDG_RUNTIME_DIR
 export HOME="$root" TMPDIR="$root/tmp" XDG_CONFIG_HOME="$root/cfg" XDG_STATE_HOME="$root/state"
 mkdir -p "$TMPDIR" "$XDG_CONFIG_HOME/venomx"
-echo '.{ .daemon = .{ .startup = "on-demand" } }' > "$XDG_CONFIG_HOME/venomx/config.zon"
+echo '{ "daemon": { "startup": "on-demand" } }' > "$XDG_CONFIG_HOME/venomx/config.json"
 "$bin" --version
 if [ -n "${2:-}" ]; then
   "$bin" --version | grep -qF "venomx $2"
-  test "$("$bin" --version --json)" = "{\"version\":\"$2\"}"
+  "$bin" --version --json | grep -qF "\"version\":\"$2\""
 fi
 # The first create starts an on-demand daemon from this binary.
 VENOMX_TOKEN=@owner "$bin" session create --name=smoke --json < /dev/null

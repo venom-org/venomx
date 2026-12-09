@@ -8,6 +8,10 @@ Everything you can do from the keyboard, an agent can do with a verb. The CLI
 and MCP share one schema, one set of handlers and one permission check, so
 pick whichever the agent speaks.
 
+Claude Code, Codex and opencode appear on this page as third-party agents
+venomx works with; the commands shown for them are their own. Any program
+that runs a command or speaks MCP drives venomx the same way.
+
 ## Connecting an agent
 
 ### Over MCP
@@ -23,10 +27,16 @@ For any other client, the command is `venomx mcp` with no arguments. Tool
 names are the wire names with the dots encoded (`pane.send` is `pane_dsend`);
 the [command reference](reference/commands.md) lists each one.
 
-MCP calls never start a daemon. Streams such as `events` are buffered to 1024
-items through MCP; use the CLI for a long-running stream.
+MCP calls never start a server. Streams such as `events` are buffered to 1024
+items (or 1 MiB) through MCP; use the CLI for a long-running stream.
 
 ### Over the CLI
+
+`venomx --help` lists the groups a person types. The groups agents and
+clients use (`events`, `floats`, `popup`, `keys`, `screen`, `grant`,
+`whoami`, `audit`, `mcp`, `skill`) are left out of that list but work the
+same: `venomx keys --help` shows their commands, and the
+[command reference](reference/commands.md) lists every one.
 
 Every command takes `--json`: stdout then holds only the result, or
 `{"error":{"code":...}}`, and the exit status tells the error class. Match
@@ -41,9 +51,9 @@ Every command takes `--json`: stdout then holds only the result, or
 | 4 | `denied` | 10 | `unsupported` |
 | 5 | `conflict` | 11 | `internal` |
 
-Every parameter is a named flag (`--pane p0`). Booleans need `=true` or
-`=false`; arrays and objects take one JSON value; a value that starts with
-`-` needs `=`.
+Every parameter is a named flag (`--pane p0`). A boolean takes `--name` alone
+(true), `--name=true` or `--name=false`; arrays and objects take one JSON
+value; a value that starts with `-` needs `=`.
 
 ### The skill
 
@@ -60,24 +70,101 @@ venomx skill install --target claude-code     # or codex, opencode
 ```console
 $ venomx session create --name agents --json
 {"session":"s0","name":"agents"}
-$ venomx window create --session s0 --name build --cwd "$PWD" --argv '["/bin/sh"]' --json
-{"pane":"p0","window":"w0","session":"s0","principal":"g1","pid":41200}
+$ venomx workspace create --session s0 --name build --cwd "$PWD" --argv '["/bin/sh"]' --json
+{"pane":"p0","workspace":"w0","session":"s0","number":1,"principal":"g1","pid":41200}
 $ venomx pane split --pane p0 --axis cols --argv '["/bin/sh"]' --json
-{"pane":"p1","window":"w0","session":"s0","principal":"g2","pid":41202}
+{"pane":"p1","workspace":"w0","session":"s0","principal":"g2","pid":41202}
 ```
 
-`window create` and `pane split` run their argv directly: there is no
+`workspace create` and `pane split` run their argv directly: there is no
 implicit shell. `--axis cols` puts the new pane on the right, `rows` below.
-A new process starts in the daemon's working directory with the daemon's
+A new process starts in the server's working directory with the server's
 environment, minus anything that looks like a token; set `--cwd` (absolute),
 `--env '[{"name":"N","value":"V"}]'` and `--env-unset '["NAME"]'` to change
 that. venomx then sets `VENOMX_TOKEN`, `VENOMX_PRINCIPAL`, `VENOMX_PANE` and
 `VENOMX_SOCKET` in the child.
 
+`pane list` shows a pane's `cwd` when its program reports one with OSC 7
+(most shells can) and the report names this host. `--cwd-from p1` on any
+command that starts a pane starts it there instead; without a report it
+uses, for a shell, its process's working directory, else the directory `p1`
+started in, else the session's `root` tag, else the server's directory. It
+needs read on `p1` and can't be combined with `--cwd`. The new-pane keys of `venomx attach` pass the
+focused pane.
+
+A program asks about its own pane with `pane get`: inside a pane it needs no
+`--pane`. It prints that pane's `pane list` entry (ids, `layer`, tags,
+title, attention, `cwd`, and `focused_by`: the screens whose focused pane it
+is) plus its size in cells and the screens viewing it.
+Outside a pane, `--pane` is required.
+
+```console
+$ venomx pane get --json
+{"pane":"p1","workspace":"w0","session":"s0","title":"","argv0":"sh","process":"sh","title_current":false,"exited":false,"tags":[{"key":"app","value":"sh"},{"key":"owner","value":"user"}],"attention":"none","layer":"tile","on_exit":"keep","pid":41202,"start":2179534,"cols":80,"rows":24,"screens":["scr0"]}
+```
+
+`workspace apply` builds a whole workspace in one call from a split tree. A split
+is `{"axis":"cols"|"rows","ratio":N,"children":[first,second]}`, with `ratio`
+the first child's share in 1/10000; a leaf takes the same fields as
+`pane split` (`argv`, `cwd`, `env`, `tags`, `on_exit`) plus `"stash":true` to
+start it hidden:
+
+```console
+$ venomx workspace apply --session s0 --name build --json --tree '{"axis":"cols","ratio":6000,"children":[{"argv":["/bin/sh"]},{"axis":"rows","children":[{"argv":["/bin/sh"]},{"argv":["/bin/sh"],"stash":true}]}]}'
+{"workspace":"w1","session":"s0","panes":[{"path":"0","pane":"p2"},{"path":"1.0","pane":"p3"},{"path":"1.1","pane":"p4","stashed":true}]}
+```
+
+`pane open` starts an app without saying where, and venomx places it:
+
+```console
+$ venomx pane open --session s0 --argv '["htop"]' --json
+{"pane":"p5","workspace":"w0","session":"s0","principal":"g6","pid":41230,"layer":"tile"}
+```
+
+Run from inside a pane, it needs no `--session`: it opens in the caller's
+workspace. Otherwise it uses the workspace that the session's most recently
+active screen shows, else the session's lowest one, or starts a workspace
+when the session has none. In that workspace it splits the largest tiled pane
+along its longer side (a cell counts as twice as tall as wide), the new pane
+second; `--axis cols` or `--axis rows` picks the side instead. `--near`
+(tags) splits the largest matching pane instead, `--pane p1` splits `p1`,
+and `--screen right` opens on the workspace that screen shows.
+A [placement rule](configuration.md#placement-rules) in the config may pick
+the layer, float, workspace or screen the call leaves out.
+`--workspace` names a workspace by ID or by name (a missing name is created),
+`--layer float` or `--float <preset>` opens it as a float, and
+`--stashed=true` starts it hidden. The result names the pane's `layer`.
+
+A launcher started from a key passes the key's screen ticket with
+`--ticket`. The new pane then belongs to that screen, not to the launcher: it
+opens in the ticket's session and workspace, it is checked against the
+screen's rights and gets the grants of a pane opened from the screen's keys,
+and it keeps running with its token after the launcher exits. A ticket is
+spent once and lasts 10 seconds.
+
+`pane split --ratio` sets the source pane's share of a new split,
+`pane swap --pane p0 --with p1` exchanges two panes of a workspace, and
+`pane flip --pane p0` turns the split holding a pane between side by side and
+stacked, keeping its ratio unless a side would then be too small for its
+panes.
+
+`pane move --pane p1 --workspace w2` moves a pane to another workspace, given
+by ID or by number (`--workspace 3`, in the pane's session or in `--session`;
+an unused number is created). A tiled pane is tiled there like a new pane of
+`pane open`, a float keeps its geometry. The workspace it leaves goes when it
+is empty and no screen shows it, unless it is the last of a session the pane
+leaves. The move fires `pane.moved` with
+`from_workspace` and `to_workspace`. In a key bind,
+`{"do": "pane-to-workspace", "args": {"workspace": 3}}` moves the focused
+pane; `pane-to-next-screen` moves it to the workspace the next screen shows
+([Screens](screens.md#moving-across-screens)).
+
 By default an exited pane stays, with its screen and exit status, so you can
 read what happened. `--on-exit remove` removes it instead, and
-`session create --on-empty remove` removes a session once its last window
-goes.
+`--on-exit keep_failed` removes it only after exit code 0, so a crash stays
+visible and a clean quit closes the pane. A session stays when its last pane
+goes, with one empty workspace, unless it was created with
+`session create --on-empty remove`: then it is removed with its last pane.
 
 ## Type and read
 
@@ -98,12 +185,12 @@ starts a new epoch, and a page from an old one fails `conflict.epoch`.
 ## Run a command and wait for it
 
 For a command whose result matters, use `run` instead of typing into a shell.
-The exit status comes from the daemon's wait on the process, not from parsing
+The exit status comes from the server's wait on the process, not from parsing
 a screen:
 
 ```console
 $ venomx run --key build-1 --session s0 --shell 'zig build test' --json
-{"run":"r0","pane":"p2","window":"w1","session":"s0","reused":false,...}
+{"run":"r0","pane":"p2","workspace":"w1","session":"s0","reused":false,...}
 $ venomx run wait --run r0 --timeout-ms 60000 --json
 {"run":"r0","state":"completed","outcome":"failed","exit_code":3,"output":{"lines":[...]},...}
 ```
@@ -111,9 +198,10 @@ $ venomx run wait --run r0 --timeout-ms 60000 --json
 - `--key` makes retries safe: the same key with the same parameters returns
   the same run (`"reused": true`) instead of starting it twice.
 - `--argv` runs a program directly; `--shell` runs `/bin/sh -c` explicitly.
-- `--session` runs it in a new window; `--pane` with `--axis` splits it next
+- `--session` runs it in a new workspace; `--pane` with `--axis` splits it next
   to a live pane.
-- `run wait` exits with the command's own status. Keep `--timeout-ms` at or
+- `run wait` exits with the command's own status (128 plus the signal, 124
+  for a deadline, 125 for any other end). Keep `--timeout-ms` at or
   below 60000 and loop on `timeout.wait`: a wait that times out never stops
   the command.
 - `--deadline-ms` kills the command after that long. `run cancel` stops it
@@ -127,11 +215,12 @@ Each pane gets its own principal, and its process receives a `VENOMX_TOKEN`
 for it. What a caller may do depends on
 [isolation](isolation.md):
 
-- **Off (the default):** your processes, in a pane or outside venomx, may
-  read, write and spawn everywhere, as in tmux. `respond`, `files` and
-  `admin` stay the owner's.
+- **Off (the default):** your processes, in a pane or outside venomx, hold
+  every right everywhere, as in tmux, `respond`, `files` and `admin`
+  included.
 - **On:** a caller venomx does not know can only read, and a pane may read
-  everything but write and spawn only within what it created itself.
+  its own session but write and spawn only within itself and what it
+  created.
 
 Turn isolation on before you let agents work next to your own shells.
 
@@ -142,7 +231,7 @@ Turn isolation on before you let agents work next to your own shells.
 | `respond` | Answering other principals' approvals |
 | `files` | Host files outside venomx, such as `skill install` |
 | `spawn` | Starting processes, issuing tokens |
-| `admin` | Everything, including `config set` and `audit` |
+| `admin` | Everything, including `config set` and `audit`. On one resource (`config:root`), everything on it only |
 
 A grant is a right on a scope: `*`, a kind (`pane:*`), one resource and
 everything inside it (`session:s0`), `self`, or `path:<dir>` for `files`.
@@ -160,16 +249,17 @@ $ venomx grant revoke --principal g4
 The token is shown once. Hand it to another process as `VENOMX_TOKEN`.
 Revoking a principal revokes everything it issued.
 
-You are the **owner**. Your attach client authenticates through a private
-owner file next to the socket. For a CLI call from your own shell, outside
-any pane, `VENOMX_TOKEN=@owner` uses it. Agents must never use `@owner`: they
-work with the token of the pane they run in, or one you issued them.
+You are the **owner**. Your screen authenticates through a private
+owner file next to the socket. With isolation off a CLI call needs no token.
+With it on, `VENOMX_TOKEN=@owner` makes a call from your own shell, outside
+any pane, as you. Agents must never use `@owner`: they work with the token
+of the pane they run in, or one you issued them.
 
 ## Events
 
 ```sh
 venomx events --json                                  # snapshot, then follow
-venomx events --types '["window.*"]' --json           # new windows anywhere
+venomx events --types '["workspace.*"]' --json           # new workspaces anywhere
 venomx events --resources '["pane:p0"]' --follow=false --json
 ```
 
@@ -177,41 +267,81 @@ The stream starts with a snapshot of current state, then a checkpoint, then
 live changes, as NDJSON. Each item has a cursor; pass it back with `--after`
 to resume. You only see events for resources you can read.
 
-Session, window and pane lifecycle events (`session.created`,
-`window.layout_changed`, `pane.exited`, `pane.removed`, ...) come from the
-daemon. With [shell integration](getting-started.md#shell-integration) or a
+Session, workspace and pane lifecycle events (`session.created`,
+`workspace.layout_changed`, `pane.exited`, `pane.removed`, ...) come from the
+server. With [shell integration](getting-started.md#shell-integration) or a
 program that speaks OSC 133, panes also report `command.started` and
 `command.finished` with the exit code. Programs can report their own status
 with OSC 7501.
 
+A screen is one attached terminal. `venomx screen list --json` lists the
+screens you can read: id (`scr0`), name (`venomx attach --name left`, else
+`1`, `2`, ...; see [Screens](screens.md)), session, workspace, terminal
+size, focused pane, whether its host terminal has focus, the pane it
+zooms (`zoom`) and the key map it is in (`map`, e.g. `resize`; omitted when
+none). `screen.attached` and `screen.detached` report screens coming and going,
+`screen.workspace_changed` a screen showing another workspace (`screen show`
+puts one on a screen), `screen.focus_changed` (`screen`, `session`,
+`workspace`, `pane`, `host_focused`) a screen's focused pane or host focus
+changing, `screen.zoom_changed` (`screen`, `session`, `workspace`, `pane`)
+a screen zooming a pane or unzooming, `screen.map_changed` (`screen`,
+`session`, `workspace`, `map`) a screen entering or leaving a key map, and the
+snapshot holds one `screen` entity per screen. A screen moved to
+another session keeps its id and fires `screen.moved`, not a detach.
+
+`venomx workspace list --json` lists the workspaces of your session (the one
+your pane or screen is in, else the one the most recently active screen
+shows; `--session` picks another) in number order: id, name, stable number,
+pane count and the screens showing each (id and name).
+
 ## Tags
 
-Tags describe a pane for key tables and status segments:
+Tags describe a pane for key binds and status segments:
 
 ```sh
 venomx pane tag --pane p1 --set '[{"key":"role","value":"agent"}]'
 ```
 
 A pane holds up to 16. The `owner` tag (the namespace of whoever created the
-pane) is set by the daemon and is read-only.
+pane) is set by the server and is read-only.
+
+Every pane has an `app` tag: the app it runs. Give it in the creation
+call's `tags` (`{"key":"app","value":"notes"}`); without one, the server
+sets it to the basename of `argv[0]` without a login shell's leading `-`
+(`/usr/bin/nvim` gives `nvim`, `-zsh` gives `zsh`), cut to 128 bytes. It is an
+ordinary tag afterwards: `pane tag` may change it, and a relaunched kept pane
+keeps it. So a creation call takes at most 14 other tags without `app`, 15
+with it. The workspace picker lists a workspace's panes by `app`.
+
+Sessions take tags by the same rules, and can be renamed:
+
+```sh
+venomx session tag --session s0 --set '[{"key":"area","value":"home"}]'
+venomx session rename --session s0 --name home
+```
 
 ## Ask for the human
 
 ```sh
 venomx pane attention --pane p1 --level warn --reason "needs review"
 venomx pane attention --pane p1 --clear=true
-venomx notify post --text "tests are green" --level info
+venomx notify post --summary "tests are green"
 ```
 
-Attention marks the pane on every attached client and never moves anyone's
-focus; the person jumps there with `ctrl+b !`. Levels are `info`, `warn` and
-`urgent`.
+Attention marks the pane on every screen and never moves anyone's
+focus; the person jumps there with `alt+a`. Levels are `info`, `warn` and
+`urgent`. A bell, or an OSC 7501 report that the program is blocked, sets
+`info` on a pane that has none (`attention.from_bell`).
+
+`session list` and `session get` count each session's panes by attention
+level (`attention: {urgent, warn, info}`), and `session.attention_changed`
+reports a change in those counts.
 
 ## Termination
 
 ```sh
 venomx pane kill --pane p1 --signal SIGTERM --grace-ms 2000 --remove=true
-venomx window remove --window w1 --recursive=true
+venomx workspace remove --workspace w1 --recursive=true
 venomx session remove --session s0 --recursive=true
 ```
 

@@ -330,10 +330,9 @@ class Bench:
                         TERM='xterm-256color')
         self.owner = dict(self.env, VENOMX_TOKEN='@owner')
         if self.pane_stream:
-            config = self.root / 'cfg' / 'venomx' / 'config.zon'
+            config = self.root / 'cfg' / 'venomx' / 'config.json'
             config.parent.mkdir(parents=True)
-            fields = ', '.join(f'.{k} = {v}' for k, v in self.pane_stream.items())
-            config.write_text(f'.{{ .pane_stream = .{{ {fields} }} }}')
+            config.write_text(json.dumps({'pane_stream': self.pane_stream}))
         (self.root / 'gen.py').write_text(GEN)
         self.daemon = subprocess.Popen([self.exe, 'serve', '--socket', self.path], env=self.env,
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -368,7 +367,7 @@ class Bench:
         return next(f for f in probe.error['data']['supported'] if f != 'vt')
 
     def pane(self, argv, size=(200, 50)):
-        return self.cli('window', 'create', '--session', self.session, '--cols', str(size[0]), '--rows', str(size[1]),
+        return self.cli('workspace', 'create', '--session', self.session, '--cols', str(size[0]), '--rows', str(size[1]),
                         '--argv', json.dumps(argv))['pane']
 
     def gen(self, *args, size=(200, 50)):
