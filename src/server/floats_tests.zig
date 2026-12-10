@@ -2039,6 +2039,68 @@ fn spawned(d: *Daemon, conn: *proto.Connection, verb: []const u8, params: []cons
     };
 }
 
+/// How many of the screen's queued requests are `verb`.
+fn queued(c: *Screen, verb: []const u8) usize {
+    var n: usize = 0;
+    for (c.app.requests.items) |r| {
+        if (std.mem.eql(u8, r.verb, verb)) n += 1;
+    }
+    return n;
+}
+
+test "a drawer key starts the screen's shell in an empty slot, focused; pressed again it closes it, and a drawer already set is toggled, not replaced" {
+    var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 120, .rows = 32 } });
+    defer scene.deinit();
+    const d = scene.d;
+    const c = &scene.screen;
+    const conn = &scene.conn;
+    try d.registry.setPolicy(.{ .isolation = true });
+    try expectEqualStrings("p0", c.app.focus.?);
+
+    // An empty slot: one shell however often the key is pressed before
+    // it shows, opened and focused on this screen.
+    try c.app.run(.{ .local = .toggle_left_drawer });
+    try c.app.run(.{ .local = .toggle_left_drawer });
+    try expectEqual(@as(usize, 1), queued(c, "screen.ticket"));
+    try harness.answer(d, conn, &c.app, .{ .keys_list = false });
+    try c.sync(d);
+    const left = try a.dupe(u8, c.app.sessionDrawer(.left).?.pane);
+    defer a.free(left);
+    try expectEqualStrings("sh", d.product.pane(left).?.argv0.?);
+    try expectEqualStrings(left, c.app.focus.?);
+    try expect(c.app.visibleNow(left));
+
+    // Again: closed here, the focus back where it was; then open again.
+    for ([_]bool{ false, true }) |open| {
+        try c.app.run(.{ .local = .toggle_left_drawer });
+        try expectEqual(@as(usize, 0), queued(c, "drawer.set"));
+        try harness.answer(d, conn, &c.app, .{ .keys_list = false });
+        try c.sync(d);
+        try expectEqual(open, c.app.visibleNow(left));
+        try expectEqualStrings(if (open) left else "p0", c.app.focus.?);
+    }
+
+    // A drawer someone else set is only toggled.
+    var set = try okValue(
+        d,
+        &d.owner,
+        "drawer.set",
+        "{\"session\":\"s0\",\"slot\":\"right\",\"argv\":[\"sleep\",\"30\"]}",
+    );
+    defer set.deinit();
+    const right = set.value.object.get("ok").?.object.get("pane").?.string;
+    try c.sync(d);
+    for ([_]bool{ true, false }) |open| {
+        try c.app.run(.{ .local = .toggle_right_drawer });
+        try expectEqual(@as(usize, 0), queued(c, "drawer.set"));
+        try harness.answer(d, conn, &c.app, .{ .keys_list = false });
+        try c.sync(d);
+        try expectEqualStrings(right, c.app.sessionDrawer(.right).?.pane);
+        try expectEqual(open, c.app.visibleNow(right));
+        try expectEqualStrings(if (open) right else left, c.app.focus.?);
+    }
+}
+
 fn captureParams(pane: []const u8) ![]u8 {
     return std.fmt.allocPrint(a, "{{\"pane\":\"{s}\"}}", .{pane});
 }

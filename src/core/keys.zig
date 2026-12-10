@@ -300,6 +300,11 @@ pub const Local = enum {
     pane_to_prev_screen,
     /// Exchange workspaces with the next screen of the session.
     swap_screens,
+    /// Open or close the session's left / right drawer on this screen
+    /// (`drawer.toggle`); with no drawer on that side, start this screen's
+    /// shell there, opened here (`drawer.set`).
+    toggle_left_drawer,
+    toggle_right_drawer,
 };
 
 /// Built-in product mutations. Each names a schema verb, checked at compile
@@ -608,6 +613,8 @@ pub const Section = enum {
                 .toggle_floats,
                 .focus_float,
                 .dismiss_popup,
+                .toggle_left_drawer,
+                .toggle_right_drawer,
                 .copy_mode,
                 .clear_selection,
                 => .panes,
@@ -781,6 +788,10 @@ pub const builtin_json =
     \\    "mod+s N": { "do": "new-session-options", "label": "new session with options" },
     \\    "mod+s x": { "do": "close-session", "label": "close session" },
     \\    "mod+s d": { "do": "detach", "label": "detach" },
+    \\    "mod+e h": { "do": "toggle-left-drawer", "label": "left drawer" },
+    \\    "mod+e left": { "do": "toggle-left-drawer", "label": "left drawer" },
+    \\    "mod+e l": { "do": "toggle-right-drawer", "label": "right drawer" },
+    \\    "mod+e right": { "do": "toggle-right-drawer", "label": "right drawer" },
     \\    "mod+;": { "do": "command-prompt", "label": "command" },
     \\    "mod+D": { "do": "detach", "label": "detach" },
     \\    "mod+Q": { "do": "quit", "label": "quit" },
@@ -820,14 +831,14 @@ pub const builtin_json =
     \\    }
     \\  },
     \\  "labels": {
-    \\    "root": { "mod+w": "workspaces", "mod+s": "sessions" }
+    \\    "root": { "mod+w": "workspaces", "mod+s": "sessions", "mod+e": "drawers" }
     \\  }
     \\}
 ;
 
 /// The menu column of each built-in level: map, keys, section.
 const builtin_level_sections = [_][3][]const u8{
-    .{ root, "mod+w", "go" }, .{ root, "mod+s", "go" },
+    .{ root, "mod+w", "go" }, .{ root, "mod+s", "go" }, .{ root, "mod+e", "panes" },
 };
 
 fn sectionOf(t: Target) ?[]const u8 {
@@ -2282,9 +2293,9 @@ test "a root bind the user adds leaves the built-in root binds working; false un
     const layers: ConfigLayers = .{
         .config = try parseConfig(
             x,
-            "{ \"root\": { \"mod+g g\": \"zoom\", \"mod+g\": \"detach\", \"mod+e\": \"detach\" } }",
+            "{ \"root\": { \"mod+g g\": \"zoom\", \"mod+g\": \"detach\", \"mod+x\": \"detach\" } }",
         ),
-        .defaults = &.{ "root.\"mod+g\"", "root.\"mod+e\"" },
+        .defaults = &.{ "root.\"mod+g\"", "root.\"mod+x\"" },
     };
 
     const all4 = try collect(x, layers, &.{});
@@ -2300,7 +2311,7 @@ test "a root bind the user adds leaves the built-in root binds working; false un
 
     try testing.expectEqualStrings(
         "detach",
-        all4.keymap.lookup(root, &.{parseChord("alt+e").?}, null).exact.target.do.name,
+        all4.keymap.lookup(root, &.{parseChord("alt+x").?}, null).exact.target.do.name,
     );
 }
 
@@ -2679,6 +2690,18 @@ test "the built-in binds parse, with known actions and no clash" {
 
     const w2 = km.lookup(root, &.{ parseChord("alt+w").?, parseChord("2").? }, null).exact;
     try testing.expectEqualStrings("workspace-here", w2.target.do.name);
+    // The drawer keys: a level of their own.
+    const drawers = [_]Chord{parseChord("alt+e").?};
+    try testing.expectEqualStrings("drawers", km.levelLabel(root, &drawers).?);
+    for ([_][2][]const u8{
+        .{ "h", "toggle-left-drawer" },
+        .{ "left", "toggle-left-drawer" },
+        .{ "l", "toggle-right-drawer" },
+        .{ "right", "toggle-right-drawer" },
+    }) |want| try testing.expectEqualStrings(
+        want[1],
+        km.lookup(root, &.{ drawers[0], parseChord(want[0]).? }, null).exact.target.do.name,
+    );
     // Readline and agent CLI keys stay with the pane.
     for ([_][]const u8{
         "alt+enter",
