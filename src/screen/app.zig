@@ -723,6 +723,10 @@ pub const App = struct {
     /// workspaces shown on another screen.
     screens_shown: std.ArrayList(ScreenShows) = .empty,
     focus: ?[]u8 = null,
+    /// Where focus goes when a new tree drops the focused tiled pane: the
+    /// pane before it in the focus cycle (`cycleHeir`). Set by `upsert`,
+    /// used and cleared by `reconcileViews`.
+    focus_heir: ?[]u8 = null,
     /// The pane this screen split off or the workspace it created, from
     /// the verb's reply. Focus moves there once the topology shows it.
     want_focus: ?WantFocus = null,
@@ -954,6 +958,7 @@ pub const App = struct {
         if (self.active) |x| self.a.free(x);
         if (self.last_workspace) |x| self.a.free(x);
         if (self.focus) |x| self.a.free(x);
+        if (self.focus_heir) |x| self.a.free(x);
         if (self.want_focus) |x| x.deinit(self.a);
         if (self.zoom) |x| self.a.free(x);
         self.shared.deinit();
@@ -1148,17 +1153,24 @@ pub const App = struct {
             self.pane(n.pane.?) == null) try self.addPane(n.pane.?);
         for (self.overlays.list.items) |*o| if (self.overlayVisible(o) and
             self.pane(o.pane) == null) try self.addPane(o.pane);
-        // A removed focused pane falls back to the lowest-ID surviving pane.
+        // A removed focused pane hands focus to its heir, the pane before
+        // it in the cycle, else to the lowest-ID surviving pane.
         if (self.zoom) |z| if (w == null or !contains(w.?.nodes, z)) self.unzoom();
         if (self.focus) |f| if (!self.visibleNow(f)) {
             self.a.free(f);
             self.focus = null;
             self.refocus_due = true;
         };
+        const heir = self.focus_heir;
+        self.focus_heir = null;
+        defer if (heir) |x| self.a.free(x);
 
-        if (self.focus == null) if (w) |win| if (lowest(win.nodes)) |id| {
-            self.focus = try self.a.dupe(u8, id);
-            self.refocus_due = true;
+        if (self.focus == null) if (w) |win| {
+            const live = if (heir) |x| (if (contains(win.nodes, x)) x else null) else null;
+            if (live orelse lowest(win.nodes)) |id| {
+                self.focus = try self.a.dupe(u8, id);
+                self.refocus_due = true;
+            }
         };
 
         try self.place();
@@ -1328,6 +1340,14 @@ pub const App = struct {
             }
             // Nor a number.
             if (next.number == 0) next.number = old.number;
+            if (self.focus) |f| if (cycleHeir(old.nodes, next.nodes, f)) |x| {
+                const owned = self.a.dupe(u8, x) catch |err| {
+                    next.deinit(self.a);
+                    return err;
+                };
+                if (self.focus_heir) |h| self.a.free(h);
+                self.focus_heir = owned;
+            };
             old.deinit(self.a);
             old.* = next;
             return;
@@ -3619,15 +3639,19 @@ pub const App = struct {
                 try self.request(v.wire(), .{ .workspace = w.id, .recursive = true });
             },
             .open_terminal => {
-                // Placed by the server next to the focused pane, starting
-                // where its program reports it is.
-                if (self.focus) |f|
+                // At the end of the focus cycle, whichever pane has the focus:
+                // the last tiled pane is split. It starts where the focused
+                // pane's program reports it is.
+                const w = self.activeWorkspace() orelse {
+                    const f = self.focus orelse
+                        return self.say("open-terminal needs a workspace", .{});
                     return self.openShell(v.wire(), .focus, .{ .pane = f, .cwd_from = f });
-                const w = self.activeWorkspace() orelse return self.say(
-                    "open-terminal needs a workspace",
-                    .{},
-                );
-                try self.openShell(v.wire(), .focus, .{ .workspace = w.id });
+                };
+                const at: ShellPane = if (lastTile(w.nodes)) |last|
+                    .{ .pane = last, .cwd_from = self.focus }
+                else
+                    .{ .workspace = w.id, .cwd_from = self.focus };
+                try self.openShell(v.wire(), .focus, at);
             },
             .pane_to_workspace => self.say("pane-to-workspace needs args.workspace", .{}),
             .workspace_here => self.say("workspace-here needs args.workspace", .{}),
@@ -5978,6 +6002,35 @@ pub const WantFocus = struct {
 fn contains(nodes: []const layout.Node, id: []const u8) bool {
     for (nodes) |n| if (n.kind == .pane and std.mem.eql(u8, n.pane.?, id)) return true;
     return false;
+}
+
+/// The last tiled pane in the focus cycle (the tree's leaf order): the
+/// far right, bottom one.
+fn lastTile(nodes: []const layout.Node) ?[]const u8 {
+    var i = nodes.len;
+    while (i > 0) {
+        i -= 1;
+        if (nodes[i].kind == .pane) return nodes[i].pane.?;
+    }
+    return null;
+}
+
+/// Where focus goes when `next` drops `focus`, a leaf of `old`: the nearest
+/// leaf before it in the focus cycle that `next` keeps, else (it was first)
+/// the nearest after it. Null when `focus` is not dropped from `old`, or
+/// nothing survives.
+fn cycleHeir(old: []const layout.Node, next: []const layout.Node, focus: []const u8) ?[]const u8 {
+    if (!contains(old, focus) or contains(next, focus)) return null;
+    const at = for (old, 0..) |n, i| {
+        if (n.kind == .pane and std.mem.eql(u8, n.pane.?, focus)) break i;
+    } else unreachable;
+    var i = at;
+    while (i > 0) {
+        i -= 1;
+        if (old[i].kind == .pane and contains(next, old[i].pane.?)) return old[i].pane.?;
+    }
+    for (old[at + 1 ..]) |n| if (n.kind == .pane and contains(next, n.pane.?)) return n.pane.?;
+    return null;
 }
 
 fn lowest(nodes: []const layout.Node) ?[]const u8 {

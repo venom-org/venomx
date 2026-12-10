@@ -99,9 +99,9 @@ All in `root`, shown with `mod` as `alt`:
 | `` alt+` `` | `workspace-last` | Back to the workspace this screen showed before |
 | `alt+a` | `focus-attention` | Jump to the next pane that needs attention, in any session, most urgent first |
 | `alt+<` / `alt+>` | `pane-to-prev-screen` / `pane-to-next-screen` | Move the focused pane to the workspace the previous / next [screen](screens.md#moving-across-screens) shows (`alt+.` stays with the pane: readline's last argument) |
-| `alt+t` | `open-terminal` | A shell next to the focused pane (`pane.open`), started where that pane's program is |
+| `alt+t` | `open-terminal` | A shell at the end of the focus cycle (`pane.open` splitting the last tiled pane, far right), started where the focused pane's program is |
 | `alt+\` / `alt+-` | `split-right` / `split-down` | Split the focused pane |
-| `alt+q` | `close-pane` | Kill the focused pane and remove it (a pane tagged `confirm_close` asks first) |
+| `alt+q` | `close-pane` | Kill the focused pane and remove it (a pane tagged `confirm_close` asks first); focus goes to the pane before it in the focus cycle |
 | `alt+z` | `zoom` | Zoom the focused pane (this screen only): `⤢` after the workspace name; moving focus ends it |
 | `alt+v` | `toggle-pane-float` | Float the focused pane, or put a float back in the tiles |
 | `alt+V` | `toggle-floats` | Show or hide floats on this screen |

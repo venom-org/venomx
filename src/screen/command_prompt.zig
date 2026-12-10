@@ -153,7 +153,7 @@ fn commandSummary(c: keys.Command) []const u8 {
             .pane_to_workspace => return "move the focused pane to a workspace: " ++
                 "pane-to-workspace <n> [--follow]",
             .workspace_here => return "show a workspace on this screen: workspace-here <n>",
-            .open_terminal => return "a shell next to the focused pane, where it is",
+            .open_terminal => return "a shell after the last tiled pane, where the focused one is",
             .pane_flip => return "turn the focused pane's split between side by side and stacked",
             else => {},
         },

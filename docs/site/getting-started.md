@@ -95,7 +95,7 @@ Every key is an `alt` chord, with no prefix. A few to start with:
 
 | Keys | Does |
 |---|---|
-| `alt+t` | a new shell next to the focused pane |
+| `alt+t` | a new shell at the end of the tiling (far right) |
 | `alt+h j k l` or `alt+arrows` | move focus |
 | `alt+1`-`9` | go to workspace 1-9 (an unused number starts it empty) |
 | `alt+q` | close the focused pane |

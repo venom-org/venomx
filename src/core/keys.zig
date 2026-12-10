@@ -338,7 +338,7 @@ pub const Verb = enum {
     pane_to_workspace,
     /// `screen.show`: the workspace numbered `args.workspace` on this screen.
     workspace_here,
-    /// `pane.open`: a shell next to the focused pane, where it is.
+    /// `pane.open`: a shell after the last tiled pane, where the focused one is.
     open_terminal,
     /// `pane.flip`: the focused pane's split between side by side and stacked.
     pane_flip,

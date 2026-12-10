@@ -312,6 +312,53 @@ test "session topology from events: staging, splits, focus fallback, empty state
     try expect(std.mem.indexOf(u8, none, "has no workspaces") != null);
 }
 
+fn threeCols(comptime x: []const u8, comptime y: []const u8, comptime z: []const u8) []const u8 {
+    return "[{\"kind\":\"split\",\"axis\":\"cols\",\"first\":1,\"second\":2}," ++
+        "{\"kind\":\"pane\",\"pane\":\"" ++ x ++ "\"}," ++
+        "{\"kind\":\"split\",\"axis\":\"cols\",\"first\":3,\"second\":4}," ++
+        "{\"kind\":\"pane\",\"pane\":\"" ++ y ++ "\"}," ++
+        "{\"kind\":\"pane\",\"pane\":\"" ++ z ++ "\"}]";
+}
+
+test "open-terminal splits the last pane of the cycle; a closed pane's focus goes back one" {
+    var app = try harness.leaderApp(a, .{ .session = "s0" }, .{ .cols = 81, .rows = 25 }, .{});
+    defer app.deinit();
+    try app.control(events.checkpoint);
+    try app.control(events.workspaceCreated(.{
+        .workspace = "w0",
+        .nodes = threeCols("p4", "p5", "p1"),
+    }));
+
+    // From the first pane, the new shell still goes after the last one,
+    // starting where the focused pane is.
+    try app.run(.{ .local = .focus_prev });
+    try app.run(.{ .local = .focus_prev });
+    try std.testing.expectEqualStrings("p4", app.focus.?);
+    try app.run(.{ .verb = .open_terminal });
+    const open = app.requests.items[app.requests.items.len - 1];
+    try std.testing.expectEqualStrings("pane.open", open.verb);
+    try expect(std.mem.indexOf(u8, open.params, "\"pane\":\"p1\"") != null);
+    try expect(std.mem.indexOf(u8, open.params, "\"cwd_from\":\"p4\"") != null);
+
+    // Closing the middle pane focuses the one before it, not the lowest ID.
+    try app.run(.{ .local = .focus_next });
+    try app.control(events.layoutChanged("w0", 2, events.split("cols", "p4", "p1")));
+    try std.testing.expectEqualStrings("p4", app.focus.?);
+    // The last one too.
+    try app.control(events.layoutChanged("w0", 3, threeCols("p4", "p6", "p1")));
+    try app.run(.{ .local = .focus_prev });
+    try std.testing.expectEqualStrings("p1", app.focus.?);
+    try app.control(events.layoutChanged("w0", 4, events.split("cols", "p4", "p6")));
+    try std.testing.expectEqualStrings("p6", app.focus.?);
+    // The first one has none before it: the next one.
+    // (Dropping p6 here moves focus back to p4 as well.)
+    try app.control(events.layoutChanged("w0", 5, threeCols("p4", "p8", "p2")));
+    try std.testing.expectEqualStrings("p4", app.focus.?);
+    try app.control(events.layoutChanged("w0", 6, events.split("cols", "p8", "p2")));
+    try std.testing.expectEqualStrings("p8", app.focus.?);
+    try expect(app.focus_heir == null);
+}
+
 test "a screen that targets a pane ignores workspace events" {
     var app = try harness.leaderApp(a, .{ .pane = "p0" }, .{ .cols = 40, .rows = 6 }, .{});
     defer app.deinit();
