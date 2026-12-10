@@ -102,7 +102,8 @@ restore, or from the desktop's last run. `session list --json` answers.
 **Drawers** are a session's left and right slots, beside the tiled area on
 every screen of the session (over it below 100 columns). `drawer set` puts a
 program in one, `drawer toggle` opens or closes it on one screen, `drawer
-clear` empties it:
+clear` empties it. On a screen, `alt+e h` and `alt+e l` toggle the left and
+right drawer (an empty slot gets a shell; see [Keys](keys.md#default-keys)):
 
 ```sh
 venomx drawer set --session s0 --slot left --width 24 --argv '["sh","/path/panes.sh"]'

@@ -861,6 +861,7 @@ pub const App = struct {
     pub const endLeader = attach_keys.endLeader;
     pub const leaderPending = attach_keys.leaderPending;
     pub const runTarget = attach_keys.runTarget;
+    pub const toggleDrawer = attach_keys.toggleDrawer;
     pub const runBind = attach_keys.runBind;
     pub const keyEvent = attach_keys.keyEvent;
     pub const refocusLeader = attach_keys.refocusLeader;
@@ -2323,7 +2324,7 @@ pub const App = struct {
     }
 
     /// The newest drawer of this session in `slot`, shown here or not.
-    fn sessionDrawer(self: *const App, slot: float_geometry.Slot) ?*Overlay {
+    pub fn sessionDrawer(self: *const App, slot: float_geometry.Slot) ?*Overlay {
         if (self.target != .session) return null;
         var found: ?*Overlay = null;
         for (self.overlays.list.items) |*o| if (o.drawer) |d| if (d.slot == slot and
@@ -3252,6 +3253,8 @@ pub const App = struct {
             },
             .focus_float => try self.focusFloat(),
             .dismiss_popup => try self.dismissPopup(),
+            .toggle_left_drawer => try self.toggleDrawer(.left),
+            .toggle_right_drawer => try self.toggleDrawer(.right),
             .pane_to_next_screen, .pane_to_prev_screen, .swap_screens => {
                 const name = commandName(.{ .local = l });
                 if (self.target != .session or self.screen_id == null or self.raw)

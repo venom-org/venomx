@@ -118,6 +118,10 @@ fn commandSummary(c: keys.Command) []const u8 {
             .scroll_prev_command => return "scroll to the previous prompt",
             .scroll_next_command => return "scroll to the next prompt",
             .dismiss_popup => return "close the focused popup",
+            .toggle_left_drawer => return "open or close the session's left drawer here; " ++
+                "with none, a shell in it",
+            .toggle_right_drawer => return "open or close the session's right drawer here; " ++
+                "with none, a shell in it",
             .pane_to_next_screen => return "move the focused pane to the workspace the next " ++
                 "screen shows",
             .pane_to_prev_screen => return "move the focused pane to the workspace the previous " ++

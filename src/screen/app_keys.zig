@@ -9,6 +9,7 @@ const keys = @import("../core/root.zig").keys;
 const key_line = @import("key_line.zig");
 const leader_overlay = @import("leader_overlay.zig");
 const surface_keys = @import("../core/root.zig").surface_keys;
+const float_geometry = @import("../core/root.zig").float_geometry;
 const App = app_mod.App;
 const KeyMap = app_mod.KeyMap;
 const PaneView = app_mod.PaneView;
@@ -578,6 +579,43 @@ fn workspaceHere(self: *App, args: Value) anyerror!void {
         self,
         .{ .do = .{ .name = keys.Verb.workspace_here.wire(), .args = .{ .object = o } } },
     );
+}
+
+/// `toggle-left-drawer` / `toggle-right-drawer`: open or close the
+/// session's drawer on that side on this screen; opened it takes the
+/// focus, closed the focus goes back. With no drawer there, this screen's
+/// shell starts in one, opened here, where the focused pane's program is.
+/// A drawer that is there is only toggled, never replaced.
+pub fn toggleDrawer(self: *App, slot: float_geometry.Slot) anyerror!void {
+    const l: keys.Local = if (slot == .left) .toggle_left_drawer else .toggle_right_drawer;
+    if (self.target != .session) return self.needSession(keys.commandName(.{ .local = l }));
+    var arena = std.heap.ArenaAllocator.init(self.a);
+    defer arena.deinit();
+    const x = arena.allocator();
+    var o: std.json.ObjectMap = .empty;
+    try o.put(x, "session", .{ .string = self.target.session });
+    try o.put(x, "slot", .{ .string = @tagName(slot) });
+    try o.put(x, "ticket", .{ .string = keys.ticket });
+    if (self.sessionDrawer(slot) != null)
+        return runTarget(self, .{ .do = .{ .name = "drawer.toggle", .args = .{ .object = o } } });
+
+    // Until the first press's drawer shows, a second would replace it.
+    if (startingDrawer(self)) return;
+    var argv: std.json.Array = .init(x);
+    try argv.append(.{ .string = self.shell });
+    try o.put(x, "argv", .{ .array = argv });
+    try o.put(x, "cwd_from", .{ .string = "{pane?}" });
+    try o.put(x, "on_exit", .{ .string = "remove" });
+    try o.put(x, "restore", .{ .string = "relaunch" });
+    return runTarget(self, .{ .do = .{ .name = "drawer.set", .args = .{ .object = o } } });
+}
+
+/// Whether a `drawer.set` from this screen waits for its ticket or reply.
+fn startingDrawer(self: *const App) bool {
+    for (self.deferred.items) |d| if (d.target == .verb and
+        std.mem.eql(u8, d.target.verb.name, "drawer.set")) return true;
+    for (self.pending.items) |p| if (std.mem.eql(u8, p.verb, "drawer.set")) return true;
+    return false;
 }
 
 /// `args.workspace` as text: a number is printed into `buf`.

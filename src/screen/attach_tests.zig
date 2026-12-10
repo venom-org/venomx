@@ -1384,6 +1384,28 @@ test "shifted leader bindings work with Kitty report-all-keys and legacy input" 
     try std.testing.expectEqualStrings("a", chords.prompt.line.?.items);
 }
 
+test "alt+e opens the drawer keys and alt+D detaches from Kitty and legacy input; alt+d stays with the pane" {
+    const cases = [_]struct { drawer: []const u8, kill_word: []const u8, detach: []const u8 }{
+        .{ .drawer = "\x1b[101;3u\x1b[104u", .kill_word = "\x1b[100;3u", .detach = "\x1b[100;4u" },
+        .{ .drawer = "\x1beh", .kill_word = "\x1bd", .detach = "\x1bD" },
+    };
+
+    for (cases) |case| {
+        var app = try readyInputApp();
+        defer app.deinit();
+        // A screen of one pane has no session drawer: the bind ran and says so.
+        _ = try app.feedInput(case.drawer);
+        try expect(std.mem.indexOf(u8, app.message.items, "toggle-left-drawer") != null);
+        _ = try expectInputs(app.pane("p0").?, "");
+        // readline's kill-word.
+        _ = try app.feedInput(case.kill_word);
+        _ = try expectInputs(app.pane("p0").?, "\x1bd");
+        try expect(app.quit == null);
+        _ = try app.feedInput(case.detach);
+        try std.testing.expectEqualStrings("detached", app.quit.?);
+    }
+}
+
 const surfaceText = harness.surfaceText;
 
 test "pane output alone rewrites only the rows it changed" {
