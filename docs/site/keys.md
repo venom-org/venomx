@@ -121,7 +121,7 @@ All in `root`, shown with `mod` as `alt`:
 | `alt+;` | `command-prompt` | Type a command name |
 | `alt+Q` | `quit` | Stop venomx: every pane ends and every screen detaches. While panes run it asks first (`y` stops, `esc` keeps). Needs admin: every screen has it unless [isolation](isolation.md) is on, then only the owner's |
 | `alt+escape` | `map lock pass` | [Lock mode](#lock-mode) |
-| `alt+p` | `pane.popup` | The [app menu](launcher.md) |
+| `alt+p` | `pane.popup` | The [app menu](launchpad.md) |
 | `alt+/` | `all-keys` | Searchable list of every key |
 
 A default key no longer reaches the pane. If your shell or editor needs

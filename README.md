@@ -26,7 +26,7 @@ With no desktop program and one config file, venomx gives you:
 - notifications with a centre, do-not-disturb and actions
   ([Notifications](docs/site/notifications.md));
 - an app menu (`launcher`), a settings popup (`settings`) and themes
-  ([Launcher](docs/site/launcher.md), [Themes](docs/site/themes.md));
+  ([Launcher](docs/site/launchpad.md), [Themes](docs/site/themes.md));
 - placement rules, autostart and layouts applied with `workspace apply`
   ([Configuration](docs/site/configuration.md));
 - checkpoints, restore and relaunch of panes after a restart

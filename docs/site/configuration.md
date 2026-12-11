@@ -492,4 +492,4 @@ picks the side, `beside` along its longer side by default), records the launch
 and moves your screen to it. `--layer`, `--workspace` and `--stashed` override the
 entry. `launcher list --mode switch` lists sessions, workspaces and panes
 instead. Another menu, such as an fzf script, can use both. The built-in menu is described in
-[The app menu](launcher.md).
+[The app menu](launchpad.md).

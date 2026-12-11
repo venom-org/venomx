@@ -130,7 +130,7 @@ venomx drawer resize --session s0 --slot left --width 40%
 **Popups** are floats over a screen. A popup opened with a screen's ticket
 shows on that screen and closes when its program exits; while it runs, the
 panes it opens belong to that screen and outlive it (see
-[The app menu](launcher.md#the-bind)). With `--scope global` a popup belongs
+[The app menu](launchpad.md#the-bind)). With `--scope global` a popup belongs
 to no session: every screen can show or hide it (`popup toggle`), and it
 runs while hidden. A menu that opens apps should be a screen popup; a
 long-lived tool you summon from anywhere, a global one.

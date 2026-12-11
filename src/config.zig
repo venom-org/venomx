@@ -18,7 +18,7 @@ const floats = @import("server/root.zig").floats;
 const screens = @import("server/root.zig").screens;
 const chrome_theme = @import("core/root.zig").theme;
 const autostart = @import("server/root.zig").autostart;
-const app_menu = @import("programs/launcher/root.zig").model;
+const app_menu = @import("programs/launchpad/root.zig").model;
 const rules = @import("server/root.zig").rules;
 
 pub const Config = struct {

@@ -161,12 +161,12 @@ fn screenName(ctx: Context, params: Value) ??[]const u8 {
 fn launcher(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
     var client = programClient(ctx, local) catch |err| return .{ .failure = connectFailure(err) };
     defer client.deinit();
-    var menu: @import("../programs/launcher/root.zig").cli.Ctx = .{
+    var menu: @import("../programs/launchpad/root.zig").cli.Ctx = .{
         .a = local.allocator,
         .environ = ctx.environ,
         .call = .{ .client = &client, .stopped = ctx.stopped },
     };
-    return @import("../programs/launcher/root.zig").cli.call(&menu, local.name, local.params);
+    return @import("../programs/launchpad/root.zig").cli.call(&menu, local.name, local.params);
 }
 
 /// `launcher menu`: the app menu, on a setup connection with the screen's
@@ -174,13 +174,13 @@ fn launcher(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
 fn appMenu(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
     var client = programClient(ctx, local) catch |err| return .{ .failure = connectFailure(err) };
     defer client.deinit();
-    var app_ctx: @import("../programs/launcher/root.zig").cli.Ctx = .{
+    var app_ctx: @import("../programs/launchpad/root.zig").cli.Ctx = .{
         .a = local.allocator,
         .environ = ctx.environ,
         .call = .{ .client = &client, .stopped = ctx.stopped },
     };
     const near = json.str(local.params, "near");
-    const tui = @import("../programs/launcher/root.zig").tui;
+    const tui = @import("../programs/launchpad/root.zig").tui;
     const mode: tui.Mode = if (json.str(local.params, "mode")) |v|
         tui.modeNamed(v)
     else
