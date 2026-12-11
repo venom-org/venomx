@@ -2998,3 +2998,25 @@ test "root keys run with or without the leader, and pass to the pane in lock" {
     _ = try app.feedInput("\x02Q");
     try expect(app.keyLineRow() == null);
 }
+
+test "every built-in bind to a verb passes that verb's schema" {
+    // A bind with a param the verb does not declare fails each time its key is pressed.
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const aa = arena.allocator();
+    var checked: usize = 0;
+    for (keys.builtinList()) |b| {
+        if (b.target != .do or !b.target.do.isVerb()) continue;
+        const verb = for (manifest.model.verbs) |v| {
+            if (std.mem.eql(u8, v.name, b.target.do.name)) break v;
+        } else return error.UnknownVerb;
+        const text = try std.json.Stringify.valueAlloc(aa, b.target.do.args orelse Value{ .object = .empty }, .{});
+        var params = try std.json.parseFromSliceLeaky(Value, aa, text, .{});
+        if (try proto.schema.validateParams(aa, verb.params, &params)) |failure| {
+            std.debug.print("{s}: {s} {s}\n", .{ verb.name, failure.code(), failure.path });
+            return error.TestUnexpectedResult;
+        }
+        checked += 1;
+    }
+    try expect(checked >= 3);
+}

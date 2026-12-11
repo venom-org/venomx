@@ -1590,6 +1590,7 @@ Open a popup on exactly one screen: the one that minted the ticket (a binding's 
 | `--full-below` | integer [0..65535] | no |  | Under this many columns the screen shows the float full-workspace, whatever its own size; 0: never |
 | `--border` | string (one of: none, single, rounded, heavy) | no |  | Border drawn by the screen |
 | `--title` | string | no |  | Border title (at most 128 bytes); default: the pane's OSC 2 title |
+| `--program` | string | no |  | File to execute, resolved like argv\[0\] would be; argv is then passed as given, so argv\[0\] may be any name, such as -sh for a login shell; {venomx}: the server's own executable, whatever PATH holds (the built-in popups use it); default: argv\[0\] |
 | `--tags` | array of object { key: string (required), value: string (required) } | no |  | Pane tags as \[{key,value}\]; the server adds the read-only owner tag (the creator's namespace) and, when none is given, an app tag: the basename of argv\[0\] without a leading -, at most 128 bytes |
 | `--on-exit` | string (one of: keep, remove, keep\_failed) | no |  | What happens when the popup's process exits: remove it, keep it, or keep\_failed: keep it only after a non-zero exit code or a signal. Default: the first matching config rule's on\_exit, else remove |
 | `--scope` | string (one of: screen, global) | no | "screen" | screen (default): the ticket's screen only, or without a ticket the screens showing the caller's pane; global: owned by no workspace or session, shown and hidden per screen |
