@@ -1,6 +1,7 @@
 ---
 title: Keys and the screen
-order: 2
+order: 20
+section: Use it
 ---
 
 `venomx attach` (and the bare `venomx`) draws a session in your terminal: it
@@ -92,10 +93,10 @@ All in `root`, shown with `mod` as `alt`:
 
 | Key | Action | What it does |
 |---|---|---|
-| `alt+h j k l`, `alt+←↓↑→` | `focus-left` ... `focus-right` | Move focus; `alt+h` / `alt+l` (`alt+←` / `alt+→`) past the edge focus the session's [drawer](desktops.md) on that side |
+| `alt+h j k l`, `alt+←↓↑→` | `focus-left` ... `focus-right` | Move focus; `alt+h` / `alt+l` (`alt+←` / `alt+→`) past the edge focus the session's [drawer](drawers.md) on that side |
 | `alt+H J K L`, `alt+shift+←↓↑→` | `swap-left` ... `swap-right` | Swap the focused pane with its neighbour |
-| `alt+1`-`9` | `workspace-1` ... | Switch workspace (an unused number starts it empty) |
-| `alt+shift+1`-`9` | `pane-to-workspace` | Move the focused pane to that workspace; the screen stays unless it [follows](#moving-a-pane-to-a-workspace) |
+| `alt+1`-`9` | `workspace-1` ... | Switch [workspace](sessions.md#workspaces) (an unused number starts it empty) |
+| `alt+shift+1`-`9` | `pane-to-workspace` | Move the focused pane to that workspace; the screen stays unless it [follows](sessions.md#moving-a-pane-to-a-workspace) |
 | `` alt+` `` | `workspace-last` | Back to the workspace this screen showed before |
 | `alt+a` | `focus-attention` | Jump to the next pane that needs attention, in any session, most urgent first |
 | `alt+<` / `alt+>` | `pane-to-prev-screen` / `pane-to-next-screen` | Move the focused pane to the workspace the previous / next [screen](screens.md#moving-across-screens) shows (`alt+.` stays with the pane: readline's last argument) |
@@ -103,18 +104,18 @@ All in `root`, shown with `mod` as `alt`:
 | `alt+\` / `alt+-` | `split-right` / `split-down` | Split the focused pane |
 | `alt+q` | `close-pane` | Kill the focused pane and remove it (a pane tagged `confirm_close` asks first); focus goes to the pane before it in the focus cycle |
 | `alt+z` | `zoom` | Zoom the focused pane (this screen only): `⤢` after the workspace name; moving focus ends it |
-| `alt+v` | `toggle-pane-float` | Float the focused pane, or put a float back in the tiles |
+| `alt+v` | `toggle-pane-float` | Float the focused pane, or put a float back in the tiles (see [Floats and popups](floats.md)) |
 | `alt+V` | `toggle-floats` | Show or hide floats on this screen |
 | `alt+o` | `focus-float` | Focus the next float |
 | `alt+T` | `new-float` | A new shell in a float |
 | `alt+r` | `map resize` | [Resize mode](#resize-mode) |
-| `alt+y` | `copy-mode` | [Copy mode](#copy-mode): select and copy with vi keys |
-| `alt+page_up` / `alt+page_down` | `scroll-page-up` / `-down` | Scroll a page |
-| `alt+w`, then `w` / `r` / `n` / `x` | `workspace-picker` / `rename-workspace` / `new-workspace` / `close-workspace` | Pick a workspace from a list (`1`-`9` go to one, `ctrl+r` renames the selected one, `ctrl+x` twice closes it), rename the current one (`enter` renames, `esc` cancels), new workspace, close the workspace |
+| `alt+y` | `copy-mode` | [Copy mode](copy.md#copy-mode): select and copy with vi keys |
+| `alt+page_up` / `alt+page_down` | `scroll-page-up` / `-down` | Scroll a page (see [Copy, scroll and paste](copy.md)) |
+| `alt+w`, then `w` / `r` / `n` / `x` | `workspace-picker` / `rename-workspace` / `new-workspace` / `close-workspace` | Pick, rename, make or close a [workspace](sessions.md#workspaces) |
 | `alt+w`, then `s` / `1`-`9` | `swap-screens` / `workspace-here` | Exchange workspaces with the next screen; bring workspace n to this screen |
-| `alt+s`, then `s` / `r` / `n` / `x` / `d` | `session-picker` / `rename-session` / `new-session` / `close-session` / `detach` | Pick a session from a list and switch every screen of this session to it (`alt+enter`: this screen only; `ctrl+r` renames the selected one, `ctrl+x` closes it, `ctrl+n` makes a new one), rename the current session, a new session with a shell that this screen switches to, close the session (one with panes asks first: `y` closes, `esc` keeps), detach |
-| `alt+s`, then `N` | `new-session-options` | A new session, after a box asks for its name and the working directory of its shell. The directory starts as the focused pane's, and `~` starts at your home. `tab` (or `up` / `down`) moves between the two lines, `enter` makes the session and switches this screen to it, `esc` cancels. A directory that is not absolute is refused in the box. One the server cannot enter is refused too, and no session is made. The session is tagged `root` with the directory, as the launchpad's folder sessions are. An empty name or directory keeps the `new-session` defaults |
-| `alt+e`, then `h` / `l` (or `←` / `→`) | `toggle-left-drawer` / `toggle-right-drawer` | Open or close the session's left / right [drawer](desktops.md#drawers-and-popups) on this screen: opened it takes the focus, closed the focus goes back. With no drawer on that side, your shell starts in one, where the focused pane's program is; `exit` empties the slot again. A drawer a program set there is opened and closed, never replaced |
+| `alt+s`, then `s` / `r` / `n` / `x` / `d` | `session-picker` / `rename-session` / `new-session` / `close-session` / `detach` | Pick, rename, make or close a [session](sessions.md#sessions), or detach |
+| `alt+s`, then `N` | `new-session-options` | A new session, after a box asks for its name and directory (see [Sessions](sessions.md#sessions)) |
+| `alt+e`, then `h` / `l` (or `←` / `→`) | `toggle-left-drawer` / `toggle-right-drawer` | Open or close the session's left / right [drawer](drawers.md) on this screen; an empty slot gets your shell |
 | `alt+D` | `detach` | Detach this screen in one key, as `alt+s d` does; also in a [raw attach](#raw-attach) |
 | `alt+n` | `pane.popup` | The [notification centre](notifications.md#the-notification-centre) |
 | `alt+,` | `pane.popup` | [Settings](configuration.md#the-settings-popup): every config key, changed live |
@@ -134,6 +135,34 @@ on your `PATH`, so a dev build or an upgrade you have not restarted yet
 opens its own popups. A popup whose program fails stays open with what it
 printed (`"on_exit": "keep_failed"`); press its key again to close it. A
 `pane.popup` bind of your own can use `{venomx}` the same way.
+
+Kept out on purpose, so shells and agent CLIs get them: `alt+enter` (a
+newline in several agent CLIs), `alt+b`, `alt+f`, `alt+d`, `alt+.` and
+`alt+backspace` (readline word keys and last argument). `alt+1`-`9` do take
+readline's digit argument from shells; if you use it, unbind them with
+`false` (`"mod+1": false`, and so on). Other `alt` keys can still collide with
+a program; see [Changing the keys](#changing-the-keys).
+
+The [toast](notifications.md) actions `notify-open`, `notify-dismiss` and
+`notify-act-1` to `notify-act-4` (on the newest toast) have no default key:
+`alt+a` already goes to the pane that needs attention and `alt+n` opens the
+centre. Bind them if you want them:
+
+```json
+"keys": { "root": { "mod+N": "notify-open", "mod+X": "notify-dismiss" } }
+```
+
+Shells started from the keyboard run your login shell and are removed when
+they exit. `alt+q` sends SIGHUP to the pane's process group, escalates to
+SIGKILL after two seconds, and removes the pane.
+
+A pane tagged `confirm_close=<text>` asks before `alt+q` closes it: a box over
+the pane shows the text, `x` closes it now and `esc` keeps it. A
+`close_stop=<argv>` tag adds `s`, which runs that command and keeps the pane,
+and `close_archive=<argv>` adds `A`, which runs that one and leaves the close
+to it. The argv is words split on spaces, run with no shell, and a word
+`{pane}`, `{workspace}` or `{session}` becomes the pane's. `pane kill` never
+asks.
 
 ### Shifted keys and keyboard layouts
 
@@ -175,61 +204,6 @@ unbound with `false` (`"mod+&": false`). A digit key's digit is the
 exception: with the protocol, AZERTY's 1 key runs `alt+1` even if your
 config binds `alt+&`; unbind `mod+1` to reach it. And with shift it runs
 `alt+shift+1` even if your config binds `alt+1`, which is the unshifted key.
-
-### Moving a pane to a workspace
-
-`pane-to-workspace` moves the focused pane to the workspace numbered in
-`args.workspace` (an unused number starts it). By default the screen stays
-where it is. With `screens.follow_move` set to `true` in the config (it
-applies at once on reload), the screen follows the pane: once the move
-succeeds it shows that workspace with the moved pane focused, as `alt+<n>`
-would, so a workspace another screen shows swaps or mirrors by
-`screens.same_workspace`. `args.follow` (`true` or `false`) on one bind
-overrides the config for that bind, so some move keys can show the workspace
-and others stay. This one moves the pane to workspace 1 and shows it:
-
-```json
-"keys": {
-  "root": {
-    "mod+shift+1": { "do": "pane-to-workspace", "label": "move and show", "args": { "workspace": 1, "follow": true } }
-  }
-}
-```
-
-No default key moves and shows: `alt+shift+1`-`9` stay put unless the
-config follows, and a bind or two with `args.follow` covers the other way.
-
-Only moves this screen starts follow. A pane moved by another screen, the
-CLI or a program never moves a screen, and `pane-to-next-screen` /
-`pane-to-prev-screen` keep focus where it is.
-
-Kept out on purpose, so shells and agent CLIs get them: `alt+enter` (a
-newline in several agent CLIs), `alt+b`, `alt+f`, `alt+d`, `alt+.` and
-`alt+backspace` (readline word keys and last argument). `alt+1`-`9` do take
-readline's digit argument from shells; if you use it, unbind them with
-`false` (`"mod+1": false`, and so on). Other `alt` keys can still collide with
-a program; see [Changing the keys](#changing-the-keys).
-
-The [toast](notifications.md) actions `notify-open`, `notify-dismiss` and
-`notify-act-1` to `notify-act-4` (on the newest toast) have no default key:
-`alt+a` already goes to the pane that needs attention and `alt+n` opens the
-centre. Bind them if you want them:
-
-```json
-"keys": { "root": { "mod+N": "notify-open", "mod+X": "notify-dismiss" } }
-```
-
-Shells started from the keyboard run your login shell and are removed when
-they exit. `alt+q` sends SIGHUP to the pane's process group, escalates to
-SIGKILL after two seconds, and removes the pane.
-
-A pane tagged `confirm_close=<text>` asks before `alt+q` closes it: a box over
-the pane shows the text, `x` closes it now and `esc` keeps it. A
-`close_stop=<argv>` tag adds `s`, which runs that command and keeps the pane,
-and `close_archive=<argv>` adds `A`, which runs that one and leaves the close
-to it. The argv is words split on spaces, run with no shell, and a word
-`{pane}`, `{workspace}` or `{session}` becomes the pane's. `pane kill` never
-asks.
 
 ### A leader
 
@@ -433,44 +407,9 @@ shows on its border.
 
 The `root` keys still work in resize mode.
 
-## Copy mode
-
-`alt+y` starts copy mode on the focused pane: a block cursor you move over the
-pane's screen and history with vi keys, to select text and copy it with OSC
-52. The status line shows `COPY`, the right of the pane's top border shows
-where the cursor is (`line n of m · p% · following off`, and `match i of n`
-after a search), and the view scrolls to keep the cursor on screen. The
-selection is drawn on the theme's `selection` role, search matches on its
-`yellow` hue. Copy mode is this screen's own, like scrolling.
-
-| Keys | What they do |
-|---|---|
-| `h j k l`, arrows | Move by a cell or a row |
-| `w b e`, `W B E` | Next word, previous word, end of word (`W B E`: words split by blanks only) |
-| `0` / `^` / `$`, `home` / `end` | Start of the row, first character, last character |
-| `gg` / `G` | Oldest row of the history / the last row; `5G` goes to row 5 |
-| `H` / `M` / `L` | Top, middle, bottom of the view |
-| `ctrl+u` / `ctrl+d`, `ctrl+b` / `ctrl+f`, `pgup` / `pgdn` | Half a page, a page |
-| `{` / `}` | Previous / next command (OSC 133 prompt marks) |
-| `/` / `?`, then text and `enter` | Search forward / backward through the history, wrapping around |
-| `n` / `N` | Repeat the search the same / the other way |
-| `v` / `V` | Start or stop a character / line selection |
-| `o` | Jump to the other end of the selection |
-| `y`, `enter` | Copy the selection and leave; `y` with nothing selected copies the row |
-| `Y` | Copy the cursor's row and leave |
-| `esc` | Drop the selection; a second `esc` leaves |
-| `q`, `ctrl+c` | Leave without copying |
-
-The search line takes the pane's last row while you type it (the key line
-folds meanwhile), with `match i of n` at its right (`backspace`, `ctrl+u` to
-clear, `esc` to cancel). Search is plain text with smart case: lowercase
-matches either case, and an uppercase letter makes it exact. The cursor lands
-on the start of the match, so `v` and a motion select from there, and the
-matches in view stay highlighted. `enter` on an empty line searches for the
-last text again.
-
-A number before a motion repeats it (`5j`, `3w`). A mouse selection replaces
-the keyboard one. Leaving returns the pane to its live screen.
+With a float focused, resize mode resizes the float itself (see
+[Floats and popups](floats.md#moving-and-resizing-a-float)); with a drawer
+focused, `h` and `l` move its edge (see [Drawers](drawers.md#width)).
 
 ## Lock mode
 
@@ -483,96 +422,6 @@ command prompt: `alt+;` then `lock`.
 The status line shows `LOCKED` and the key line says so; the panes get no
 frame. Use it for a nested multiplexer or a program that needs the `alt`
 keys.
-
-## Mouse
-
-- The wheel scrolls the pane under the pointer.
-- A left drag selects text and copies it with OSC 52, so it reaches your
-  system clipboard if your terminal allows OSC 52.
-- If the program in the pane asks for mouse events (vim, htop), they go to it,
-  with coordinates relative to the pane. Hold `shift` at the start of a
-  gesture to scroll or select locally anyway.
-- `ctrl+shift+c` copies the selection again, as your terminal's own copy key
-  would; it does not reach the pane. With no selection it does reach it.
-- Typing returns a scrolled pane to its live screen and drops the selection.
-  `ctrl` or `shift` pressed alone does neither.
-- A left click on a status line segment runs that segment's click action, if
-  it has one.
-- Drag a float by its top border (the title line) to move it, or by its left,
-  right or bottom border to resize it. While a key sequence waits for its next
-  key (after `alt+w`, or the leader), a drag anywhere inside a float moves it.
-  See [Floats and popups](#floats-and-popups).
-
-## Paste
-
-The screen turns on bracketed paste in your terminal. A paste skips the key
-bindings and goes to the pane where it started, wrapped in bracketed-paste
-markers only if that pane asked for them.
-
-## Floats and popups
-
-Each workspace has a layer of **floating panes** above its tiles. A float is
-drawn by every screen showing the workspace, at a size and place resolved
-against that screen's own workspace area, and it never takes focus on its own.
-Nothing behind a float is dimmed. Its border is in the signal colour on the
-focused float and in the rule colour on the others, with its title at the
-left; at the right end are its size in resize mode, copy mode's state or its
-note, else which float it is (`2 of 3`) and the float keys. While the
-workspace has floats, the top line shows `◰ n floats` before the clock, also
-while they are hidden.
-
-| Key | Does |
-|---|---|
-| `alt+V` | Show or hide floats on this screen |
-| `alt+o` | Focus the next float |
-| `alt+T` | A new shell in a float |
-| `alt+v` | Float the focused pane, or put a float back in the tiles |
-| `alt+q` | Close the focused pane or popup |
-
-Floats are created with `venomx pane float`, usually from a named preset:
-
-```sh
-venomx pane float --workspace w0 --argv '["htop"]' --preset user.monitor
-venomx pane float --workspace w0 --argv '["htop"]' \
-    --width 60% --height 40% --anchor bottom_right --border rounded
-```
-
-`alt+v` floats the focused pane at the `floats.default` size and keeps your
-focus on it, showing floats again if you had hidden them. On a float it does
-the opposite: the pane splits the largest tile of the workspace, side by side
-when that tile is wide and stacked when it is tall. Popups stay popups.
-
-**Moving and resizing a float.** With a float focused, resize mode (`alt+r`,
-then `h j k l` or the arrows) resizes the float itself rather than a divider:
-`l` and `j` grow it by one cell, `h` and `k` shrink it, and its top-left
-corner stays put. With the mouse, drag the title line to move it, or a side
-or bottom border (or a bottom corner) to resize it. A float stays inside the
-workspace and never gets smaller than its `min_cols` and `min_rows`. When you
-let go, the new size and place are saved for the workspace, in cells, so every
-screen shows it there. Popups do not move.
-
-**Resizing a drawer.** With a drawer focused, resize mode's `h` and `l` move
-its inner edge: toward the panes widens it, toward its own side narrows it
-(`l` widens the left drawer, `h` the right one). With the mouse, drag the
-drawer's edge cell. The new width keeps the drawer's unit, cells or a percent
-of the screen's width, and goes to every screen of the session; the drawer's
-`min_width` and `max_width` still bound it.
-
-**Hidden floats in the status line.** The status line's pane blocks list the
-workspace's floats after its tiles. While `alt+V` hides floats on your screen,
-their blocks stay, drawn dimmed and marked `⊘`, so you can still see what
-runs in them.
-
-`pane place` moves a pane between the tiled and floating layers, and
-`pane raise` puts a float on top. Presets live in
-[configuration](configuration.md#floats).
-
-A **popup** is a float that appears on one screen only, takes its focus, and
-closes when its process exits, when you dismiss it, or when the screen
-detaches. A key binding opens one by passing the screen's `{ticket}` to
-`pane popup`. An app may also open one of its own, anchored to its pane,
-which shows wherever that pane is shown (see
-[Apps](apps.md#a-popup-of-its-own)).
 
 ## Raw attach
 

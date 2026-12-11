@@ -1,6 +1,7 @@
 ---
 title: Server lifetime and recovery
-order: 7
+order: 180
+section: Run and look up
 ---
 
 The server (`venomx serve`) holds everything: every process, every screen, every session. This

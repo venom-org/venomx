@@ -1,6 +1,7 @@
 ---
 title: Screens
-order: 14
+order: 70
+section: Use it
 ---
 
 A screen is one attached terminal, usually full-screen on one monitor. Every

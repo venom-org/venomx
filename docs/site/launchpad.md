@@ -1,6 +1,7 @@
 ---
 title: The launchpad
-order: 15
+order: 50
+section: Use it
 ---
 
 `alt+p` (`mod+p`) opens the launchpad in a popup on your screen: a line to

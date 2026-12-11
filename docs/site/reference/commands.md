@@ -1,7 +1,8 @@
 ---
 title: Command reference
 description: Every venomx verb, its flags, result and errors, generated from the verb schema.
-order: 9
+order: 200
+section: Run and look up
 generated: by `zig build site-docs` from `venomx docs`; do not edit
 ---
 # venomx

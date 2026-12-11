@@ -1,7 +1,8 @@
 ---
 title: Isolation, owners and namespaces
 description: Why your scripts just work by default, and how to keep agents apart when you need to.
-order: 6
+order: 150
+section: Isolation
 ---
 
 By default venomx trusts your own processes, as tmux does. Any program you

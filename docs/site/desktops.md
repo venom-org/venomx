@@ -1,7 +1,8 @@
 ---
 title: Build a desktop on venomx
 description: What a desktop is, the rights it needs, and a whole one in 140 lines of shell.
-order: 13
+order: 170
+section: Build on it
 ---
 
 A desktop is a program that arranges apps: it makes sessions and their
@@ -103,25 +104,17 @@ restore, or from the desktop's last run. `session list --json` answers.
 every screen of the session (over it below 100 columns). `drawer set` puts a
 program in one, `drawer toggle` opens or closes it on one screen, `drawer
 clear` empties it. On a screen, `alt+e h` and `alt+e l` toggle the left and
-right drawer (an empty slot gets a shell; see [Keys](keys.md#default-keys)):
+right drawer (an empty slot gets a shell; see [Drawers](drawers.md)):
 
 ```sh
 venomx drawer set --session s0 --slot left --width 24 --argv '["sh","/path/panes.sh"]'
 venomx drawer toggle --session s0 --slot left --ticket <ticket>
 ```
 
-A drawer has no border or title row. Its inner edge is one cell in the
-status bar's colour, in the signal while the drawer has focus, so it never
-reads as a split between tiles. Its name is in the top line instead: `◧ name`
-at the left end for the left drawer, `name ◨` at the right end for the right
-one (see [Status line](status-line.md)). They stay there on every workspace,
-as the drawers do, and a click on one opens or closes that drawer.
-
-A drawer set without `--width` takes `floats.drawers.left_width` or
-`right_width` from your [config](configuration.md#floats) (30% of the
-screen's width by default). Drag its edge, or use resize mode, to change it
-(see [Keys](keys.md#resize-mode)); `drawer resize` does the
-same from a script:
+A desktop usually fills a slot when it makes a session and leaves the
+opening and closing to the person: what a drawer looks like, its width and its
+keys are on the [Drawers](drawers.md) page. `drawer resize` changes the width
+on every screen of the session:
 
 ```sh
 venomx drawer resize --session s0 --slot left --width 40%

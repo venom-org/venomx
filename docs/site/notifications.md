@@ -1,6 +1,7 @@
 ---
 title: Notifications
-order: 11
+order: 120
+section: Make it yours
 ---
 
 # Notifications

@@ -1,7 +1,8 @@
 ---
 title: Apps in venomx
 description: What a program in a pane can rely on, and how it talks to venomx about itself.
-order: 10
+order: 160
+section: Build on it
 ---
 
 An app is any program in a pane. To a TUI, the terminal is the protocol it
