@@ -446,7 +446,7 @@ try:
     tags = {p['pane']: p['tags'] for p in c.cli('pane', 'list')['panes']}
     assert tags[pmap['p1']] == [{'key': 'app', 'value': 'sleep'}, {'key': 'owner', 'value': 'venomx'}, {'key': 'role', 'value': 'log'}], tags
     assert top['float']['preset'] == 'venom.settings' and top['float']['width'] == '50%' and top['float']['anchor'] == 'top_left' and top['float']['x'] == -2 and top['float']['title'] == 'logs'
-    assert top['float']['height'] == '70%' and low['float']['width'] == '60%', (top, low)  # fields not saved come from the current config
+    assert top['float']['height'] == '70%' and low['float']['width'] == '70%', (top, low)  # fields not saved come from the current config
     assert (low['float']['z'], top['float']['z']) == (2, 3), (low, top)  # fresh, above the live counter, saved order
     workspace = c.cli('workspace', 'get', f"--workspace={restored['workspaces'][0]['current']}")
     assert workspace['nodes'] == [{'kind': 'pane', 'pane': pmap['p0']}], workspace

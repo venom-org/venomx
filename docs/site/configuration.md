@@ -309,7 +309,7 @@ root binds that need the Kitty keyboard protocol.
 
 ```json
 "floats": {
-  "default": { "width": "60%", "height": "60%", "anchor": "center", "border": "rounded" },
+  "default": { "width": "70%", "height": "70%", "anchor": "center", "border": "rounded" },
   "presets": {
     "user.monitor": { "width": "50%", "height": "40%", "anchor": "bottom_right", "title": "monitor" }
   },

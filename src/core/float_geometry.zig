@@ -137,8 +137,8 @@ pub fn validTitle(t: []const u8) bool {
 }
 
 pub const builtin_default: Spec = .{
-    .width = "60%",
-    .height = "60%",
+    .width = "70%",
+    .height = "70%",
     .anchor = .center,
     .x = 0,
     .y = 0,
@@ -203,8 +203,8 @@ pub fn builtinPreset(name: []const u8) ?Spec {
 
 /// A fully resolved spec, as the server publishes it and screens read it.
 pub const Geometry = struct {
-    width: Size = .{ .percent = 60 },
-    height: Size = .{ .percent = 60 },
+    width: Size = .{ .percent = 70 },
+    height: Size = .{ .percent = 70 },
     anchor: Anchor = .center,
     x: i32 = 0,
     y: i32 = 0,
@@ -436,16 +436,16 @@ test "sizes, specs and screen rectangles" {
     try t.expect((Spec{ .width = "100%", .x = -2, .title = "t" }).invalid() == null);
     var geo: Geometry = .{};
     geo.apply(builtin_default);
-    // 60% of 100x30 centred, rounded border inside.
+    // 70% of 100x30 centred, rounded border inside.
     var r = rect(geo, .{ .y = 1, .width = 100, .height = 30 });
-    try t.expectEqual(Rect{ .x = 20, .y = 1 + 6, .width = 60, .height = 18 }, r.outer);
-    try t.expectEqual(Rect{ .x = 21, .y = 8, .width = 58, .height = 16 }, r.inner);
+    try t.expectEqual(Rect{ .x = 15, .y = 1 + 4, .width = 70, .height = 21 }, r.outer);
+    try t.expectEqual(Rect{ .x = 16, .y = 6, .width = 68, .height = 19 }, r.inner);
     // Anchors and offsets clamp to the area.
     geo.anchor = .bottom_right;
     geo.x = 5;
     r = rect(geo, .{ .width = 100, .height = 30 });
-    try t.expectEqual(@as(u16, 40), r.outer.x);
-    try t.expectEqual(@as(u16, 12), r.outer.y);
+    try t.expectEqual(@as(u16, 30), r.outer.x);
+    try t.expectEqual(@as(u16, 9), r.outer.y);
     geo.anchor = .top;
     geo.x = 0;
     geo.y = 2;
@@ -483,9 +483,9 @@ test "an anchored popup is sized against its pane" {
     geo.apply(builtin_default);
     const ws: Rect = .{ .y = 1, .width = 100, .height = 30 };
     const pane: Rect = .{ .x = 50, .y = 1, .width = 50, .height = 20 };
-    // 60% of the pane's 50x20, centred over the pane.
+    // 70% of the pane's 50x20, centred over the pane.
     const r = rect(geo, anchoredArea(geo, pane, ws));
-    try t.expectEqual(Rect{ .x = 60, .y = 1 + 4, .width = 30, .height = 12 }, r.outer);
+    try t.expectEqual(Rect{ .x = 57, .y = 1 + 3, .width = 35, .height = 14 }, r.outer);
     // Narrower or shorter than the minimum, or not laid out: the workspace area.
     try t.expectEqual(ws, anchoredArea(geo, .{ .width = 19, .height = 20 }, ws));
     try t.expectEqual(ws, anchoredArea(geo, .{ .width = 50, .height = 4 }, ws));
