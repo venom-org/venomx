@@ -3266,6 +3266,7 @@ const float_verbs = [_]s.Verb{
                 .type = str,
             },
         } ++ spawn_params ++ placement_params ++ [_]s.Field{
+            program_param,
             tags_param,
             .{
                 .name = "on_exit",
