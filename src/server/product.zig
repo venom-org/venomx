@@ -18,6 +18,7 @@ const supervisor = @import("supervisor");
 const principal_events = @import("principal_events.zig");
 const seam = @import("seam.zig");
 const spawn_env = @import("spawn_env.zig");
+const selfExe = @import("lifecycle.zig").selfExe;
 const spawn_check = @import("../core/root.zig").spawn_check;
 const foreground = @import("foreground.zig");
 const cwd_report = @import("../core/root.zig").cwd_report;
@@ -2599,6 +2600,11 @@ pub const Product = struct {
         return created;
     }
 
+    /// A spawn's `program` that stands for this server's own executable,
+    /// so the built-in popups run the same venomx as the server whatever
+    /// `PATH` holds (a dev build, or an upgrade not yet restarted).
+    pub const own_program = "{venomx}";
+
     /// Stands for the pane's own session in a `grants.interactive` scope.
     pub const session_placeholder = "{session}";
 
@@ -2906,7 +2912,8 @@ pub const Product = struct {
             cwd,
         );
 
-        const candidates = try spawn_env.candidates(&scratch, program, built.path);
+        const exe = if (eq(u8, program, own_program)) std.mem.span(try selfExe(a)) else program;
+        const candidates = try spawn_env.candidates(&scratch, exe, built.path);
         var batch = try Batch.init(self.events);
         defer batch.deinit();
         try self.stageSpawn(&batch, a, how, place, .{

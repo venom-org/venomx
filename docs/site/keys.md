@@ -128,6 +128,13 @@ A default key no longer reaches the pane. If your shell or editor needs
 `alt+←` and `alt+→` (word moves, say), unbind them with `false` and they go
 to the pane again: `"keys": { "root": { "mod+left": false, "mod+right": false } }`.
 
+The three popup keys (`alt+p`, `alt+n`, `alt+,`) run the venomx the server
+itself runs (`"program": "{venomx}"` in their args), not the first `venomx`
+on your `PATH`, so a dev build or an upgrade you have not restarted yet
+opens its own popups. A popup whose program fails stays open with what it
+printed (`"on_exit": "keep_failed"`); press its key again to close it. A
+`pane.popup` bind of your own can use `{venomx}` the same way.
+
 ### Shifted keys and keyboard layouts
 
 With the Kitty keyboard protocol (venomx turns it on wherever the host
