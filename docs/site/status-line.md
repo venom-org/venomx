@@ -72,7 +72,7 @@ specific bind (one with a `when` filter) first. When the program in the focused
 pane names the keys it reads itself (`keys hint`, or `keys.app.<id>.hints`
 in the config), those come first, under its name (the pane's `app` tag).
 Both end with the `root` keys, the most used first (`alt+t terminal`,
-`alt+p launch an app`, `alt+q close pane`, `alt+/ every key`). While the which-key
+`alt+p launchpad`, `alt+q close pane`, `alt+/ every key`). While the which-key
 menu, copy mode, the command prompt, a picker or a confirm box is open, it
 shows that one's name in capitals and its keys instead (`SESSIONS enter go ·
 …`, `STOP y stop · esc keep`). The which-key menu already lists its keys,

@@ -701,7 +701,7 @@ pub const builtin_json =
     \\{
     \\  "root": {
     \\    "mod+t": { "do": "open-terminal", "label": "terminal" },
-    \\    "mod+p": { "do": "pane.popup", "label": "launch an app", "short": "launch", "section": "system",
+    \\    "mod+p": { "do": "pane.popup", "label": "launchpad", "short": "launchpad", "section": "system",
     \\      "args": { "preset": "venomx.launchpad", "argv": ["venomx", "launchpad", "--near={pane?}"],
     \\        "grants": [{ "right": "read", "scope": "config:launchpad" }, { "right": "read", "scope": "server:root" },
     \\          { "right": "spawn", "scope": "session:{popup_session}" }, { "right": "write", "scope": "self" },
