@@ -85,15 +85,57 @@ pub fn wireLayer(pane: *const Pane) []const u8 {
 pub const Config = struct {
     default: Spec = builtin_default,
     presets: cfg.Map(Spec) = .{},
+    drawers: DrawerWidths = .{},
 
     pub fn check(self: Config) !void {
         if (self.default.invalid() != null) return error.InvalidConfig;
+        if (self.drawers.failure() != null) return error.InvalidConfig;
         for (self.presets.entries) |e| {
             if (!namespaced_id.valid(e.name)) return error.InvalidConfig;
             if (e.value.invalid() != null) return error.InvalidConfig;
         }
     }
 };
+
+/// `floats.drawers`: the width a drawer gets when `drawer.set` names
+/// none, per side, as a percent of the screen's width.
+pub const DrawerWidths = struct {
+    left_width: []const u8 = "30%",
+    right_width: []const u8 = "30%",
+
+    pub fn of(self: DrawerWidths, slot: Slot) []const u8 {
+        return switch (slot) {
+            .left => self.left_width,
+            .right => self.right_width,
+        };
+    }
+
+    /// The first key that is not a percent (`30%`), or null.
+    pub fn failure(self: DrawerWidths) ?[]const u8 {
+        if (!percent(self.left_width)) return "floats.drawers.left_width";
+        if (!percent(self.right_width)) return "floats.drawers.right_width";
+        return null;
+    }
+
+    fn percent(text: []const u8) bool {
+        const size = Size.parse(text) orelse return false;
+        return size == .percent;
+    }
+};
+
+test "a drawer's default width is a percent per side" {
+    const t = std.testing;
+    try t.expectEqualStrings("30%", (DrawerWidths{}).of(.right));
+    try t.expectEqualStrings("45%", (DrawerWidths{ .left_width = "45%" }).of(.left));
+    try t.expectEqual(@as(?[]const u8, null), (DrawerWidths{ .right_width = "100%" }).failure());
+    const cases = [_]DrawerWidths{
+        .{ .left_width = "40" },
+        .{ .left_width = "0%" },
+        .{ .right_width = "101%" },
+        .{ .right_width = "" },
+    };
+    for (cases) |c| try t.expect(c.failure() != null);
+}
 
 // ------------------------------------------------------------------- state
 

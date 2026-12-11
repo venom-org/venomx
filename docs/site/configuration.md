@@ -312,7 +312,8 @@ root binds that need the Kitty keyboard protocol.
   "default": { "width": "60%", "height": "60%", "anchor": "center", "border": "rounded" },
   "presets": {
     "user.monitor": { "width": "50%", "height": "40%", "anchor": "bottom_right", "title": "monitor" }
-  }
+  },
+  "drawers": { "left_width": "25%", "right_width": "35%" }
 }
 ```
 
@@ -323,6 +324,11 @@ full-workspace, and so it does under `full_below` columns (`0`, the default:
 never), whatever the float's own size. The built-in `venomx.notify` and
 `venomx.settings` presets go full-workspace under 100 columns. Borders are
 `none`, `single`, `rounded` or `heavy`.
+
+`drawers.left_width` and `drawers.right_width` are the width a session's
+left and right drawer get when they are set without one, as a percent of the
+screen's width (`"30%"` by default; `config check` refuses cells). A drawer
+already open keeps its width; drag its edge to change it.
 
 Preset names are `<namespace>.<name>`. Programs can ship presets with
 `floats register`; a preset of the same name in your config wins field by

@@ -15,6 +15,7 @@ const styles = @import("style.zig");
 const pane_text = @import("pane_text.zig");
 const keys = @import("../core/root.zig").keys;
 const notify_history = @import("../ui/root.zig").notify_history;
+const Slot = @import("../core/root.zig").float_geometry.Slot;
 const text_width = term.widgets.text;
 const Value = std.json.Value;
 const json = @import("proto").json;
@@ -84,6 +85,76 @@ pub const WorkspaceEntry = struct {
     /// Another screen shows it (`elsewhere_mark` after the label).
     elsewhere: bool = false,
 };
+
+/// The session drawers' markers, one segment per slot: the left one first
+/// on the left, the right one last on the right, by the default lists.
+pub const drawer_left_id = "venomx.drawer-left";
+pub const drawer_right_id = "venomx.drawer-right";
+/// A drawer's name in its marker is cut to this many cells.
+const drawer_name_cells = 16;
+
+/// How a drawer marker shows its drawer on this screen.
+pub const DrawerState = enum { closed, open, focused, attention };
+
+/// Focus wins; a drawer that needs you says so whether open or closed.
+pub fn drawerState(shown: bool, focused: bool, attention: bool) DrawerState {
+    if (focused) return .focused;
+    if (attention) return .attention;
+    return if (shown) .open else .closed;
+}
+
+/// ` ◧ name ` for the left slot, ` name ◨ ` for the right one: the glyph
+/// on the drawer's side, `▲` after the name (before it on the right)
+/// while it needs you. An empty name leaves the glyph.
+pub fn drawerText(
+    a: std.mem.Allocator,
+    slot: Slot,
+    name: []const u8,
+    state: DrawerState,
+) ![]const u8 {
+    const mark = if (state == .attention) attention_mark else "";
+    const parts: [3][]const u8 = switch (slot) {
+        .left => .{ "◧", name, mark },
+        .right => .{ mark, name, "◨" },
+    };
+    var out: std.ArrayList(u8) = .empty;
+    for (parts) |part| if (part.len > 0) {
+        try out.print(a, " {s}", .{part});
+    };
+    try out.append(a, ' ');
+    return out.items;
+}
+
+test drawerState {
+    const cases = [_]struct { shown: bool, focused: bool, attention: bool, want: DrawerState }{
+        .{ .shown = false, .focused = false, .attention = false, .want = .closed },
+        .{ .shown = true, .focused = false, .attention = false, .want = .open },
+        .{ .shown = true, .focused = true, .attention = true, .want = .focused },
+        .{ .shown = false, .focused = false, .attention = true, .want = .attention },
+        .{ .shown = true, .focused = false, .attention = true, .want = .attention },
+    };
+    for (cases) |c| try std.testing.expectEqual(
+        c.want,
+        drawerState(c.shown, c.focused, c.attention),
+    );
+}
+
+test drawerText {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const cases = [_]struct { slot: Slot, name: []const u8, state: DrawerState, want: []const u8 }{
+        .{ .slot = .left, .name = "panes", .state = .open, .want = " ◧ panes " },
+        .{ .slot = .right, .name = "log", .state = .closed, .want = " log ◨ " },
+        .{ .slot = .left, .name = "panes", .state = .attention, .want = " ◧ panes ▲ " },
+        .{ .slot = .right, .name = "log", .state = .attention, .want = " ▲ log ◨ " },
+        .{ .slot = .left, .name = "", .state = .focused, .want = " ◧ " },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(
+        c.want,
+        try drawerText(a, c.slot, c.name, c.state),
+    );
+}
 
 /// A pane block in the status line: its title or process is cut to
 /// `process_cells`, its cwd loses its start past `cwd_cells`.
@@ -355,7 +426,7 @@ pub fn draw(self: *App, surface: *Surface) !void {
         const side = @backingInt(placed.side);
         if (side == 0) {
             if (prev) |id| try closeZone(self, surface, y, id, prev_end, placed);
-        } else if (started[side] and placed.x >= 2)
+        } else if (started[side] and placed.x >= 2 and drawerSlot(placed.id) == null)
             try surface.text(
                 .{ .x = placed.x - 2, .y = y, .width = 1, .height = 1 },
                 "│",
@@ -385,6 +456,9 @@ pub fn draw(self: *App, surface: *Surface) !void {
             try drawPanes(self, surface, placed.x, y, placed.text);
         } else if (std.mem.eql(u8, placed.id, "venomx.sessions")) {
             try drawSessions(self, arena.allocator(), surface, region, placed.text);
+        } else if (drawerSlot(placed.id)) |slot| {
+            if (try drawerMarker(self, arena.allocator(), slot)) |m|
+                try surface.text(region, placed.text, drawerStyle(self.chrome, m.state));
         } else try surface.text(
             region,
             placed.text,
@@ -439,6 +513,8 @@ fn closeZone(
         cut.bg = base.bg;
         try cell(surface, end, y, limit, " ", .{ .bg = ash });
         try cell(surface, end +| 1, y, limit, self.support.fangCut(), cut);
+    } else if (drawerSlot(id) != null) {
+        // A drawer marker is set off by its gap alone, as on the right.
     } else if (next) |n| if (n.x >= 2) {
         var rule = c.inactiveBorder();
         rule.bg = base.bg;
@@ -736,6 +812,42 @@ fn workspacesText(self: *App, a: std.mem.Allocator, short: bool) ![]const u8 {
     }
 
     return ws.items;
+}
+
+/// This screen's drawer in `slot`, its marker state and its name (the
+/// title it was set with, else what the server names its pane by,
+/// cleaned and cut to `drawer_name_cells`); null for an empty slot.
+fn drawerMarker(self: *const App, a: std.mem.Allocator, slot: Slot) !?struct {
+    state: DrawerState,
+    name: []const u8,
+} {
+    const o = self.sessionDrawer(slot) orelse return null;
+    const focused = if (self.focus) |f| std.mem.eql(u8, f, o.pane) else false;
+    const state = drawerState(o.shown, focused, self.level(o.pane) != .none);
+    const own = if (o.geometry.title.len > 0) o.geometry.title else self.serverName(o.pane);
+    var nbuf: [256]u8 = undefined;
+    const name = trimBlank(text_width.fitPrefix(edges.clean(&nbuf, own), drawer_name_cells));
+    return .{ .state = state, .name = try a.dupe(u8, name) };
+}
+
+fn drawerSlot(id: []const u8) ?Slot {
+    if (std.mem.eql(u8, id, drawer_left_id)) return .left;
+    if (std.mem.eql(u8, id, drawer_right_id)) return .right;
+    return null;
+}
+
+/// A drawer marker on the bar: `fg` while open, the signal in bold while
+/// focused, `muted` while closed, `warn` while it needs you.
+fn drawerStyle(c: term.theme.Chrome, state: DrawerState) Style {
+    var st = c.text(switch (state) {
+        .focused => c.signalSwatch(),
+        .open => c.theme.roles.fg,
+        .closed => c.theme.roles.muted,
+        .attention => c.theme.roles.warn,
+    });
+    st.bold = state == .focused;
+    st.bg = c.statusBar().bg;
+    return st;
 }
 
 /// The pane the top line takes as focused: a popup or a drawer stands
@@ -1209,6 +1321,18 @@ fn statusItemsAt(self: *App, a: std.mem.Allocator, fit: TopFit) ![]cs.Item {
             "",
         );
 
+    // The session's drawers, a marker per filled slot.
+    if (self.target == .session) for ([_]Slot{ .left, .right }) |slot| {
+        const m = try drawerMarker(self, a, slot) orelse continue;
+        try b.add(
+            if (slot == .left) drawer_left_id else drawer_right_id,
+            try drawerText(a, slot, m.name, m.state),
+            if (slot == .left) .left else .right,
+            88,
+            "",
+        );
+    };
+
     if (self.target == .session)
         try b.add(
             "venomx.workspaces",
@@ -1401,6 +1525,9 @@ pub fn click(self: *App, m: term.Input.Mouse) !void {
         };
         return;
     }
+
+    // A drawer marker opens or closes that drawer here, as its key does.
+    if (drawerSlot(id)) |slot| if (!own_click) return self.toggleDrawer(slot);
 
     // The notification count, and the tray's `+n`, open the centre.
     if (std.mem.eql(u8, id, "venomx.notify") and !own_click) return self.openCentre();

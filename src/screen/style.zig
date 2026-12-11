@@ -112,6 +112,12 @@ pub fn floatGround(c: Chrome) Style {
     return .{ .bg = c.color(c.theme.roles.bg_raised) };
 }
 
+/// A session drawer's inner edge: one cell of the bar's ground, the
+/// signal while the drawer has focus. Splits between tiles stay a rule.
+pub fn drawerGutter(c: Chrome, focused: bool) Style {
+    return .{ .bg = c.color(if (focused) c.signalSwatch() else c.theme.roles.bg_bar) };
+}
+
 pub fn floatEdge(c: Chrome) Style {
     var st = c.text(c.theme.roles.border_strong);
     st.bg = floatGround(c).bg;

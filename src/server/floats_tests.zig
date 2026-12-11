@@ -28,6 +28,9 @@ const expectEqual = std.testing.expectEqual;
 const expectEqualStrings = std.testing.expectEqualStrings;
 const Value = std.json.Value;
 const Overlay = @import("../screen/root.zig").app.Overlay;
+const screen_mod = @import("../screen/root.zig");
+const styles = screen_mod.style;
+const term_chrome = @import("term_chrome");
 
 fn dropRequests(c: *Screen) void {
     for (c.app.requests.items) |r| a.free(r.params);
@@ -61,7 +64,7 @@ fn popupParams(ticket: []const u8) ![]u8 {
 }
 
 /// The glyph at (`x`, `y`) of a fresh render, after checking its colour.
-fn edgeCell(c: *Screen, x: u16, y: u16, fg: anytype) ![]const u8 {
+fn gutterCell(c: *Screen, x: u16, y: u16) !term.Style {
     var out: std.Io.Writer.Allocating = .init(a);
     defer out.deinit();
     var surface = try term.Surface.init(a, c.app.cols, c.app.rows);
@@ -69,9 +72,8 @@ fn edgeCell(c: *Screen, x: u16, y: u16, fg: anytype) ![]const u8 {
     c.app.dirty = true;
     try c.app.render(&surface);
     const cell = surface.get(x, y).?;
-    try expectEqual(fg, cell.style.fg);
-    for ([_][]const u8{ "┃", "│" }) |glyph| if (std.mem.eql(u8, cell.text, glyph)) return glyph;
-    return "?";
+    try expectEqualStrings(" ", cell.text);
+    return cell.style;
 }
 
 /// The opening of the popup ticket tests: screens one and two of s0, each
@@ -1885,7 +1887,7 @@ test "drawer.set gives a session a drawer in no workspace; clear frees the slot 
     try expect(second.float.?.orphaned);
 }
 
-test "focus left opens a session drawer; at 100+ columns it pushes the panes, its edge heavy while it has focus" {
+test "focus left opens a session drawer; at 100+ columns it pushes the panes, its gutter in the signal while it has focus" {
     var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 120, .rows = 32 } });
     defer scene.deinit();
     const d = scene.d;
@@ -1908,22 +1910,126 @@ test "focus left opens a session drawer; at 100+ columns it pushes the panes, it
     try expectEqual(before.x + 31, wide.app.pane("p0").?.rect.x);
 
     try expectEqual(@as(u16, 30), wide.app.pane(drawer).?.rect.width);
-    // The edge: heavy in the signal while the drawer has focus, a light
-    // rule otherwise.
+    // The gutter: the signal while the drawer has focus, the bar's
+    // ground otherwise.
     const edge_y = wide.app.pane(drawer).?.rect.y;
 
-    try expectEqualStrings(
-        "┃",
-        try edgeCell(wide, 30, edge_y, wide.app.chrome.focusedBorder().fg),
+    try expectEqual(
+        styles.drawerGutter(wide.app.chrome, true),
+        try gutterCell(wide, 30, edge_y),
     );
 
     try wide.app.run(.{ .local = .focus_right });
     try expectEqualStrings("p0", wide.app.focus.?);
     try expect(wide.app.visibleNow(drawer));
-    try expectEqualStrings(
-        "│",
-        try edgeCell(wide, 30, edge_y, wide.app.chrome.inactiveBorder().fg),
+    try expectEqual(
+        styles.drawerGutter(wide.app.chrome, false),
+        try gutterCell(wide, 30, edge_y),
     );
+}
+
+test "a drawer's marker leads the top line, dim while closed, and a click on it opens the drawer" {
+    var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 120, .rows = 32 } });
+    defer scene.deinit();
+    const d = scene.d;
+    const wide = &scene.screen;
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    // An empty slot has no marker.
+    try expect(try drawerItem(&wide.app, arena.allocator()) == null);
+
+    const drawer = try setLeftDrawer(d);
+    defer a.free(drawer);
+    try wide.sync(d);
+    const closed = (try drawerItem(&wide.app, arena.allocator())).?;
+    try expectEqualStrings(" ◧ sleep ", closed.text);
+    try expectEqual(@as(u16, 0), closed.x);
+    try expect(!wide.app.visibleNow(drawer));
+
+    var seq: [32]u8 = undefined;
+    _ = try wide.app.feedInput(
+        try std.fmt.bufPrint(&seq, "\x1b[<0;{d};1M\x1b[<0;{d};1m", .{ closed.x + 2, closed.x + 2 }),
+    );
+    try harness.answer(d, &scene.conn, &wide.app, .{ .keys_list = false });
+    try wide.sync(d);
+    try expect(wide.app.visibleNow(drawer));
+    try expectEqualStrings(drawer, wide.app.focus.?);
+}
+
+/// The left drawer's marker as the top line places it, or null.
+fn drawerItem(app: *screen_mod.app.App, arena: std.mem.Allocator) !?term_chrome.status.Placed {
+    const items = try app.statusItems(arena);
+    for (try screen_mod.status_tray.layout(arena, items, app.cols)) |pl|
+        if (std.mem.eql(u8, pl.id, screen_mod.top_line.drawer_left_id)) return pl;
+    return null;
+}
+
+test "floats.drawers sets a new drawer's width per side; drawer.resize changes it on every screen" {
+    var screens = try harness.TwoScreens.init(.{
+        .one = .{ .cols = 120, .rows = 32 },
+        .two = .{ .cols = 80, .rows = 24 },
+    });
+    defer screens.deinit();
+    const d = screens.d;
+    floats.configure(&d.product, .{ .drawers = .{ .left_width = "40%" } });
+    var set = try okValue(
+        d,
+        &d.owner,
+        "drawer.set",
+        "{\"session\":\"s0\",\"slot\":\"left\",\"argv\":[\"sleep\",\"30\"]}",
+    );
+    const drawer = try a.dupe(u8, set.value.object.get("ok").?.object.get("pane").?.string);
+    set.deinit();
+    defer a.free(drawer);
+    try expectEqualStrings("40%", d.product.pane(drawer).?.float.?.explicit.width.?);
+
+    try d.expectCode(
+        &d.owner,
+        "drawer.resize",
+        "{\"session\":\"s0\",\"slot\":\"left\",\"width\":\"wide\"}",
+        "invalid_params.geometry",
+    );
+    try d.expectCode(
+        &d.owner,
+        "drawer.resize",
+        "{\"session\":\"s0\",\"slot\":\"right\",\"width\":\"50%\"}",
+        "not_found.drawer",
+    );
+    try d.ok(&d.owner, "drawer.resize", "{\"session\":\"s0\",\"slot\":\"left\",\"width\":\"50%\"}");
+    try screens.sync();
+    // Half of each screen: 60 columns pushing, 40 over the panes less the gutter.
+    try screens.one.app.run(.{ .local = .focus_left });
+    try screens.two.app.run(.{ .local = .focus_left });
+    try expectEqual(@as(u16, 60), screens.one.app.pane(drawer).?.rect.width);
+    try expectEqual(@as(u16, 39), screens.two.app.pane(drawer).?.rect.width);
+}
+
+test "resize keys grow a focused drawer toward the panes, a gutter drag sets its width, in its own unit" {
+    var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 120, .rows = 32 } });
+    defer scene.deinit();
+    const d = scene.d;
+    const wide = &scene.screen;
+    const drawer = try setLeftDrawer(d);
+    defer a.free(drawer);
+    try wide.sync(d);
+    try wide.app.run(.{ .local = .focus_left });
+    try expectEqual(@as(u16, 30), wide.app.pane(drawer).?.rect.width);
+
+    // l grows the left drawer, h shrinks it; up and down leave it.
+    try wide.app.run(.{ .verb = .resize_right });
+    try wide.app.run(.{ .verb = .resize_right });
+    try wide.app.run(.{ .verb = .resize_left });
+    try wide.app.run(.{ .verb = .resize_down });
+    try expectEqual(@as(u16, 31), wide.app.pane(drawer).?.rect.width);
+    try wide.flush(d, &scene.conn);
+    try expectEqualStrings("31", d.product.pane(drawer).?.float.?.explicit.width.?);
+
+    // The gutter is column 31: dragged to column 45, the drawer is 45 wide.
+    _ = try wide.app.feedInput("\x1b[<0;32;5M\x1b[<32;40;5M\x1b[<32;46;5M\x1b[<0;46;5m");
+    try expectEqual(@as(u16, 45), wide.app.pane(drawer).?.rect.width);
+    try wide.flush(d, &scene.conn);
+    try expectEqualStrings("45", d.product.pane(drawer).?.float.?.explicit.width.?);
+    try expect(wide.app.drawer_drag == null);
 }
 
 test "below 100 columns a session drawer is drawn over the panes, esc closes it on that screen only, and drawer.focus opens it on a ticket's screen" {
@@ -1947,16 +2053,11 @@ test "below 100 columns a session drawer is drawn over the panes, esc closes it 
     try narrow.app.run(.{ .local = .focus_left });
     try expectEqualStrings(drawer, narrow.app.focus.?);
     try expectEqual(under, narrow.app.pane("p0").?.rect);
-    // Its inner column is the edge line.
+    // Its inner column is the gutter.
     try expectEqual(@as(u16, 29), narrow.app.pane(drawer).?.rect.width);
-    try expectEqualStrings(
-        "┃",
-        try edgeCell(
-            narrow,
-            29,
-            narrow.app.pane(drawer).?.rect.y,
-            narrow.app.chrome.focusedBorder().fg,
-        ),
+    try expectEqual(
+        styles.drawerGutter(narrow.app.chrome, true),
+        try gutterCell(narrow, 29, narrow.app.pane(drawer).?.rect.y),
     );
 
     // In normal mode too: esc closes the drawer instead of entering insert.
@@ -2021,7 +2122,7 @@ test "a drawer's min_width and max_width clamp its percent width, pushing and dr
     // 40% of 200 is 80: held to 64 while pushing.
     try wide.app.run(.{ .local = .focus_left });
     try expectEqual(@as(u16, 64), wide.app.pane(drawer).?.rect.width);
-    // 40% of 80 is 32: raised to 44 over the panes, less the edge line.
+    // 40% of 80 is 32: raised to 44 over the panes, less the gutter.
     try narrow.app.run(.{ .local = .focus_left });
     try expectEqual(@as(u16, 43), narrow.app.pane(drawer).?.rect.width);
 }

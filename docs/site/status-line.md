@@ -14,9 +14,9 @@ battery level.
 ```json
 "status": {
   "position": "top",
-  "left": ["venomx.session", "venomx.nested", "venomx.mode", "venomx.workspaces", "venomx.panes", "venomx.pane"],
+  "left": ["venomx.drawer-left", "venomx.session", "venomx.nested", "venomx.mode", "venomx.workspaces", "venomx.panes", "venomx.pane"],
   "center": [],
-  "right": ["venomx.message", "venomx.notify", "venomx.tray", "venomx.sessions", "venomx.floats", "venomx.clock"],
+  "right": ["venomx.message", "venomx.notify", "venomx.tray", "venomx.sessions", "venomx.floats", "venomx.clock", "venomx.drawer-right"],
   "unlisted": "show"
 }
 ```
@@ -128,6 +128,7 @@ the pane area (all of it under 100 columns); confirms and the rename and new-ses
 | `venomx.attention` | How many panes need attention |
 | `venomx.floats` | `◰ n floats` while the workspace has floats, also while they are hidden on this screen |
 | `venomx.clock` | The time |
+| `venomx.drawer-left`, `venomx.drawer-right` | The session's [drawer](desktops.md#drawers-and-popups) on that side, while the slot holds one: `◧ name` and `name ◨`: its pane's `title` tag, else what runs in it, cut at 16 cells. Bright while open, the signal in bold while it has focus, dim while closed (its program still runs), `▲` in the warning colour while it needs you. Click to open or close it on this screen, as `alt+e h` / `alt+e l` do |
 
 When the line is too short, segments with a lower `priority` (0 to 100) go
 first, across all three sides.

@@ -9,6 +9,7 @@ pub const attach = @import("attach.zig");
 pub const command_prompt = @import("command_prompt.zig");
 pub const confirm_close = @import("confirm_close.zig");
 pub const copy_mode = @import("copy_mode.zig");
+pub const drawer_resize = @import("drawer_resize.zig");
 pub const exec = @import("exec.zig");
 pub const fangs = @import("fangs.zig");
 pub const float_place = @import("float_place.zig");
@@ -42,6 +43,7 @@ test {
     _ = @import("command_prompt.zig");
     _ = @import("confirm_close.zig");
     _ = @import("copy_mode.zig");
+    _ = @import("drawer_resize.zig");
     _ = @import("exec.zig");
     _ = @import("fangs.zig");
     _ = @import("float_place.zig");

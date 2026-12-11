@@ -362,6 +362,29 @@ Result: object { pane: string (required), screens: array of string (required) }
 | `invalid_params.slot` | 2 | slot is left or right |
 | `invalid_params.screen` | 2 | More than one of ticket, from\_pane and screen |
 
+### `venomx drawer resize`
+
+Change a session drawer's width on every screen of the session, as dragging its edge or resize mode does on one. It stays within the drawer's min\_width and max\_width. Needs write on the session.
+
+- Wire name: `drawer.resize`
+- MCP tool: `drawer_dresize`
+- Grant: `write`
+- Exit status: standard error mapping
+
+| Flag | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `--session` | string | yes |  | The session the drawer belongs to |
+| `--slot` | string (one of: left, right) | yes |  | The drawer's side |
+| `--width` | string | yes |  | Columns (64) or a percent of the workspace area (30%) |
+
+Result: object { pane: string (required), width: string (required) }
+
+| Error | Exit | Meaning |
+|---|---|---|
+| `not_found.drawer` | 3 | The session has no drawer on that side |
+| `invalid_params.slot` | 2 | slot is left or right |
+| `invalid_params.geometry` | 2 | An unparsable size, offset, title or preset name |
+
 ### `venomx drawer set`
 
 Start argv (no shell) in a session's left or right drawer: a pane outside every workspace's split tree that every screen of the session shows beside its tiled area at 100+ columns, or over the panes below that (taking the focus; esc closes it). Each screen opens and closes it on its own (drawer.toggle); a ticket (the pressing screen) or screen opens it on that screen at once, without either it starts closed. A drawer already in the slot is replaced. The pane is in no workspace (pane.list gives it the drawer's session), goes when its session is removed, and restore=relaunch brings it back in its slot. Needs spawn on the session.
@@ -375,7 +398,7 @@ Start argv (no shell) in a session's left or right drawer: a pane outside every 
 |---|---|---|---|---|
 | `--session` | string | yes |  | The session the drawer belongs to |
 | `--slot` | string (one of: left, right) | yes |  | The drawer's side |
-| `--width` | string | no | "30%" | Columns (64) or a percent of the workspace area (30%) |
+| `--width` | string | no |  | Columns (64) or a percent of the workspace area (30%); without it, floats.drawers.left\_width or right\_width (30%) |
 | `--min-width` | integer [1..65535] | no |  | Fewest columns the width resolves to (a percent on a narrow workspace); never more than the workspace |
 | `--max-width` | integer [1..65535] | no |  | Most columns the width resolves to (a percent on a wide workspace); not below min\_width |
 | `--ticket` | string | no |  | Optional single-use screen ticket ({ticket}): open the drawer on that screen at once |

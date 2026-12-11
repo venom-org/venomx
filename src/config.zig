@@ -109,6 +109,7 @@ pub fn validate(config: Config) ?cfg.Validation {
         return .{ .key = "status.segments", .code = code };
     config.attention.check() catch return .{ .key = "attention" };
     if (keys.validation(config.keys, .merged)) |v| return v;
+    if (config.floats.drawers.failure()) |key| return .{ .key = key };
     config.floats.check() catch return .{ .key = "floats" };
     if (config.screens.failure()) |key| return .{ .key = key };
     if (@import("notify/root.zig").rules.failure(config.notify.rules)) |key| return .{ .key = key };
