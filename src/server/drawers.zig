@@ -17,9 +17,6 @@ const Pane = product_mod.Pane;
 const Session = product_mod.Session;
 const eq = std.mem.eql;
 
-/// A drawer's width when `drawer.set` gives none.
-pub const default_width = "30%";
-
 /// A column count param (the schema bounds it to 1..65535).
 fn cols(v: ?std.json.Value) ?u16 {
     const x = v orelse return null;
@@ -61,6 +58,8 @@ pub fn call(p: *Product, c: *proto.Call) !void {
         .{ .session = s.id, .slot = @tagName(slot) },
     );
 
+    if (eq(u8, verb, "drawer.resize")) return resize(p, c, x);
+
     if (eq(u8, verb, "drawer.clear")) {
         // Killed on the next turn and removed once it exits.
         x.float.?.orphaned = true;
@@ -79,17 +78,24 @@ pub fn call(p: *Product, c: *proto.Call) !void {
     return floats.showOn(p, c, x, show);
 }
 
+/// Whether `width` is cells (`64`) or a percent (`30%`). False once the
+/// call is answered.
+fn validWidth(c: *proto.Call, width: []const u8) !bool {
+    if (float_geometry.Size.parse(width) != null) return true;
+    try c.fail(
+        "invalid_params.geometry",
+        "width is cells (64) or a percent (30%)",
+        .{ .param = "width" },
+    );
+    return false;
+}
+
 /// `drawer.set`: start `argv` in the slot. A drawer already there is
 /// replaced: killed once the new one is in.
 fn set(p: *Product, c: *proto.Call, s: *Session, slot: float_geometry.Slot) !void {
     if (s.sealed > 0) return c.fail("conflict.removing", "the session is being removed", null);
-    const width = c.str("width") orelse default_width;
-    if (float_geometry.Size.parse(width) == null)
-        return c.fail(
-            "invalid_params.geometry",
-            "width is cells (64) or a percent (30%)",
-            .{ .param = "width" },
-        );
+    const width = c.str("width") orelse p.floats.config.drawers.of(slot);
+    if (!try validWidth(c, width)) return;
 
     const min_width = cols(json.get(c.params, "min_width"));
     const max_width = cols(json.get(c.params, "max_width"));
@@ -145,4 +151,28 @@ fn set(p: *Product, c: *proto.Call, s: *Session, slot: float_geometry.Slot) !voi
     if (old) |x| if (drawerOf(p, s, slot)) |now| if (now != x) {
         x.float.?.orphaned = true;
     };
+}
+
+/// `drawer.resize`: a new width for drawer `x`, sent to every screen as
+/// `pane.placed`; its min and max still bound it where it is drawn.
+fn resize(p: *Product, c: *proto.Call, x: *Pane) !void {
+    const width = c.str("width").?;
+    if (!try validWidth(c, width)) return;
+
+    const f = x.float.?;
+    f.explicit.width = try f.arena.allocator().dupe(u8, width);
+    if (try p.floats.place(f)) {
+        const a = c.arena();
+        try p.events.append(
+            try Product.resourceName(a, "pane", x.id),
+            "pane.placed",
+            // A drawer is in no workspace: the field is left out.
+            .{
+                .pane = x.id,
+                .layer = "drawer",
+                .float = try f.wire(a),
+            },
+        );
+    }
+    return c.ok(.{ .pane = x.id, .width = width });
 }

@@ -544,6 +544,13 @@ workspace and never gets smaller than its `min_cols` and `min_rows`. When you
 let go, the new size and place are saved for the workspace, in cells, so every
 screen shows it there. Popups do not move.
 
+**Resizing a drawer.** With a drawer focused, resize mode's `h` and `l` move
+its inner edge: toward the panes widens it, toward its own side narrows it
+(`l` widens the left drawer, `h` the right one). With the mouse, drag the
+drawer's edge cell. The new width keeps the drawer's unit, cells or a percent
+of the screen's width, and goes to every screen of the session; the drawer's
+`min_width` and `max_width` still bound it.
+
 **Hidden floats in the status line.** The status line's pane blocks list the
 workspace's floats after its tiles. While `alt+V` hides floats on your screen,
 their blocks stay, drawn dimmed and marked `⊘`, so you can still see what

@@ -77,6 +77,21 @@ pub const Size = union(enum) {
             .percent => |n| @intCast((@as(u32, total) * n + 50) / 100),
         };
     }
+
+    /// `cols` of an extent of `total` cells in `self`'s unit: cells, or
+    /// the nearest percent (1 to 100). The inverse of `of`.
+    pub fn like(self: Size, cols: u16, total: u16) Size {
+        return switch (self) {
+            .cells => .{ .cells = @max(cols, 1) },
+            .percent => .{ .percent = percentOf(cols, total) },
+        };
+    }
+
+    fn percentOf(cols: u16, total: u16) u8 {
+        if (total == 0) return 1;
+        const p = (@as(u32, cols) * 100 + total / 2) / total;
+        return @intCast(std.math.clamp(p, 1, 100));
+    }
 };
 
 /// One layer of geometry fields (config default, a preset, explicit params).
@@ -411,6 +426,11 @@ test "sizes, specs and screen rectangles" {
         "70000",
         "%",
     }) |bad| try t.expect(Size.parse(bad) == null);
+
+    try t.expectEqual(Size{ .cells = 42 }, (Size{ .cells = 30 }).like(42, 200));
+    try t.expectEqual(Size{ .percent = 21 }, (Size{ .percent = 30 }).like(42, 200));
+    try t.expectEqual(Size{ .percent = 1 }, (Size{ .percent = 30 }).like(0, 200));
+    try t.expectEqual(Size{ .percent = 100 }, (Size{ .percent = 30 }).like(300, 200));
 
     try t.expectEqualStrings("width", (Spec{ .width = "big" }).invalid().?);
     try t.expect((Spec{ .width = "100%", .x = -2, .title = "t" }).invalid() == null);

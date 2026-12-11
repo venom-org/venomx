@@ -6,11 +6,14 @@
 const std = @import("std");
 const ct = @import("term_chrome");
 
-/// venomx's default top line: the session block, the mode chip, the
-/// workspaces and their panes on the left; the unread notifications, the
-/// sessions, the float count and the clock on the right. `venomx.pane` (the
-/// focused pane's notes) is empty most of the time.
+/// venomx's default top line: the left drawer's marker, the session block,
+/// the mode chip, the workspaces and their panes on the left; the unread
+/// notifications, the sessions, the float count, the clock and the right
+/// drawer's marker on the right. `venomx.pane` (the focused pane's notes) is
+/// empty most of the time, and a drawer marker is there only while its slot
+/// holds a drawer.
 pub const default_left = [_][]const u8{
+    "venomx.drawer-left",
     "venomx.session",
     "venomx.nested",
     "venomx.mode",
@@ -26,6 +29,7 @@ pub const default_right = [_][]const u8{
     "venomx.sessions",
     "venomx.floats",
     "venomx.clock",
+    "venomx.drawer-right",
 };
 
 /// `venomx.panes` and `venomx.attention` are drawn only when listed (or

@@ -2922,6 +2922,8 @@ const screen_pick_error: s.ErrorDecl = .{
 
 const drawer_errors = screen_errors ++ [_]s.ErrorDecl{ no_drawer, slot_error, screen_pick_error };
 
+const resize_drawer_errors = [_]s.ErrorDecl{ no_drawer, slot_error, geometry_error };
+
 const set_errors = tagged_spawn_errors ++
     [_]s.ErrorDecl{
         geometry_error,
@@ -3105,9 +3107,9 @@ const drawer_verbs = [_]s.Verb{
             slot_param,
             .{
                 .name = "width",
-                .summary = "Columns (64) or a percent of the workspace area (30%)",
+                .summary = "Columns (64) or a percent of the workspace area (30%); without " ++
+                    "it, floats.drawers.left_width or right_width (30%)",
                 .type = str,
-                .default = "\"30%\"",
             },
             .{
                 .name = "min_width",
@@ -3183,6 +3185,25 @@ const drawer_verbs = [_]s.Verb{
         .result = obj(&.{ pane, field("screens", array(str), true) }),
         .grant = .read,
         .errors = &drawer_errors,
+    },
+    .{
+        .name = "drawer.resize",
+        .summary = "Change a session drawer's width on every screen of the session, as " ++
+            "dragging its edge or resize mode does on one. It stays within the drawer's " ++
+            "min_width and max_width. Needs write on the session.",
+        .params = &.{
+            drawer_session,
+            slot_param,
+            .{
+                .name = "width",
+                .summary = "Columns (64) or a percent of the workspace area (30%)",
+                .type = str,
+                .required = true,
+            },
+        },
+        .result = obj(&.{ pane, field("width", str, true) }),
+        .grant = .write,
+        .errors = &resize_drawer_errors,
     },
     .{
         .name = "drawer.clear",
@@ -5119,7 +5140,7 @@ pub const catalog = base_events ++ [_]proto.events.catalog.Entry{
         .resource_kind = "pane",
         .fields = &.{
             pane,
-            workspace,
+            pane_workspace,
             field("layer", layer_type, true),
             field("float", float_wire, false),
         },

@@ -9,6 +9,7 @@ const std = @import("std");
 pub const names = [_][]const u8{
     "drawer.clear",
     "drawer.focus",
+    "drawer.resize",
     "drawer.set",
     "drawer.toggle",
     "floats.register",

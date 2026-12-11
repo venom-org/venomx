@@ -252,6 +252,16 @@ pub const descriptions = [_]cfg.FieldPolicy{
         .description = "A float's title; none shows its pane's own.",
     },
     .{
+        .key = "floats.drawers.left_width",
+        .description = "The left drawer's width when it is set without one, as a percent of " ++
+            "the screen's width (30%).",
+    },
+    .{
+        .key = "floats.drawers.right_width",
+        .description = "The right drawer's width when it is set without one, as a percent of " ++
+            "the screen's width (30%).",
+    },
+    .{
         .key = "floats.presets",
         .description = "Named float geometries, by <namespace>.<name>; yours win field by field " ++
             "over a program's.",

@@ -46,6 +46,7 @@ const top_line = @import("top_line.zig");
 const pickers = @import("picker.zig");
 const Picker = pickers.Picker;
 const float_place = @import("float_place.zig");
+const drawer_resize = @import("drawer_resize.zig");
 const overlays = @import("overlays.zig");
 const prompt_box = @import("prompt_box.zig");
 const toast_stack = @import("toast_stack.zig");
@@ -765,6 +766,8 @@ pub const App = struct {
     mouse_capture: ?MouseCapture = null,
     /// The float being moved or resized with the mouse (`float_place.zig`).
     float_drag: ?float_place.FloatDrag = null,
+    /// A drawer's gutter held by the mouse (`drawer_resize.grab`).
+    drawer_drag: ?drawer_resize.Drag = null,
     /// The key line's row when floats and popups were last placed: they
     /// are placed again when it comes or goes (`keyLineRow`).
     key_row_placed: ?u16 = null,
@@ -2347,18 +2350,50 @@ pub const App = struct {
     fn drawerRect(self: *const App, o: *const Overlay) Rect {
         const full = self.fullArea();
         const push = self.pushes();
-        const most = if (push) full.width -| drawer_min_rest -| 1 else full.width;
-        const d = o.drawer.?;
-        var w = float_geometry.drawerCols(
-            o.geometry.width.of(full.width),
-            d.min_width,
-            d.max_width,
-            most,
-        );
+        var w = self.drawerCols(o);
         if (push and w > 0) w += 1;
         w = @min(w, full.width);
         const x = if (o.drawer.?.slot == .left) full.x else full.x + full.width -| w;
         return .{ .x = x, .y = full.y, .width = w, .height = full.height };
+    }
+
+    /// The columns a drawer's width gives it here: its width clamped to
+    /// its min/max columns and to the room the screen has.
+    pub fn drawerCols(self: *const App, o: *const Overlay) u16 {
+        return self.clampDrawer(o, o.geometry.width.of(self.fullArea().width));
+    }
+
+    fn clampDrawer(self: *const App, o: *const Overlay, want: u16) u16 {
+        const full = self.fullArea();
+        const most = if (self.pushes()) full.width -| drawer_min_rest -| 1 else full.width;
+        const d = o.drawer.?;
+        return float_geometry.drawerCols(want, d.min_width, d.max_width, most);
+    }
+
+    /// The columns that put drawer `o`'s gutter under column `x`, clamped
+    /// as `drawerCols` clamps.
+    pub fn drawerColsAt(self: *const App, o: *const Overlay, x: i16) u16 {
+        const full = self.fullArea();
+        const at: i32 = x;
+        const left: i32 = full.x;
+        const right: i32 = @as(i32, full.x) + full.width - 1;
+        // Pushing, the gutter is a column of its own; over the panes it is
+        // the drawer's last.
+        const base = (if (o.drawer.?.slot == .left) at - left else right - at) +
+            @intFromBool(!self.pushes());
+        return self.clampDrawer(o, @intCast(std.math.clamp(base, 1, std.math.maxInt(u16))));
+    }
+
+    /// The column of drawer `o`'s gutter, or null when it is too narrow to
+    /// have one.
+    pub fn drawerGutter(self: *const App, o: *const Overlay) ?u16 {
+        if (o.outer.width == 0 or self.drawerInner(o).width >= o.outer.width) return null;
+        return if (o.drawer.?.slot == .left) o.outer.x + o.outer.width - 1 else o.outer.x;
+    }
+
+    /// The width a drawer's percent is of: the terminal's.
+    pub fn drawerSpan(self: *const App) u16 {
+        return self.fullArea().width;
     }
 
     /// A drawer's pane area: its rectangle less the edge column on its
@@ -3568,8 +3603,10 @@ pub const App = struct {
             },
             .resize_left, .resize_down, .resize_up, .resize_right => {
                 const p = self.focus orelse return self.say("no pane to resize", .{});
-                if (self.target == .session) if (self.overlay(p)) |o|
+                if (self.target == .session) if (self.overlay(p)) |o| {
+                    if (o.layer == .drawer) return drawer_resize.key(self, o, v);
                     return float_place.resizeFloat(self, o, v);
+                };
                 const direction: []const u8 = switch (v) {
                     .resize_left => "left",
                     .resize_down => "down",
@@ -3602,6 +3639,15 @@ pub const App = struct {
             => {
                 const p = self.focus orelse return self.say("no pane to resize", .{});
                 const step = v.resizeStep().?;
+                // A drawer only gets wider or narrower, whichever side it is on.
+                if (self.target == .session) if (self.overlay(p)) |o| if (o.layer == .drawer) {
+                    if (!step.cols) return self.say("a drawer only gets wider or narrower", .{});
+                    return drawer_resize.resizeBy(
+                        self,
+                        o,
+                        if (step.grow) @intCast(step.presses) else -@as(i32, @intCast(step.presses)),
+                    );
+                };
                 // A float grows to the right and down; a tiled pane moves
                 // whichever divider its nearest split on the axis has.
                 const float = self.target == .session and self.overlay(p) != null;
@@ -4768,12 +4814,19 @@ pub const App = struct {
             // A press without the release before it ends the old drag.
             .press => try float_place.dropFloat(self),
         };
+        // So does a held drawer gutter.
+        if (self.drawer_drag != null) switch (m.action) {
+            .drag, .motion => return drawer_resize.dragTo(self, m),
+            .release => return drawer_resize.drop(self),
+            .press => try drawer_resize.drop(self),
+        };
 
         // The key line is drawn over everything on its row.
         if (self.mouse_capture == null)
             if (self.keyLineRow()) |row| if (m.y == row) return;
         if (self.mouse_capture == null and try toast_stack.toastClick(self, m)) return;
         if (self.mouse_capture == null and try float_place.floatGrab(self, m)) return;
+        if (self.mouse_capture == null and try drawer_resize.grab(self, m)) return;
         if (self.mouse_capture == null)
             if (self.statusRow()) |row| if (m.y == row) return top_line.click(self, m);
         const p = if (self.mouse_capture) |capture| self.pane(capture.pane) orelse {
@@ -5307,34 +5360,18 @@ pub const App = struct {
         const float_total = self.floatCount();
         var float_i: usize = 0;
         for (order) |o| {
-            // A drawer: no border, nothing behind it dimmed; an edge
-            // line on its inner side, heavy in the signal while focused.
+            // A drawer: no border, nothing behind it dimmed; a gutter
+            // cell on its inner side (`styles.drawerGutter`), so it never
+            // reads as a split between tiles. Its name is in the top line.
             if (o.layer == .drawer) {
                 const p = self.pane(o.pane) orelse continue;
                 if (o.outer.width == 0 or o.outer.height == 0) continue;
                 try surface.clear(o.outer.region(), styles.floatGround(self.chrome));
-                const inner = self.drawerInner(o);
-                if (inner.width < o.outer.width) {
-                    const x = if (o.drawer.?.slot == .left)
-                        o.outer.x + o.outer.width - 1
-                    else
-                        o.outer.x;
+                if (self.drawerGutter(o)) |x| {
                     const has_focus = self.focus != null and std.mem.eql(u8, self.focus.?, o.pane);
-                    var edge = if (has_focus)
-                        self.chrome.focusedBorder()
-                    else
-                        self.chrome.text(self.chrome.theme.roles.border);
-                    edge.bg = styles.floatGround(self.chrome).bg;
-                    const glyph = if (has_focus) "┃" else "│";
-                    for (0..o.outer.height) |r| try surface.text(
-                        .{
-                            .x = x,
-                            .y = o.outer.y + @as(u16, @intCast(r)),
-                            .width = 1,
-                            .height = 1,
-                        },
-                        glyph,
-                        edge,
+                    try surface.clear(
+                        .{ .x = x, .y = o.outer.y, .width = 1, .height = o.outer.height },
+                        styles.drawerGutter(self.chrome, has_focus),
                     );
                 }
                 try pane_draw.drawPane(self, surface, p);
@@ -5597,14 +5634,29 @@ pub const App = struct {
     fn nameParts(self: *const App, p: *const PaneView) pane_name.Parts {
         const title: []const u8 = if (p.stream.vt) |vt| vt.title() catch "" else "";
         const info = self.shared.pane(p.stream.pane) orelse return .{ .title = title };
+        var parts = serverParts(info);
+        parts.title = title;
+        parts.title_current = info.title_current;
+        return parts;
+    }
+
+    /// What the server knows to name a pane by: its `title` tag, command
+    /// line, process and `argv0`.
+    fn serverParts(info: *const ac.PaneInfo) pane_name.Parts {
         return .{
             .tag = info.tags.get("title"),
-            .title = title,
-            .title_current = info.title_current,
             .cmdline = info.cmdline,
             .process = info.process,
             .argv0 = info.argv0,
         };
+    }
+
+    /// Pane `id`'s name from the server's fields alone, never this
+    /// screen's OSC 2 title: the same whether the pane is shown here or
+    /// not, as a drawer's top-line marker needs. Borrowed and untrusted.
+    pub fn serverName(self: *const App, id: []const u8) []const u8 {
+        const info = self.shared.pane(id) orelse return "";
+        return pane_name.name(serverParts(info));
     }
 
     /// The right of a pane's top border: its app-set `note` tag, else its

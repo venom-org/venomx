@@ -110,6 +110,23 @@ venomx drawer set --session s0 --slot left --width 24 --argv '["sh","/path/panes
 venomx drawer toggle --session s0 --slot left --ticket <ticket>
 ```
 
+A drawer has no border or title row. Its inner edge is one cell in the
+status bar's colour, in the signal while the drawer has focus, so it never
+reads as a split between tiles. Its name is in the top line instead: `◧ name`
+at the left end for the left drawer, `name ◨` at the right end for the right
+one (see [Status line](status-line.md)). They stay there on every workspace,
+as the drawers do, and a click on one opens or closes that drawer.
+
+A drawer set without `--width` takes `floats.drawers.left_width` or
+`right_width` from your [config](configuration.md#floats) (30% of the
+screen's width by default). Drag its edge, or use resize mode, to change it
+(see [Keys](keys.md#resize-mode)); `drawer resize` does the
+same from a script:
+
+```sh
+venomx drawer resize --session s0 --slot left --width 40%
+```
+
 **Popups** are floats over a screen. A popup opened with a screen's ticket
 shows on that screen and closes when its program exits; while it runs, the
 panes it opens belong to that screen and outlive it (see
