@@ -18,37 +18,14 @@ const Slot = float_geometry.Slot;
 /// the drag began (the unit the result is sent in).
 pub const Drag = struct { slot: Slot, start: Size };
 
-/// `cols` columns as a width in `like`'s unit: cells, or the percent of
-/// `total` columns nearest to it (1 to 100).
-pub fn widthLike(like: Size, cols: u16, total: u16) Size {
-    return switch (like) {
-        .cells => .{ .cells = @max(cols, 1) },
-        .percent => .{ .percent = percentOf(cols, total) },
-    };
-}
-
-fn percentOf(cols: u16, total: u16) u8 {
-    if (total == 0) return 1;
-    const p = (@as(u32, cols) * 100 + total / 2) / total;
-    return @intCast(std.math.clamp(p, 1, 100));
-}
-
 /// The width one resize step of `delta` columns from `cols` gives. A
 /// percent moves by at least one, so a step on a wide screen is seen.
-pub fn stepped(like: Size, cols: u16, delta: i32, total: u16) Size {
+pub fn stepped(now: Size, cols: u16, delta: i32, total: u16) Size {
     const want: u16 = @intCast(std.math.clamp(@as(i32, cols) + delta, 1, std.math.maxInt(u16)));
-    const out = widthLike(like, want, total);
-    if (like != .percent or delta == 0 or out.percent != like.percent) return out;
-    const bumped = @as(i32, like.percent) + std.math.sign(delta);
+    const out = now.like(want, total);
+    if (now != .percent or delta == 0 or out.percent != now.percent) return out;
+    const bumped = @as(i32, now.percent) + std.math.sign(delta);
     return .{ .percent = @intCast(std.math.clamp(bumped, 1, 100)) };
-}
-
-test widthLike {
-    const t = std.testing;
-    try t.expectEqual(Size{ .cells = 42 }, widthLike(.{ .cells = 30 }, 42, 200));
-    try t.expectEqual(Size{ .percent = 21 }, widthLike(.{ .percent = 30 }, 42, 200));
-    try t.expectEqual(Size{ .percent = 1 }, widthLike(.{ .percent = 30 }, 0, 200));
-    try t.expectEqual(Size{ .percent = 100 }, widthLike(.{ .percent = 30 }, 300, 200));
 }
 
 test stepped {
@@ -133,7 +110,7 @@ pub fn drop(self: *App) !void {
     const d = self.drawer_drag orelse return;
     self.drawer_drag = null;
     const o = self.sessionDrawer(d.slot) orelse return;
-    const width = widthLike(d.start, self.drawerCols(o), self.drawerSpan());
+    const width = d.start.like(self.drawerCols(o), self.drawerSpan());
     o.geometry.width = d.start;
     if (std.meta.eql(width, d.start)) {
         try self.place();

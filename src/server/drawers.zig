@@ -78,17 +78,24 @@ pub fn call(p: *Product, c: *proto.Call) !void {
     return floats.showOn(p, c, x, show);
 }
 
+/// Whether `width` is cells (`64`) or a percent (`30%`). False once the
+/// call is answered.
+fn validWidth(c: *proto.Call, width: []const u8) !bool {
+    if (float_geometry.Size.parse(width) != null) return true;
+    try c.fail(
+        "invalid_params.geometry",
+        "width is cells (64) or a percent (30%)",
+        .{ .param = "width" },
+    );
+    return false;
+}
+
 /// `drawer.set`: start `argv` in the slot. A drawer already there is
 /// replaced: killed once the new one is in.
 fn set(p: *Product, c: *proto.Call, s: *Session, slot: float_geometry.Slot) !void {
     if (s.sealed > 0) return c.fail("conflict.removing", "the session is being removed", null);
     const width = c.str("width") orelse p.floats.config.drawers.of(slot);
-    if (float_geometry.Size.parse(width) == null)
-        return c.fail(
-            "invalid_params.geometry",
-            "width is cells (64) or a percent (30%)",
-            .{ .param = "width" },
-        );
+    if (!try validWidth(c, width)) return;
 
     const min_width = cols(json.get(c.params, "min_width"));
     const max_width = cols(json.get(c.params, "max_width"));
@@ -150,12 +157,7 @@ fn set(p: *Product, c: *proto.Call, s: *Session, slot: float_geometry.Slot) !voi
 /// `pane.placed`; its min and max still bound it where it is drawn.
 fn resize(p: *Product, c: *proto.Call, x: *Pane) !void {
     const width = c.str("width").?;
-    if (float_geometry.Size.parse(width) == null)
-        return c.fail(
-            "invalid_params.geometry",
-            "width is cells (64) or a percent (30%)",
-            .{ .param = "width" },
-        );
+    if (!try validWidth(c, width)) return;
 
     const f = x.float.?;
     f.explicit.width = try f.arena.allocator().dupe(u8, width);
