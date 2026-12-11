@@ -99,7 +99,7 @@ Every key is an `alt` chord, with no prefix. A few to start with:
 | `alt+h j k l` or `alt+arrows` | move focus |
 | `alt+1`-`9` | go to workspace 1-9 (an unused number starts it empty) |
 | `alt+q` | close the focused pane |
-| `alt+p` | the app menu |
+| `alt+p` | the launchpad |
 | `alt+D` | detach (also `alt+s d`) |
 | `alt+Q` | quit: stop the server and every pane |
 | `alt+/` | search every key |

@@ -2664,16 +2664,16 @@ pub const Product = struct {
         // The pane's principal is issued under the caller, or under the
         // ticket's screen when a key the human pressed asked for it
         // (`place.parent`): then it outlives the caller's pane and process.
-        // So does a pane a launcher popup's program opens: the popup was
+        // So does a pane a launchpad popup's program opens: the popup was
         // opened with that screen's ticket (`floats.launchParent`).
-        const launcher: ?*Pane = if (place.parent == null and
+        const launchpad: ?*Pane = if (place.parent == null and
             archive == null and
             how.created == null)
             floats.launchParent(self, c)
         else
             null;
 
-        const who = place.parent orelse if (launcher) |x|
+        const who = place.parent orelse if (launchpad) |x|
             x.float.?.screen.?.conn.?.identity
         else
             c.conn.identity;
@@ -2712,7 +2712,7 @@ pub const Product = struct {
         // Delegation. The pane ID is consumed from here on.
         const id_ = try self.allocateId('p', &self.streams.next_pane);
         defer self.a.free(id_);
-        const issued = (try self.issuePrincipal(c, who, launcher, target, place, sid, id_)) orelse
+        const issued = (try self.issuePrincipal(c, who, launchpad, target, place, sid, id_)) orelse
             return;
 
         defer {
@@ -3085,14 +3085,14 @@ pub const Product = struct {
     }
 
     /// Issue the new pane's principal under `who`, with the grants the call
-    /// gives, else `grants.interactive` for the owner's pane. A launcher's
+    /// gives, else `grants.interactive` for the owner's pane. A launchpad's
     /// pane gets its screen's grants, and only those the popup holds
     /// itself. Null once the call has been answered.
     fn issuePrincipal(
         self: *Product,
         c: *proto.Call,
         who: g.Identity,
-        launcher: ?*Pane,
+        launchpad: ?*Pane,
         target: Target,
         place: *const floats.Place,
         sid: ?[]const u8,
@@ -3119,11 +3119,11 @@ pub const Product = struct {
         }
 
         // Launching never widens what the popup can do.
-        if (launcher) |x| {
+        if (launchpad) |x| {
             if (json.get(c.params, "grants") != null) {
                 try c.fail(
                     "denied.delegation",
-                    "a pane a launcher popup opens gets its screen's grants; grants cannot be " ++
+                    "a pane a launchpad popup opens gets its screen's grants; grants cannot be " ++
                         "given",
                     .{ .param = "grants" },
                 );
@@ -3134,10 +3134,10 @@ pub const Product = struct {
             else
                 self.registry.get(who.principal).?.grants;
             if (self.registry.isolated())
-                for (given) |grant| if (!floats.launcherHolds(self, c.conn.identity, x, grant)) {
+                for (given) |grant| if (!floats.launchpadHolds(self, c.conn.identity, x, grant)) {
                     try c.fail(
                         "denied.delegation",
-                        "the launcher popup does not hold a grant its pane would get",
+                        "the launchpad popup does not hold a grant its pane would get",
                         .{ .right = @tagName(grant.right), .scope = grant.scope },
                     );
                     return null;

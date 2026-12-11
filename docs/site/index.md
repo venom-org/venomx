@@ -27,7 +27,7 @@ config file you get auto-tiling, numbered workspaces, floats and stashed
 panes, several terminals as the screens of one session, direct `alt` keys
 with a menu that lists them, [rules](configuration.md#placement-rules) that
 decide how an app opens, [autostart](configuration.md#autostart), an
-[app menu](launchpad.md), [notifications](notifications.md) and
+[launchpad](launchpad.md), [notifications](notifications.md) and
 [themes](themes.md). A desktop only adds to that, and venomx has no desktop
 code of its own to replace.
 
@@ -82,7 +82,7 @@ See [Isolation](isolation.md).
   come back.
 - [Keys and the screen](keys.md): the default `alt` binds, maps, splits,
   scrolling, floats.
-- [The app menu](launchpad.md): `alt+p` opens a popup to start apps.
+- [The launchpad](launchpad.md): `alt+p` opens a popup to start apps.
 - [Screens](screens.md): name terminals; each name returns where it was.
 - [Apps in venomx](apps.md): the terminal features a program in a pane can
   rely on, and how an app talks to venomx about itself.

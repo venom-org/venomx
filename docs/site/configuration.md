@@ -22,7 +22,7 @@ each section means, and `venomx config schema` lists every field.
 A later layer wins field by field. `venomx config get` prints the effective
 config and says which layer each value came from. It needs `read` on
 `config:root`, or on `config:<section>` to read one top-level section
-(such as `config:launcher`).
+(such as `config:launchpad`).
 
 ## Changing config
 
@@ -203,8 +203,8 @@ and `file_format` (`"text"` or `"json"`).
 **`autostart`** lists programs the server starts once when it starts, and
 sessions it creates then. See [Autostart](#autostart) below.
 
-**`launcher`** holds the app menu's apps, history and defaults. See
-[Launcher](#launcher) below.
+**`launchpad`** holds the launchpad's apps, history and defaults. See
+[Launchpad](#launchpad) below.
 
 **`rules`** is a list of placement rules: which apps float, start stashed or
 go to a workspace, and the tags they get. See
@@ -362,10 +362,10 @@ apply to every new pane, popups included: a popup takes a matching rule's
 `on_exit`, else it is removed when its program exits. `config reload` applies
 changed rules to panes started afterwards.
 
-Apps you start from the launcher follow your rules too. The launcher opens
+Apps you start from the launchpad follow your rules too. The launchpad opens
 them with `pane.open` and `rules_first`, so a matching rule's layer, float,
 workspace, screen and `on_exit` beat its own defaults (beside the focused
-pane, `launcher.on_exit` and the entry's `on_exit`). The entry's `layer`,
+pane, `launchpad.on_exit` and the entry's `on_exit`). The entry's `layer`,
 `float` and `workspace` and the keys you press (float, stash) still beat
 the rule. `pane get` and `pane list` show each pane's `on_exit` and float
 preset.
@@ -444,10 +444,10 @@ start is logged and the others are still built. `doctor` lists each entry
 as created, already there or failed, with why. Changes apply at the next
 server start.
 
-## Launcher
+## Launchpad
 
 ```json
-"launcher": {
+"launchpad": {
   "cwd": "focused",
   "on_exit": "keep_failed",
   "history": 500,
@@ -459,7 +459,7 @@ server start.
 }
 ```
 
-The apps of the app menu. An entry has a unique `name` and exactly one of
+The apps of the launchpad. An entry has a unique `name` and exactly one of
 `argv` (run directly, no shell) or `cmd` (a string run with `/bin/sh -c`).
 It may add `description`, `keywords` (more words a query matches), `cwd`,
 `env`, `tags`, `layer` (`tile` or `float`), `float` (a preset), `workspace`
@@ -474,7 +474,7 @@ stays when it fails.
 
 `sources` picks what is listed: `entries`, `recent` (rank by how often and how
 lately you launched each app; the history keeps `history` records in
-`$XDG_STATE_HOME/venomx/launcher-history`) and `catalogue` (a few well-known
+`$XDG_STATE_HOME/venomx/launchpad-history`) and `catalogue` (a few well-known
 terminal apps, listed only when they are on your `PATH`).
 
 `folders` lists project folders for the menu's folder mode, in order: each is
@@ -484,12 +484,12 @@ directory in `~/src`, sorted by name. A glob skips hidden directories unless
 it starts with `.`, and only the last part may hold one. A path that is not a
 directory is left out.
 
-`venomx launcher list --json` prints the apps best first, with their rank and
+`venomx launchpad list --json` prints the apps best first, with their rank and
 whether their program is installed (`--query` filters and ranks them).
-`venomx launcher run <id>` opens one beside the reference pane
+`venomx launchpad run <id>` opens one beside the reference pane
 (`--near <pane>`, else the pane you run it from; `--split beside|right|down|none`
 picks the side, `beside` along its longer side by default), records the launch
 and moves your screen to it. `--layer`, `--workspace` and `--stashed` override the
-entry. `launcher list --mode switch` lists sessions, workspaces and panes
+entry. `launchpad list --mode switch` lists sessions, workspaces and panes
 instead. Another menu, such as an fzf script, can use both. The built-in menu is described in
-[The app menu](launchpad.md).
+[The launchpad](launchpad.md).

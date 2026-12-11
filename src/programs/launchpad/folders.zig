@@ -1,5 +1,5 @@
-//! The app menu's folder mode (`/`): the project folders of
-//! `launcher.folders` (a `*` or `?` in the last part matches every
+//! The launchpad's folder mode (`/`): the project folders of
+//! `launchpad.folders` (a `*` or `?` in the last part matches every
 //! directory there) and the sessions' `root` tags, to open a login shell in
 //! or to go to a session of their own. A folder's session is the one whose
 //! `root` tag is the folder, else one named after the folder that has no
@@ -12,7 +12,7 @@
 const std = @import("std");
 const json = @import("proto").json;
 const fuzzy = @import("../../core/root.zig").fuzzy;
-const app_menu = @import("model.zig");
+const launchpad = @import("model.zig");
 const menu_cli = @import("cli.zig");
 const standalone = @import("../../cli/root.zig").standalone;
 const errorCode = @import("../host.zig").errorCode;
@@ -82,7 +82,7 @@ pub fn expand(
     var out: std.ArrayList([]const u8) = .empty;
     for (patterns) |raw| {
         if (out.items.len >= max_folders) break;
-        const full = trim((try app_menu.expand(a, raw, home)) orelse continue);
+        const full = trim((try launchpad.expand(a, raw, home)) orelse continue);
         const base = std.fs.path.basename(full);
         if (!isGlob(base)) {
             if (isDir(io, full)) try out.append(a, full);
@@ -144,7 +144,7 @@ pub fn build(
     defer paths.deinit(a);
     try paths.appendSlice(a, dirs);
     for (sessions) |s| if (s.root) |r| {
-        const p = (try app_menu.expand(a, r, home)) orelse continue;
+        const p = (try launchpad.expand(a, r, home)) orelse continue;
         try paths.append(a, trim(p));
     };
     outer: for (paths.items) |p| {
@@ -203,7 +203,7 @@ pub const Loaded = union(enum) { ok: []Folder, failure: []const u8 };
 
 /// Reads the folders: `config.folders` and the sessions the menu may read.
 /// Allocates in `ctx.a`.
-pub fn load(ctx: *menu_cli.Ctx, io: std.Io, config: *const app_menu.Config) !Loaded {
+pub fn load(ctx: *menu_cli.Ctx, io: std.Io, config: *const launchpad.Config) !Loaded {
     const a = ctx.a;
     const home = ctx.environ.getPosix("HOME");
     const v = try ctx.request("session.list", .{});

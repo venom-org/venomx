@@ -1912,7 +1912,7 @@ const pane_open: s.Verb = .{
         "workspace params are alternatives: giving both fails with invalid_params, before " ++
         "anything starts, unless rules_first. With rules_first, the pane and on_exit params " ++
         "are the caller's defaults: a matching rule's workspace or screen beats pane, and its " ++
-        "on_exit beats on_exit (a launcher passes them so).",
+        "on_exit beats on_exit (a launchpad passes them so).",
     .params = &([_]s.Field{
         .{
             .name = "session",
@@ -5562,14 +5562,14 @@ pub const local = .{ .{
     } },
     .errors = .{},
 }, .{
-    .name = "launcher.list",
-    .summary = "List the app menu's apps, best first: the launcher.entries of the config and, " ++
+    .name = "launchpad.list",
+    .summary = "List the launchpad's apps, best first: the launchpad.entries of the config and, " ++
         "when their program is on PATH, a small catalogue of known terminal apps " ++
-        "(launcher.sources picks them; the first launcher-catalogue.json in " ++
+        "(launchpad.sources picks them; the first launchpad-catalogue.json in " ++
         "$XDG_CONFIG_HOME/venomx, then venomx/ in $XDG_CONFIG_DIRS, replaces the built-in one). " ++
         "A query ranks them by a fuzzy match over name, keywords and program, plus a boost for " ++
         "apps launched often and lately (the history in " ++
-        "$XDG_STATE_HOME/venomx/launcher-history); with no query they come by that history, " ++
+        "$XDG_STATE_HOME/venomx/launchpad-history); with no query they come by that history, " ++
         "then in config order. Apps whose program is not on PATH come last, with " ++
         "installed=false. Reads the config from the running server. With --mode switch it " ++
         "lists the switch mode's rows instead (rows and here, not items): every session the " ++
@@ -5722,7 +5722,7 @@ pub const local = .{ .{
             .type = .{ .kind = .array, .items = .{ .kind = .object, .fields = .{
                 .{
                     .name = "id",
-                    .summary = "What launcher run takes: the entry's name",
+                    .summary = "What launchpad run takes: the entry's name",
                     .type = .{ .kind = .string },
                     .required = true,
                 },
@@ -5784,14 +5784,14 @@ pub const local = .{ .{
             } } },
         },
     } },
-    .errors = launcher_errors,
+    .errors = launchpad_errors,
 }, .{
-    .name = "launcher.run",
-    .summary = "Launch an app of the app menu by id (`venomx launcher run <id>` works too), " ++
+    .name = "launchpad.run",
+    .summary = "Launch an app of the launchpad by id (`venomx launchpad run <id>` works too), " ++
         "record the launch in the history and move the caller's screens to it (screen.focus " ++
         "from the caller's pane, else from --near). The working directory is the entry's cwd, " ++
-        "else launcher.cwd: focused (the reference pane's reported cwd, else its session's root " ++
-        "tag, else $HOME), session (the root tag, else $HOME), home, or a path; never the " ++
+        "else launchpad.cwd: focused (the reference pane's reported cwd, else its session's " ++
+        "root tag, else $HOME), session (the root tag, else $HOME), home, or a path; never the " ++
         "server's. The reference pane is --near, else the caller's own pane ($VENOMX_PANE). It " ++
         "opens with pane.open (a new workspace without a ticket: workspace.create) and " ++
         "rules_first: --layer, --workspace, --stashed and the entry's layer, float and " ++
@@ -5800,11 +5800,11 @@ pub const local = .{ .{
         "pane, splitting a live tile on the --split side; --split none opens in the reference " ++
         "pane's workspace. An app whose program is not on PATH starts nothing " ++
         "(unavailable.spawn, reason not_found). on_exit is a matching rule's, else the " ++
-        "entry's, else launcher.on_exit (keep_failed: the pane stays only when the app fails).",
+        "entry's, else launchpad.on_exit (keep_failed: the pane stays only when the app fails).",
     .params = .{
         .{
             .name = "id",
-            .summary = "The app's id, from launcher list",
+            .summary = "The app's id, from launchpad list",
             .type = .{ .kind = .string },
             .required = true,
         },
@@ -5878,12 +5878,12 @@ pub const local = .{ .{
             .required = true,
         },
     } },
-    .errors = launcher_errors,
+    .errors = launchpad_errors,
 }, .{
-    .name = "launcher.menu",
-    .summary = "The app menu (bare `venomx launcher` runs it too): a small full-screen program " ++
-        "for a popup (the built-in mod+p bind opens it in a popup with the venomx.launcher " ++
-        "float preset). Type to filter the apps of launcher list; up and down (or ctrl+p, " ++
+    .name = "launchpad.menu",
+    .summary = "The launchpad (bare `venomx launchpad` runs it too): a small full-screen " ++
+        "program for a popup (the built-in mod+p bind opens it in a popup with the venomx.launchpad " ++
+        "float preset). Type to filter the apps of launchpad list; up and down (or ctrl+p, " ++
         "ctrl+n) pick one. enter opens it beside the reference pane and focuses it, ctrl+v to " ++
         "its right, ctrl+s below it, ctrl+f as a float, ctrl+t in a new workspace, ctrl+g " ++
         "stashed; ctrl+o opens it and keeps the menu open. shift+delete forgets the picked " ++
@@ -5904,10 +5904,10 @@ pub const local = .{ .{
         "session; to another session every screen of its session switches too (screen.switch " ++
         "with all), and to another session's workspace or pane this screen lands there and " ++
         "the others switch too, in one call (screen.switch with workspace and all, or " ++
-        "screen.focus with all). launcher list --mode switch lists the same rows. ctrl+x " ++
+        "screen.focus with all). launchpad list --mode switch lists the same rows. ctrl+x " ++
         "closes the picked session, workspace (with every pane in it) or pane, after a y, " ++
         "where the menu holds write (the built-in bind: its own session). It uses public " ++
-        "verbs only (as launcher run does), so another program can replace it.",
+        "verbs only (as launchpad run does), so another program can replace it.",
     .interactive = true,
     .params = .{
         .{
@@ -5929,7 +5929,7 @@ pub const local = .{ .{
         },
     },
     .result = .{ .kind = .object, .fields = .{} },
-    .errors = launcher_errors,
+    .errors = launchpad_errors,
 }, .{
     .name = "notify.center",
     .summary = "The notification centre: a small full-screen program for a popup (the built-in " ++
@@ -5984,12 +5984,12 @@ pub const local = .{ .{
     },
 } };
 
-const launcher_errors = .{
+const launchpad_errors = .{
     .{ .code = "not_found.entry", .summary = "No app has this id" },
     .{ .code = "not_found.pane", .summary = "The --near pane does not exist" },
     .{ .code = "not_found.session", .summary = "The session is gone" },
     .{ .code = "not_found.workspace", .summary = "No such workspace" },
-    .{ .code = "invalid_params.config", .summary = "The launcher config section cannot be read" },
+    .{ .code = "invalid_params.config", .summary = "The launchpad config section cannot be read" },
     .{
         .code = "invalid_params.target",
         .summary = "No session to open in: no reference pane, workspace, ticket or screen",

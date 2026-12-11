@@ -711,7 +711,7 @@ test "floats.register: namespaced product presets, config wins, connection-bound
     try d.expectCode(
         &venom,
         "floats.register",
-        "{\"name\":\"venom-os.launcher\",\"width\":\"50%\"}",
+        "{\"name\":\"venom-os.launchpad\",\"width\":\"50%\"}",
         "denied.namespace",
     );
 
@@ -790,8 +790,8 @@ test "a screen popup bind pressed while its popup shows on that screen closes it
     const d = scene.d;
     const c = &scene.screen;
     const conn = &scene.conn;
-    const launcher = "{\"argv\":[\"true\"],\"preset\":\"venomx.launcher\"}";
-    try c.app.runTarget(try verbTarget("pane.popup", launcher));
+    const launchpad = "{\"argv\":[\"true\"],\"preset\":\"venomx.launchpad\"}";
+    try c.app.runTarget(try verbTarget("pane.popup", launchpad));
     try harness.answer(d, conn, &c.app, .{ .keys_list = false });
     try c.sync(d);
     try expectEqual(@as(usize, 1), c.app.overlays.list.items.len);
@@ -806,7 +806,7 @@ test "a screen popup bind pressed while its popup shows on that screen closes it
     );
     dropRequests(c);
     // The same bind again closes the shown one instead of opening a second.
-    try c.app.runTarget(try verbTarget("pane.popup", launcher));
+    try c.app.runTarget(try verbTarget("pane.popup", launchpad));
     const req = c.app.requests.items[c.app.requests.items.len - 1];
     try expectEqualStrings("pane.kill", req.verb);
     try expect(std.mem.indexOf(u8, req.params, popup) != null);
@@ -2215,7 +2215,7 @@ fn ticketParams(s: *harness.Scene, rest: []const u8) ![]u8 {
 
 const sleep_argv = "\"argv\":[\"sleep\",\"30\"]";
 
-/// A launcher popup opened from the screen's key: the owner's child with
+/// A launchpad popup opened from the screen's key: the owner's child with
 /// the interactive grants (isolation is on).
 fn ticketedPopup(s: *harness.Scene) !Spawned {
     const params = try ticketParams(s, sleep_argv);
@@ -2229,25 +2229,25 @@ test "a popup opens a pane in the owner's workspace only with a screen ticket, w
     const d = scene.d;
     const popup = try ticketedPopup(&scene);
     defer a.free(popup.pane);
-    var launcher = d.connection(popup.principal);
-    defer launcher.deinit();
+    var launchpad = d.connection(popup.principal);
+    defer launchpad.deinit();
     // Without a ticket it may not open in the owner's workspace.
-    try d.expectCode(&launcher, "pane.open", "{\"argv\":[\"sleep\",\"30\"]}", "denied.spawn");
+    try d.expectCode(&launchpad, "pane.open", "{\"argv\":[\"sleep\",\"30\"]}", "denied.spawn");
     // With one, the pane is the screen's: admitted on its rights, issued
     // under its principal, the ticket spent.
     const open_params = try ticketParams(&scene, sleep_argv);
     defer a.free(open_params);
-    const app = try spawned(d, &launcher, "pane.open", open_params);
+    const app = try spawned(d, &launchpad, "pane.open", open_params);
     defer a.free(app.pane);
     try expectEqual(@as(?g.Id, g.owner), d.registry.get(app.principal).?.parent);
     try expectEqual(g.owner, d.product.pane(app.pane).?.owner);
-    try d.expectCode(&launcher, "pane.open", open_params, "denied.screen_ticket");
+    try d.expectCode(&launchpad, "pane.open", open_params, "denied.screen_ticket");
     const granted_params = try ticketParams(
         &scene,
         "\"argv\":[\"true\"],\"grants\":[{\"right\":\"admin\",\"scope\":\"*\"}]",
     );
     defer a.free(granted_params);
-    try d.expectCode(&launcher, "pane.open", granted_params, "denied.delegation");
+    try d.expectCode(&launchpad, "pane.open", granted_params, "denied.delegation");
 }
 
 test "a pane opened with a screen ticket outlives the popup that opened it; one opened without stays the opener's" {
@@ -2256,11 +2256,11 @@ test "a pane opened with a screen ticket outlives the popup that opened it; one 
     const d = scene.d;
     const popup = try ticketedPopup(&scene);
     defer a.free(popup.pane);
-    var launcher = d.connection(popup.principal);
-    defer launcher.deinit();
+    var launchpad = d.connection(popup.principal);
+    defer launchpad.deinit();
     const open_params = try ticketParams(&scene, sleep_argv);
     defer a.free(open_params);
-    const app = try spawned(d, &launcher, "pane.open", open_params);
+    const app = try spawned(d, &launchpad, "pane.open", open_params);
     defer a.free(app.pane);
     // A pane the popup's own pane opens without a ticket is its child.
     const opener = try spawned(
@@ -2302,12 +2302,12 @@ test "a pane opened with a screen ticket outlives the popup that opened it; one 
     try d.expectCode(&app_conn, "pane.capture", app_read, "ok");
 }
 
-/// A launcher popup as the built-in mod+p bind opens it, with screen `s`'s
+/// A launchpad popup as the built-in mod+p bind opens it, with screen `s`'s
 /// ticket, under venomx's default pane grants with isolation on.
-fn openLauncher(s: *harness.Scene) !Spawned {
+fn openLaunchpad(s: *harness.Scene) !Spawned {
     s.d.registry.policy.interactive = &@import("../config.zig").interactive_grants;
     const grants =
-        \\[{"right":"read","scope":"config:launcher"},{"right":"spawn","scope":"session:{popup_session}"},{"right":"write","scope":"self"},{"right":"write","scope":"screen:{popup_screen}"}]
+        \\[{"right":"read","scope":"config:launchpad"},{"right":"spawn","scope":"session:{popup_session}"},{"right":"write","scope":"self"},{"right":"write","scope":"screen:{popup_screen}"}]
     ;
     const ticket = try mint(&s.screen, s.d, &s.conn);
     defer a.free(ticket);
@@ -2320,20 +2320,20 @@ fn openLauncher(s: *harness.Scene) !Spawned {
     return spawned(s.d, &s.conn, "pane.popup", params);
 }
 
-/// What a launcher opens with no ticket: an app, a float and a run.
-fn launchApps(d: *Daemon, launcher: *proto.Connection) ![3]Spawned {
-    const app = try spawned(d, launcher, "pane.open", "{\"argv\":[\"sleep\",\"30\"]}");
+/// What a launchpad opens with no ticket: an app, a float and a run.
+fn launchApps(d: *Daemon, launchpad: *proto.Connection) ![3]Spawned {
+    const app = try spawned(d, launchpad, "pane.open", "{\"argv\":[\"sleep\",\"30\"]}");
     errdefer a.free(app.pane);
     const float = try spawned(
         d,
-        launcher,
+        launchpad,
         "pane.float",
         "{\"workspace\":\"w0\",\"argv\":[\"sleep\",\"30\"]}",
     );
     errdefer a.free(float.pane);
     const job = try spawned(
         d,
-        launcher,
+        launchpad,
         "run",
         "{\"key\":\"job\",\"session\":\"s0\",\"argv\":[\"sleep\",\"30\"]}",
     );
@@ -2344,18 +2344,18 @@ test "a popup opened with a screen ticket is a launch parent: what its program o
     var s = try harness.Scene.init(100, 32);
     defer s.deinit();
     const d = s.d;
-    const popup = try openLauncher(&s);
+    const popup = try openLaunchpad(&s);
     defer a.free(popup.pane);
     // The placeholders name the popup's own session and screen.
     const held = d.registry.get(popup.principal).?.grants;
     try expectEqualStrings("session:s0", held[1].scope);
     try expect(std.mem.startsWith(u8, held[3].scope, "screen:"));
     try expect(!std.mem.eql(u8, held[3].scope, "screen:{popup_screen}"));
-    var launcher = d.connection(popup.principal);
-    defer launcher.deinit();
+    var launchpad = d.connection(popup.principal);
+    defer launchpad.deinit();
     // No ticket: the app, float and run are the screen's, with its default
-    // pane grants; the run's record and key stay the launcher's own.
-    const apps = try launchApps(d, &launcher);
+    // pane grants; the run's record and key stay the launchpad's own.
+    const apps = try launchApps(d, &launchpad);
     defer for (apps) |x| a.free(x.pane);
     for (apps) |x| {
         try expectEqual(@as(?g.Id, g.owner), d.registry.get(x.principal).?.parent);
@@ -2365,7 +2365,7 @@ test "a popup opened with a screen ticket is a launch parent: what its program o
     try expectEqual(popup.principal, d.product.pane(apps[2].pane).?.run.?.owner);
     var again = try okValue(
         d,
-        &launcher,
+        &launchpad,
         "run",
         "{\"key\":\"job\",\"session\":\"s0\",\"argv\":[\"sleep\",\"30\"]}",
     );
@@ -2373,7 +2373,7 @@ test "a popup opened with a screen ticket is a launch parent: what its program o
     try expect(again.value.object.get("ok").?.object.get("reused").?.bool);
     // It cannot hand its app other grants.
     try d.expectCode(
-        &launcher,
+        &launchpad,
         "pane.open",
         "{\"argv\":[\"true\"],\"grants\":[{\"right\":\"read\",\"scope\":\"server:root\"}]}",
         "denied.delegation",
@@ -2405,15 +2405,15 @@ test "a popup lacking a grant its app would get launches nothing" {
     try d.expectCode(&narrow_conn, "pane.open", "{\"argv\":[\"true\"]}", "denied.delegation");
 }
 
-test "what a launcher popup opened keeps a valid token after the popup closes" {
+test "what a launchpad popup opened keeps a valid token after the popup closes" {
     var s = try harness.Scene.init(100, 32);
     defer s.deinit();
     const d = s.d;
-    const popup = try openLauncher(&s);
+    const popup = try openLaunchpad(&s);
     defer a.free(popup.pane);
-    var launcher = d.connection(popup.principal);
-    defer launcher.deinit();
-    const apps = try launchApps(d, &launcher);
+    var launchpad = d.connection(popup.principal);
+    defer launchpad.deinit();
+    const apps = try launchApps(d, &launchpad);
     defer for (apps) |x| a.free(x.pane);
     try removeExited(d, popup.pane);
     for (apps) |x| {

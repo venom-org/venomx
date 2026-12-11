@@ -370,28 +370,28 @@ pub const descriptions = [_]cfg.FieldPolicy{
     },
 
     .{
-        .key = "launcher.sources",
-        .description = "What the app menu lists: entries, recent and catalogue.",
+        .key = "launchpad.sources",
+        .description = "What the launchpad lists: entries, recent and catalogue.",
     },
     .{
-        .key = "launcher.cwd",
+        .key = "launchpad.cwd",
         .description = "Where apps start: focused, session, home, or a path.",
     },
     .{
-        .key = "launcher.on_exit",
+        .key = "launchpad.on_exit",
         .description = "What an app's pane does when the app exits: keep, remove, or keep only " ++
             "a failure.",
     },
     .{
-        .key = "launcher.history",
+        .key = "launchpad.history",
         .description = "How many launches the history keeps, to rank apps by.",
     },
     .{
-        .key = "launcher.folders",
-        .description = "Project folders for the app menu's folder mode.",
+        .key = "launchpad.folders",
+        .description = "Project folders for the launchpad's folder mode.",
     },
     .{
-        .key = "launcher.entries",
+        .key = "launchpad.entries",
         .description = "Your apps: a name and argv or cmd, plus where and how they open.",
     },
 

@@ -78,7 +78,7 @@ pub const sections = [_]Section{
     .{ .name = "status line", .prefixes = &.{ "status", "attention" } },
     .{ .name = "notifications", .prefixes = &.{"notify"} },
     .{ .name = "screens and attach", .prefixes = &.{ "screens", "attach" } },
-    .{ .name = "floats and apps", .prefixes = &.{ "floats", "launcher", "rules" } },
+    .{ .name = "floats and apps", .prefixes = &.{ "floats", "launchpad", "rules" } },
     .{ .name = "recovery", .prefixes = &.{"recovery"} },
     .{
         .name = "advanced",
@@ -321,7 +321,7 @@ fn noun(f: *const Field, n: usize) []const u8 {
             "binds";
     if (std.mem.eql(u8, f.key, "keys.maps")) return if (one) "map" else "maps";
     if (std.mem.eql(u8, f.key, "floats.presets")) return if (one) "preset" else "presets";
-    if (std.mem.eql(u8, f.key, "launcher.entries")) return if (one) "app" else "apps";
+    if (std.mem.eql(u8, f.key, "launchpad.entries")) return if (one) "app" else "apps";
     if (f.kind == .map) return if (one) "entry" else "entries";
     return if (one) "item" else "items";
 }
@@ -699,7 +699,7 @@ test "choices step round, an optional one through none; typed values become JSON
     const text: Field = .{ .key = "keys.leader", .section = 1, .kind = .key, .nullable = true };
     try testing.expectEqualStrings("\"ctrl+b\"", try valueOf(a, &text, "ctrl+b"));
     try testing.expectEqualStrings("null", try valueOf(a, &text, ""));
-    const quoted: Field = .{ .key = "launcher.cwd", .section = 5, .kind = .text };
+    const quoted: Field = .{ .key = "launchpad.cwd", .section = 5, .kind = .text };
     try testing.expectEqualStrings("\"say \\\"hi\\\"\"", try valueOf(a, &quoted, "say \"hi\""));
     const n: Field = .{
         .key = "notify.history",

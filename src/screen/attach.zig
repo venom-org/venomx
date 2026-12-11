@@ -50,9 +50,9 @@ pub const Context = struct {
         "attach",
         "new",
         "shell.init",
-        "launcher.menu",
-        "launcher.list",
-        "launcher.run",
+        "launchpad.menu",
+        "launchpad.list",
+        "launchpad.run",
         "notify.center",
         "settings",
     };
@@ -64,15 +64,15 @@ pub const Context = struct {
         ctx.environ = local.path.environ orelse self.environ;
         ctx.stopped = local.interrupted orelse self.stopped;
         ctx.stderr = local.stderr;
-        // Every verb here but `launcher list|run` draws in this terminal.
-        if (!std.mem.eql(u8, local.name, "launcher.list") and
-            !std.mem.eql(u8, local.name, "launcher.run"))
+        // Every verb here but `launchpad list|run` draws in this terminal.
+        if (!std.mem.eql(u8, local.name, "launchpad.list") and
+            !std.mem.eql(u8, local.name, "launchpad.run"))
             @import("log.zig").open(ctx.gpa, ctx.environ, local.name);
 
-        if (std.mem.eql(u8, local.name, "launcher.menu")) return appMenu(ctx, local);
+        if (std.mem.eql(u8, local.name, "launchpad.menu")) return launchpadMenu(ctx, local);
         if (std.mem.eql(u8, local.name, "notify.center")) return notifyCenter(ctx, local);
         if (std.mem.eql(u8, local.name, "settings")) return settingsPopup(ctx, local);
-        if (std.mem.startsWith(u8, local.name, "launcher.")) return launcher(ctx, local);
+        if (std.mem.startsWith(u8, local.name, "launchpad.")) return launchpad(ctx, local);
         if (std.mem.eql(u8, local.name, "new")) return newSession(ctx, local);
         const session = json.str(local.params, "session");
         const pane = json.str(local.params, "pane");
@@ -156,9 +156,9 @@ fn screenName(ctx: Context, params: Value) ??[]const u8 {
     return given;
 }
 
-/// `launcher list` and `launcher run`, on a setup connection with the
+/// `launchpad list` and `launchpad run`, on a setup connection with the
 /// screen's credentials.
-fn launcher(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
+fn launchpad(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
     var client = programClient(ctx, local) catch |err| return .{ .failure = connectFailure(err) };
     defer client.deinit();
     var menu: @import("../programs/launchpad/root.zig").cli.Ctx = .{
@@ -169,9 +169,9 @@ fn launcher(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
     return @import("../programs/launchpad/root.zig").cli.call(&menu, local.name, local.params);
 }
 
-/// `launcher menu`: the app menu, on a setup connection with the screen's
+/// `launchpad menu`: the launchpad, on a setup connection with the screen's
 /// credentials, in this terminal.
-fn appMenu(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
+fn launchpadMenu(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
     var client = programClient(ctx, local) catch |err| return .{ .failure = connectFailure(err) };
     defer client.deinit();
     var app_ctx: @import("../programs/launchpad/root.zig").cli.Ctx = .{
@@ -248,7 +248,7 @@ fn setupClient(ctx: Context, path: proto.SocketOptions, owner: ?std.process.Envi
     return connectWith(ctx, path, owner, .ndjson);
 }
 
-/// The connection a built-in program (`launcher`, `notify center`,
+/// The connection a built-in program (`launchpad`, `notify center`,
 /// `settings`) runs on: a setup connection with the caller's credentials
 /// (in its popup, the grants its bind passed).
 fn programClient(ctx: Context, local: cli.Local.Context) !proto.Client {

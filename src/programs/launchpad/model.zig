@@ -1,5 +1,5 @@
-//! The app menu (`venomx launcher`): what it lists and in which order.
-//! Its items are the config's `launcher.entries` and a small catalogue of
+//! The launchpad (`venomx launchpad`): what it lists and in which order.
+//! Its items are the config's `launchpad.entries` and a small catalogue of
 //! known terminal apps (a data file, `catalogue.zig`), listed only
 //! when their program is on PATH; the run mode lists PATH's programs. A query
 //! ranks them with the fuzzy matcher over name, keywords and program, plus
@@ -25,7 +25,7 @@ const Restore = @import("../../core/root.zig").pane_policy.Restore;
 /// One app to launch: exactly one of `argv` (run directly) or `cmd` (run
 /// as `/bin/sh -c`).
 pub const Entry = struct {
-    /// Shown, matched, and the id `launcher run` takes; unique.
+    /// Shown, matched, and the id `launchpad run` takes; unique.
     name: []const u8 = "",
     argv: ?[]const []const u8 = null,
     cmd: ?[]const u8 = null,
@@ -33,7 +33,7 @@ pub const Entry = struct {
     /// More words a query matches.
     keywords: []const []const u8 = &.{},
     /// `focused`, `session`, `home` or a path (absolute, `~` or `~/...`);
-    /// default: `launcher.cwd`.
+    /// default: `launchpad.cwd`.
     cwd: ?[]const u8 = null,
     env: cfg.StringMap = .{},
     tags: cfg.StringMap = .{},
@@ -42,14 +42,14 @@ pub const Entry = struct {
     float: ?[]const u8 = null,
     /// Workspace number or name in the session.
     workspace: ?[]const u8 = null,
-    /// Default: `launcher.on_exit`.
+    /// Default: `launchpad.on_exit`.
     on_exit: ?OnExit = null,
     restore: ?Restore = null,
 };
 
 const all_sources = [_]Source{ .entries, .recent, .catalogue };
 
-/// The `launcher` config key.
+/// The `launchpad` config key.
 pub const Config = struct {
     /// What is listed: config entries, the history's ranking, the catalogue.
     sources: []const Source = &all_sources,
@@ -68,17 +68,17 @@ pub const Config = struct {
 
     /// The key of the first invalid value, or null.
     pub fn failure(self: Config) ?[]const u8 {
-        if (!validCwd(self.cwd)) return "launcher.cwd";
-        if (self.history > 100_000) return "launcher.history";
-        for (self.folders) |f| if (!validPath(f)) return "launcher.folders";
-        if (self.entries.len > max_entries) return "launcher.entries";
+        if (!validCwd(self.cwd)) return "launchpad.cwd";
+        if (self.history > 100_000) return "launchpad.history";
+        for (self.folders) |f| if (!validPath(f)) return "launchpad.folders";
+        if (self.entries.len > max_entries) return "launchpad.entries";
         for (self.entries, 0..) |e, i| {
-            if (!entryValid(e)) return "launcher.entries";
+            if (!entryValid(e)) return "launchpad.entries";
             for (self.entries[0..i]) |other| if (std.mem.eql(
                 u8,
                 other.name,
                 e.name,
-            )) return "launcher.entries";
+            )) return "launchpad.entries";
         }
         return null;
     }
@@ -133,7 +133,7 @@ pub const Kind = enum { entry, catalogue };
 
 /// A listed app.
 pub const Item = struct {
-    /// The id `launcher run` takes: the name.
+    /// The id `launchpad run` takes: the name.
     id: []const u8,
     kind: Kind,
     /// What runs: the entry's argv, or `/bin/sh -c cmd`.
@@ -475,7 +475,8 @@ test "an entry needs exactly one of argv and cmd, and a unique name" {
     const one = [_]Entry{.{ .name = "a", .argv = &.{"a"} }};
     try testing.expect((Config{ .entries = &one }).failure() == null);
     const neither = [_]Entry{.{ .name = "a" }};
-    try testing.expectEqualStrings("launcher.entries", (Config{ .entries = &neither }).failure().?);
+    const failed = (Config{ .entries = &neither }).failure().?;
+    try testing.expectEqualStrings("launchpad.entries", failed);
     const both = [_]Entry{.{ .name = "a", .argv = &.{"a"}, .cmd = "a" }};
     try testing.expect((Config{ .entries = &both }).failure() != null);
     const twice = [_]Entry{ .{ .name = "a", .argv = &.{"a"} }, .{ .name = "a", .cmd = "b" } };

@@ -71,26 +71,26 @@ pub fn rewriteArgs(a: std.mem.Allocator, argv: []const []const u8) ![]const []co
         return out;
     }
 
-    // Bare `launcher` (flags only) is `launcher menu`.
+    // Bare `launchpad` (flags only) is `launchpad menu`.
     if (argv.len >= 1 and
-        eq(u8, argv[0], "launcher") and
+        eq(u8, argv[0], "launchpad") and
         (argv.len == 1 or std.mem.startsWith(u8, argv[1], "-")))
     {
         const out = try a.alloc([]const u8, argv.len + 1);
-        out[0] = "launcher";
+        out[0] = "launchpad";
         out[1] = "menu";
         @memcpy(out[2..], argv[1..]);
         return out;
     }
 
-    // `launcher run <id>` is `launcher run --id=<id>`.
+    // `launchpad run <id>` is `launchpad run --id=<id>`.
     if (argv.len >= 3 and
-        eq(u8, argv[0], "launcher") and
+        eq(u8, argv[0], "launchpad") and
         eq(u8, argv[1], "run") and
         !std.mem.startsWith(u8, argv[2], "-"))
     {
         const out = try a.alloc([]const u8, argv.len);
-        out[0] = "launcher";
+        out[0] = "launchpad";
         out[1] = "run";
         out[2] = try std.fmt.allocPrint(a, "--id={s}", .{argv[2]});
         @memcpy(out[3..], argv[3..]);

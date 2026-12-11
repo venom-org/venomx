@@ -148,7 +148,7 @@ pub const builtin_default: Spec = .{
 };
 
 /// Presets venomx names itself; a registered or config preset of the same
-/// name is applied over one. `venomx.launcher`: the app menu, titled `apps`, 76x18 cells two
+/// name is applied over one. `venomx.launchpad`: the launchpad, titled `apps`, 76x18 cells two
 /// rows below the top, the whole workspace area under 60x14.
 /// `venomx.notify`: the notification centre, a shade at the right: 72
 /// columns, two thirds of the height, the whole area under 100 columns.
@@ -156,7 +156,7 @@ pub const builtin_default: Spec = .{
 /// centred, and the whole area under 100 columns.
 pub const builtin_presets = [_]struct { name: []const u8, spec: Spec }{
     .{
-        .name = "venomx.launcher",
+        .name = "venomx.launchpad",
         .spec = .{
             .width = "76",
             .height = "18",

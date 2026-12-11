@@ -863,7 +863,7 @@ test "with bind=daemon a short-lived principal's table goes when it expires; an 
     try d.expectCode(
         &short,
         "floats.register",
-        "{\"name\":\"venom-os.launcher\",\"width\":\"50%\",\"bind\":\"daemon\"}",
+        "{\"name\":\"venom-os.launchpad\",\"width\":\"50%\",\"bind\":\"daemon\"}",
         "ok",
     );
 
@@ -885,11 +885,11 @@ test "with bind=daemon a short-lived principal's table goes when it expires; an 
     // Nothing goes before the principal expires.
     try d.product.tick();
     try expectTable(d, &d.owner, "venom-os", true);
-    try expect(d.product.floats.registeredPreset("venom-os.launcher") != null);
+    try expect(d.product.floats.registeredPreset("venom-os.launchpad") != null);
     const before = d.events.entries.items.len;
     try expire(d, id);
     try expectTable(d, &d.owner, "venom-os", false);
-    try expect(d.product.floats.registeredPreset("venom-os.launcher") == null);
+    try expect(d.product.floats.registeredPreset("venom-os.launchpad") == null);
     try expectEqual(@as(usize, 1), keysChanged(d, before));
     try expectTable(d, &d.owner, "venom", true);
     try expect(d.product.floats.registeredPreset("venom.settings") != null);

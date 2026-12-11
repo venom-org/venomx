@@ -144,11 +144,11 @@ the layer, float, workspace or screen the call leaves out.
 `--layer float` or `--float <preset>` opens it as a float, and
 `--stashed=true` starts it hidden. The result names the pane's `layer`.
 
-A launcher started from a key passes the key's screen ticket with
-`--ticket`. The new pane then belongs to that screen, not to the launcher: it
+A launchpad started from a key passes the key's screen ticket with
+`--ticket`. The new pane then belongs to that screen, not to the launchpad: it
 opens in the ticket's session and workspace, it is checked against the
 screen's rights and gets the grants of a pane opened from the screen's keys,
-and it keeps running with its token after the launcher exits. A ticket is
+and it keeps running with its token after the launchpad exits. A ticket is
 spent once and lasts 10 seconds.
 
 `pane split --ratio` sets the source pane's share of a new split,

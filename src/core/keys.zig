@@ -702,8 +702,8 @@ pub const builtin_json =
     \\  "root": {
     \\    "mod+t": { "do": "open-terminal", "label": "terminal" },
     \\    "mod+p": { "do": "pane.popup", "label": "launch an app", "short": "launch", "section": "system",
-    \\      "args": { "preset": "venomx.launcher", "argv": ["venomx", "launcher", "--near={pane?}"],
-    \\        "grants": [{ "right": "read", "scope": "config:launcher" }, { "right": "read", "scope": "server:root" },
+    \\      "args": { "preset": "venomx.launchpad", "argv": ["venomx", "launchpad", "--near={pane?}"],
+    \\        "grants": [{ "right": "read", "scope": "config:launchpad" }, { "right": "read", "scope": "server:root" },
     \\          { "right": "spawn", "scope": "session:{popup_session}" }, { "right": "write", "scope": "self" },
     \\          { "right": "write", "scope": "screen:{popup_screen}" }, { "right": "write", "scope": "session:{popup_session}" }] } },
     \\    "mod+q": { "do": "close-pane", "label": "close pane" },

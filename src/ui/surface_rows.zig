@@ -1,6 +1,6 @@
 //! The input row and the list rows every floating surface draws inside its
 //! frame (`screen/surface_frame.zig`): pickers, the command prompt, rename, and the
-//! programs in popups (the launcher, the notification centre).
+//! programs in popups (the launchpad, the notification centre).
 //!
 //! - Input: `› query▏`. The `›` in the signal, the text, the blinking bar
 //!   cursor, and the placeholder in faint while the text is empty.
@@ -177,7 +177,7 @@ pub fn detail(surface: *Surface, r: Region, text: []const u8, style: Style) !voi
 }
 
 /// The default drawing theme with the session's signal as its `accent`,
-/// for the programs in popups (the launcher, the notification centre),
+/// for the programs in popups (the launchpad, the notification centre),
 /// so their input mark and selection bar match the screen's chrome.
 /// `signal` is `#rrggbb` and `depth` the screen's colour depth, as
 /// `theme.get` gives them (`16`, `256`, `truecolor` or `none`; truecolor

@@ -39,7 +39,7 @@ pub fn call(p: *Product, c: *proto.Call) !void {
     // then belongs to the screen. It is admitted on the screen's rights,
     // and its principal is issued under the screen's with the grants a
     // pane opened from that screen's keys gets, so it outlives the caller
-    // (a launcher popup) and its process.
+    // (a launchpad popup) and its process.
     const ticket: ?screens.Ticket = if (c.str("ticket")) |token|
         (try screens.liveTicket(p, c, token, .screen)) orelse return
     else

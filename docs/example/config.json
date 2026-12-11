@@ -177,7 +177,7 @@
       ] }
     ]
   },
-  "launcher": {
+  "launchpad": {
     "sources": ["entries", "recent", "catalogue"],
     "cwd": "focused",
     "on_exit": "keep_failed",
