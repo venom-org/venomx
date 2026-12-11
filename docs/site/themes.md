@@ -1,6 +1,7 @@
 ---
 title: Themes
-order: 12
+order: 100
+section: Make it yours
 ---
 
 venomx draws its chrome (the status line, borders, floats and popups) by

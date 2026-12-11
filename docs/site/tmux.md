@@ -1,7 +1,8 @@
 ---
 title: tmux shim
 description: Run agents that only know tmux, such as Claude Code's agent teams, in venomx panes.
-order: 8
+order: 140
+section: Agents
 ---
 
 Some agents drive panes with tmux commands and nothing else. Claude Code's

@@ -1,67 +1,100 @@
 ---
 title: Getting started
-order: 1
+order: 10
 ---
 
-## Download
+## Install
 
-venomx is in alpha. Each release ships four binaries:
+venomx is in alpha. It is one binary for Linux and macOS 15 or later, on
+x86_64 and arm64.
 
-| Platform | Download |
-|---|---|
-| Linux x86_64 (static, any distribution) | [venomx-x86_64-linux.tar.gz](https://github.com/venom-org/venomx/releases/latest/download/venomx-x86_64-linux.tar.gz) |
-| Linux arm64 (static, any distribution) | [venomx-aarch64-linux.tar.gz](https://github.com/venom-org/venomx/releases/latest/download/venomx-aarch64-linux.tar.gz) |
-| macOS on Apple silicon (macOS 15 or later) | [venomx-aarch64-macos.tar.gz](https://github.com/venom-org/venomx/releases/latest/download/venomx-aarch64-macos.tar.gz) |
-| macOS on Intel (macOS 15 or later) | [venomx-x86_64-macos.tar.gz](https://github.com/venom-org/venomx/releases/latest/download/venomx-x86_64-macos.tar.gz) |
-
-All four are listed in
-[sha256sums.txt](https://github.com/venom-org/venomx/releases/latest/download/sha256sums.txt).
-Every release, with its notes, is on the
-[releases page](https://github.com/venom-org/venomx/releases).
-
-On Linux x86_64 (on arm64, replace `x86_64` with `aarch64` throughout):
-
-```sh
-curl -fsSLO https://github.com/venom-org/venomx/releases/latest/download/venomx-x86_64-linux.tar.gz
-curl -fsSLO https://github.com/venom-org/venomx/releases/latest/download/sha256sums.txt
-sha256sum --check --ignore-missing sha256sums.txt
-tar -xzf venomx-x86_64-linux.tar.gz
-mkdir -p ~/.local/bin
-install -m 755 venomx-x86_64-linux/venomx ~/.local/bin/venomx
-```
-
-With Homebrew on Linux, `brew install venom-org/tap/venomx` works too (see below).
-
-On macOS, install it with [Homebrew](https://brew.sh):
+### With Homebrew
 
 ```sh
 brew install venom-org/tap/venomx
 ```
 
-Homebrew checks the download against the release's sha256, puts `venomx` on your
-`PATH`, and `brew upgrade` picks up new releases. Use the full name
-`venom-org/tap/venomx`, so a different formula named `venomx` can never take its
-place. Without Homebrew, on Apple silicon (on an Intel Mac, replace `aarch64`
-with `x86_64` throughout):
+Homebrew checks the download against the release's sha256, puts `venomx` on
+your `PATH`, and `brew upgrade` picks up new releases. It works on macOS and on
+Linux. Use the full name `venom-org/tap/venomx`, so a different formula named
+`venomx` can never take its place.
+
+### With curl
+
+Open the block for your platform. Each one downloads the archive from the
+[latest release](https://github.com/venom-org/venomx/releases/latest), checks
+it against the release's `sha256sums.txt`, and installs `venomx` into
+`~/.local/bin`:
+
+<details>
+<summary>Linux x86_64</summary>
 
 ```sh
-curl -fsSLO https://github.com/venom-org/venomx/releases/latest/download/venomx-aarch64-macos.tar.gz
-curl -fsSLO https://github.com/venom-org/venomx/releases/latest/download/sha256sums.txt
+url=https://github.com/venom-org/venomx/releases/latest/download
+curl -fsSLO $url/venomx-x86_64-linux.tar.gz -O $url/sha256sums.txt
+sha256sum --check --ignore-missing sha256sums.txt
+tar -xzf venomx-x86_64-linux.tar.gz
+mkdir -p ~/.local/bin
+install -m 755 venomx-x86_64-linux/venomx ~/.local/bin/
+```
+
+</details>
+
+<details>
+<summary>Linux arm64</summary>
+
+```sh
+url=https://github.com/venom-org/venomx/releases/latest/download
+curl -fsSLO $url/venomx-aarch64-linux.tar.gz -O $url/sha256sums.txt
+sha256sum --check --ignore-missing sha256sums.txt
+tar -xzf venomx-aarch64-linux.tar.gz
+mkdir -p ~/.local/bin
+install -m 755 venomx-aarch64-linux/venomx ~/.local/bin/
+```
+
+</details>
+
+<details>
+<summary>macOS on Apple silicon</summary>
+
+```sh
+url=https://github.com/venom-org/venomx/releases/latest/download
+curl -fsSLO $url/venomx-aarch64-macos.tar.gz -O $url/sha256sums.txt
 grep venomx-aarch64-macos.tar.gz sha256sums.txt | shasum -a 256 --check
 tar -xzf venomx-aarch64-macos.tar.gz
 mkdir -p ~/.local/bin
-install -m 755 venomx-aarch64-macos/venomx ~/.local/bin/venomx
+install -m 755 venomx-aarch64-macos/venomx ~/.local/bin/
 ```
 
+</details>
+
+<details>
+<summary>macOS on Intel</summary>
+
+```sh
+url=https://github.com/venom-org/venomx/releases/latest/download
+curl -fsSLO $url/venomx-x86_64-macos.tar.gz -O $url/sha256sums.txt
+grep venomx-x86_64-macos.tar.gz sha256sums.txt | shasum -a 256 --check
+tar -xzf venomx-x86_64-macos.tar.gz
+mkdir -p ~/.local/bin
+install -m 755 venomx-x86_64-macos/venomx ~/.local/bin/
+```
+
+</details>
+
+The Linux binaries are static and run on any distribution. If
+`~/.local/bin` isn't on your `PATH`, add it to your shell's startup file (for
+zsh, the macOS default: `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`).
+
 The macOS binaries are not notarized. Homebrew and `curl` don't mark what they
-download, so both ways just work. If you download the tarball with a browser
+download, so both ways just work. If you download the archive with a browser
 instead, macOS blocks the binary the first time it runs; clear the quarantine
 flag with `xattr -d com.apple.quarantine ~/.local/bin/venomx`.
 
-If `~/.local/bin` isn't on your `PATH`, add it to your shell's startup file
-(for zsh, the macOS default: `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`).
+Every release, with its notes, is on the
+[releases page](https://github.com/venom-org/venomx/releases).
 
-## Build from source
+### Build from source
 
 venomx is written in Zig 0.17 (the exact version is in `.zigversion`).
 `zig build` fetches `venom-std` and `venom-term` at the commits pinned in
@@ -160,7 +193,52 @@ venomx completions --shell bash > ~/.local/share/bash-completion/completions/ven
 venomx completions --shell fish > ~/.config/fish/completions/venomx.fish
 ```
 
-## Next
+## Where to go next
 
-- Make it yours: [Configuration](configuration.md).
-- Let an agent in: [Agents](agents.md).
+**Use it**
+
+- [Keys and the screen](keys.md): the default `alt` binds, maps, modes, and
+  how to change them.
+- [Sessions and workspaces](sessions.md): numbered workspaces, named
+  sessions, moving panes between them.
+- [Floats and popups](floats.md): panes above the tiles, and popups on one
+  screen.
+- [The launchpad](launchpad.md): `alt+p` opens a popup to start apps.
+- [Drawers](drawers.md): a pane at the screen's edge on every workspace,
+  `alt+e h` / `alt+e l`.
+- [Screens](screens.md): name terminals; each name returns where it was.
+- [Copy, scroll and paste](copy.md): copy mode with vi keys, the mouse,
+  bracketed paste.
+
+**Make it yours**
+
+- [Configuration](configuration.md): the config file, key maps, rules,
+  autostart.
+- [Themes](themes.md): the theme config, theme files, what apps read.
+- [Status line](status-line.md): segments, templates, rules.
+- [Notifications](notifications.md): post, tag, dismiss and keep a history.
+
+**Agents**
+
+- [Agents](agents.md): drive venomx from Claude Code, Codex or a script.
+- [tmux shim](tmux.md): run agents that only know tmux, such as Claude
+  Code's agent teams.
+
+**Isolation**
+
+- [Isolation, owners and namespaces](isolation.md): who may do what, and
+  when to keep agents apart.
+
+**Build on it**
+
+- [Apps in venomx](apps.md): the terminal features a program in a pane can
+  rely on, and how an app talks to venomx about itself.
+- [Build a desktop on venomx](desktops.md): the rights a desktop needs, and
+  a whole one in shell.
+
+**Run and look up**
+
+- [Server lifetime and recovery](daemon.md): who starts the server, how panes
+  end, checkpoints.
+- [Performance](performance.md): measured against tmux, zellij and tuios.
+- [Command reference](reference/commands.md): every verb and flag.

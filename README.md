@@ -73,7 +73,7 @@ mkdir -p ~/.local/bin
 install -m 755 venomx-aarch64-macos/venomx ~/.local/bin/venomx
 ```
 
-[Getting started](docs/site/getting-started.md#download) shows how to check the download against
+[Getting started](docs/site/getting-started.md#install) shows how to check the download against
 `sha256sums.txt`, and what to do when macOS blocks a binary a browser downloaded.
 
 ## Quick start

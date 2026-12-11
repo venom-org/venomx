@@ -40,7 +40,7 @@ code of its own to replace.
 | **workspace** | A tree of tiled panes (`w0`, ...) with a stable number in its session, plus a layer of floating panes. A screen shows one workspace at a time and, unless `screens.same_workspace` mirrors it, a workspace is on one screen at a time. |
 | **pane** | One program on one PTY (`p0`, ...), with its scrollback. An exited pane keeps its last output and exit status until it is removed. |
 | **layer** | How a pane is shown: `tile`, `float`, `popup` or `drawer`. Results and events report it as `layer`; a stashed tile or float has `stashed` set. |
-| **drawer** | A session's left or right slot holding a pane outside any workspace (`venomx drawer set`). |
+| **drawer** | A session's left or right slot holding a pane outside any workspace, on every workspace of the session ([Drawers](drawers.md)). |
 | **screen** | One attached terminal (`scr0`, ...), with a name, its own focus and its own key mode. |
 | **client** | Anything connected to the socket: a screen, a CLI call, an MCP server, an app or a desktop. |
 | **rule** | Config that decides how a matching app opens: its layer, workspace and tags. |
@@ -78,27 +78,5 @@ See [Isolation](isolation.md).
 
 ## Where to go next
 
-- [Getting started](getting-started.md): build it, open a session, detach and
-  come back.
-- [Keys and the screen](keys.md): the default `alt` binds, maps, splits,
-  scrolling, floats.
-- [The launchpad](launchpad.md): `alt+p` opens a popup to start apps.
-- [Screens](screens.md): name terminals; each name returns where it was.
-- [Apps in venomx](apps.md): the terminal features a program in a pane can
-  rely on, and how an app talks to venomx about itself.
-- [Build a desktop on venomx](desktops.md): the rights a desktop needs, and
-  a whole one in shell.
-- [Configuration](configuration.md): the config file, key maps, rules,
-  autostart.
-- [Themes](themes.md): the theme config, theme files, what apps read.
-- [Status line](status-line.md): segments, templates, rules.
-- [Notifications](notifications.md): post, tag, dismiss and keep a history.
-- [Agents](agents.md): drive venomx from Claude Code, Codex or a script.
-- [Isolation, owners and namespaces](isolation.md): who may do what, and
-  when to keep agents apart.
-- [Server lifetime and recovery](daemon.md): who starts the server, how panes
-  end, checkpoints.
-- [tmux shim](tmux.md): run agents that only know tmux, such as Claude
-  Code's agent teams.
-- [Performance](performance.md): measured against tmux, zellij and tuios.
-- [Command reference](reference/commands.md): every verb and flag.
+Start with [Getting started](getting-started.md): it ends with a map of
+every page.

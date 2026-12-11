@@ -1,6 +1,7 @@
 ---
 title: Performance
-order: 9
+order: 190
+section: Run and look up
 ---
 
 venomx keeps a full terminal emulator per pane in the server and another in

@@ -1,7 +1,8 @@
 ---
 title: Agents
 description: Drive venomx from Claude Code, Codex, opencode or a script, over the CLI or MCP.
-order: 5
+order: 130
+section: Agents
 ---
 
 Everything you can do from the keyboard, an agent can do with a verb. The CLI

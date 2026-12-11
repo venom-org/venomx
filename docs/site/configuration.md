@@ -1,6 +1,7 @@
 ---
 title: Configuration
-order: 3
+order: 90
+section: Make it yours
 ---
 
 venomx reads strict JSON: no comments and no trailing commas. There is no
@@ -131,7 +132,7 @@ workspace this one leaves) or `"mirror"` (both show it). `order` lists screen
 names in the screen order: the named screens first, then attach order.
 `follow_move` (default `false`) makes a screen that moves a pane to another
 workspace (`pane-to-workspace`) show that workspace, the pane focused; see
-[Moving a pane to a workspace](keys.md#moving-a-pane-to-a-workspace). `pins`
+[Moving a pane to a workspace](sessions.md#moving-a-pane-to-a-workspace). `pins`
 pins workspaces to screens by name and gives each screen the workspace it
 starts on; see [Pinning workspaces to screens](screens.md#pinning-workspaces-to-screens).
 See [Screens](screens.md#one-workspace-one-screen).
