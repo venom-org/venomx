@@ -5402,13 +5402,10 @@ pub const App = struct {
                 );
                 if (!self.isFocus(p) and self.level(o.pane) == .urgent)
                     look.edge.fg = self.chrome.color(self.chrome.theme.roles.warn);
-                // Its name: the preset's title, else the pane's own; its
-                // note at the right. Never its pane id.
+                // Its name (`frameTitle`); its note at the right. Never its
+                // pane id.
                 var nbuf: [256]u8 = undefined;
-                const name = edges.clean(
-                    &nbuf,
-                    if (o.geometry.title.len > 0) o.geometry.title else self.borderTitle(p),
-                );
+                const name = edges.clean(&nbuf, self.frameTitle(o, p));
                 var rbuf: [160]u8 = undefined;
                 try surface_frame.draw(surface, r, look, name, edges.clean(&rbuf, self.noteOf(p)));
                 // A changed title or note needs a full redraw, as a tile's does.
@@ -5443,10 +5440,7 @@ pub const App = struct {
                 look.edge.fg = c.color(c.theme.roles.warn);
             if (self.borderTagStyle(p)) |st| look.right = st;
             var nbuf: [256]u8 = undefined;
-            const name = edges.clean(
-                &nbuf,
-                if (o.geometry.title.len > 0) o.geometry.title else self.borderTitle(p),
-            );
+            const name = edges.clean(&nbuf, self.frameTitle(o, p));
             var gbuf: [160]u8 = undefined;
             try surface_frame.draw(surface, r, look, name, self.floatTag(&gbuf, p, i, n));
             // A changed title or tag needs a full redraw, as a tile's does.
@@ -5687,6 +5681,9 @@ pub const App = struct {
             h.update(info.tags.get("mark") orelse "");
             h.update("\x00");
             h.update(info.tags.get("mark_color") orelse "");
+            // A popup's frame can be titled by its mode.
+            h.update("\x00");
+            h.update(info.tags.get("mode") orelse "");
         }
         return h.final();
     }
@@ -5703,16 +5700,26 @@ pub const App = struct {
         return pane_name.name(self.nameParts(p));
     }
 
+    /// The mode a pane's program says it is in: its `mode` tag.
+    fn modeTag(self: *const App, p: *const PaneView) ?[]const u8 {
+        const info = self.shared.pane(p.stream.pane) orelse return null;
+        return info.tags.get("mode");
+    }
+
+    /// The title on a float's or popup's frame (`Overlay.frameTitle`): the
+    /// preset's title, else a popup's mode, else the pane's own name.
+    fn frameTitle(self: *const App, o: *const Overlay, p: *const PaneView) []const u8 {
+        return o.frameTitle(self.modeTag(p), self.borderTitle(p));
+    }
+
     /// The name a popup goes by on the key line: the mode its program
     /// is in (its `mode` tag), else the title on its frame. Null when `p`
     /// is not a popup.
     pub fn popupName(self: *const App, p: *const PaneView) ?[]const u8 {
         const o = self.overlay(p.stream.pane) orelse return null;
         if (o.layer != .popup) return null;
-        if (self.shared.pane(
-            p.stream.pane,
-        )) |info| if (info.tags.get("mode")) |m| if (m.len > 0) return m;
-        return if (o.geometry.title.len > 0) o.geometry.title else self.borderTitle(p);
+        if (self.modeTag(p)) |m| if (m.len > 0) return m;
+        return self.frameTitle(o, p);
     }
 
     fn borderLine(self: *const App, al: std.mem.Allocator, p: *PaneView) !edges.Line {

@@ -58,8 +58,9 @@ the file.
 | `tab` | the next mode: apps, switch, run, folders, commands |
 | `esc`, `ctrl+c` | close the menu |
 
-The menu's bottom line says where the app opens, then the modified enters
-that open it elsewhere (`opens beside p0 · ^v right ^s down ^f float …`); in
+The popup's frame is titled with the mode the menu is in: `apps`, `switch`,
+`run`, `folders` or `commands`. The menu's bottom line says where the app
+opens, then the modified enters that open it elsewhere (`opens beside p0 · ^v right ^s down ^f float …`); in
 a narrow menu the labels go first, then keys from the right. The key line at
 the bottom of the screen lists the other keys under `APPS` while the menu has
 focus, the switching keys under `SWITCH` in the switch mode, the run keys

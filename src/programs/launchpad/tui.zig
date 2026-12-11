@@ -152,6 +152,18 @@ pub fn modeNamed(name: []const u8) Mode {
     return .apps;
 }
 
+/// The mode's name, as `--mode` takes it and as the pane's `mode` tag
+/// gives it.
+pub fn modeName(m: Mode) []const u8 {
+    return switch (m) {
+        .apps => "apps",
+        .switch_ => "switch",
+        .run => "run",
+        .folders => "folders",
+        .commands => "commands",
+    };
+}
+
 /// The query without its mode prefix.
 pub fn queryOf(text: []const u8) []const u8 {
     return if (modeOf(text) == .apps) text else text[1..];
@@ -382,6 +394,11 @@ pub fn run(
     near: ?[]const u8,
     mode: Mode,
 ) !Outcome {
+    // The popup's frame is titled by the mode tag: set it before the reads
+    // below, so the frame does not show the pane's name meanwhile.
+    const first_tag = modeName(mode);
+    tagMode(ctx, first_tag) catch {};
+
     const config = switch (try menu_cli.loadConfig(ctx)) {
         .ok => |x| x,
         .failure => |f| return .{ .failure = f },
@@ -398,6 +415,7 @@ pub fn run(
         .list = try launchpad.items(ctx.a, &config, known, path),
         .history = try history_mod.load(ctx.a, ctx.environ),
         .near = near,
+        .mode_tag = first_tag,
         .input = .init(gpa, .{ .placeholder = "type to filter apps" }),
         .rank_arena = .init(gpa),
         .world_arena = .init(gpa),
@@ -811,9 +829,9 @@ const confirm_hints = [_]Hint{
     .{ .key = "escape", .label = "keep" },
 };
 
-/// Names the menu's keys on the screen's key line (`keys.hint`) and, in
-/// the switch, run, folder and command modes, the mode (its pane's `mode` tag), when they
-/// change. Only in a venomx pane; a failure is ignored (the menu works
+/// Names the menu's keys on the screen's key line (`keys.hint`) and the
+/// mode (its pane's `mode` tag, which also titles the popup's frame), when
+/// they change. Only in a venomx pane; a failure is ignored (the menu works
 /// without them).
 fn declare(state: *State) !void {
     const pane = state.ctx.environ.getPosix("VENOMX_PANE") orelse return;
@@ -838,19 +856,16 @@ fn declare(state: *State) !void {
     };
 
     try state.ctx.call.hint(pane, hints, false);
-    const tag: ?[]const u8 = switch (now) {
-        .apps => null,
-        .run => "run",
-        .folders => "folders",
-        .commands => "commands",
-        .switch_, .switch_closable, .confirm => "switch",
-    };
-
-    const was = state.mode_tag;
-    if (was == null and tag == null) return;
-    if (was != null and tag != null and std.mem.eql(u8, was.?, tag.?)) return;
+    const tag = modeName(state.mode());
+    if (state.mode_tag) |was| if (std.mem.eql(u8, was, tag)) return;
     state.mode_tag = tag;
     try state.ctx.call.tag(pane, "mode", tag);
+}
+
+/// Sets the pane's `mode` tag to `tag`; only in a venomx pane.
+fn tagMode(ctx: *menu_cli.Ctx, tag: []const u8) !void {
+    const pane = ctx.environ.getPosix("VENOMX_PANE") orelse return;
+    try ctx.call.tag(pane, "mode", tag);
 }
 
 fn listRows(s: *const Surface) usize {
@@ -1468,6 +1483,8 @@ test "an @ first is the switch mode, a $ the run mode, a / the folder mode, and 
     try testing.expectEqual(Mode.folders, modeNamed("folders"));
     try testing.expectEqual(Mode.apps, modeNamed("apps"));
     try testing.expectEqualStrings("git", queryOf("git"));
+    // Every mode has a name, which `--mode` takes back.
+    for (std.enums.values(Mode)) |m| try testing.expectEqual(m, modeNamed(modeName(m)));
 }
 
 test "attention is a glyph in its status colour, the rest muted" {
