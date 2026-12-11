@@ -303,6 +303,20 @@ with tempfile.TemporaryDirectory(prefix='vx-spawn-') as tmp:
         assert ok, ('mcp', source)
         done(named({'program': str(P / 'probe-tool')}, 'pane.split', source['pane']))
         done(source)
+        # {venomx} runs the server's own executable, whatever PATH holds: the
+        # built-in popups use it so a stale venomx on PATH never runs instead.
+        own = d.cli('workspace', 'create', f'--session={s0}', '--program={venomx}', '--argv=["venomx","--version"]',
+                    '--env=[{"name":"PATH","value":"/nonexistent"}]', '--on-exit=keep')
+        # Piped, --version prints one line (`venomx <version> (<commit>)`); on a
+        # terminal it prints a block that starts with `venomx <version>`.
+        version = subprocess.run([EXE, '--version'], capture_output=True, text=True, timeout=TIMEOUT).stdout.split(' (')[0]
+
+        def own_exited():
+            value = d.cli('pane', 'capture', f'--pane={own["pane"]}')
+            return value if value['exited'] else None
+        captured = until(own_exited)
+        assert captured.get('exit_code') == 0 and version in captured['text'], (version, captured)
+        done(own)
         # A relative program is cwd-relative; the usual PATH search rules apply.
         out = outfile(); ok, res, _ = d.call('mcp', 'workspace.create', wc(program='./tool', argv=['-tool', str(out)], cwd=str(C)))
         assert ok and until(lambda: out.exists() and out.read_text().strip()) == 'C'; done(res)

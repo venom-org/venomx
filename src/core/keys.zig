@@ -702,7 +702,8 @@ pub const builtin_json =
     \\  "root": {
     \\    "mod+t": { "do": "open-terminal", "label": "terminal" },
     \\    "mod+p": { "do": "pane.popup", "label": "launchpad", "short": "launchpad", "section": "system",
-    \\      "args": { "preset": "venomx.launchpad", "argv": ["venomx", "launchpad", "--near={pane?}"],
+    \\      "args": { "preset": "venomx.launchpad", "program": "{venomx}", "on_exit": "keep_failed",
+    \\        "argv": ["venomx", "launchpad", "--near={pane?}"],
     \\        "grants": [{ "right": "read", "scope": "config:launchpad" }, { "right": "read", "scope": "server:root" },
     \\          { "right": "spawn", "scope": "session:{popup_session}" }, { "right": "write", "scope": "self" },
     \\          { "right": "write", "scope": "screen:{popup_screen}" }, { "right": "write", "scope": "session:{popup_session}" }] } },
@@ -797,11 +798,13 @@ pub const builtin_json =
     \\    "mod+Q": { "do": "quit", "label": "quit" },
     \\    "mod+escape": { "do": "map lock pass", "label": "lock", "section": "system" },
     \\    "mod+n": { "do": "pane.popup", "label": "notifications", "section": "system",
-    \\      "args": { "scope": "global", "preset": "venomx.notify", "argv": ["venomx", "notify", "center"],
+    \\      "args": { "scope": "global", "preset": "venomx.notify", "program": "{venomx}",
+    \\        "on_exit": "keep_failed", "argv": ["venomx", "notify", "center"],
     \\        "grants": [{ "right": "read", "scope": "server:root" }, { "right": "write", "scope": "notify:root" },
     \\          { "right": "write", "scope": "self" }, { "right": "write", "scope": "screen:{popup_screen}" }] } },
     \\    "mod+,": { "do": "pane.popup", "label": "settings", "section": "system",
-    \\      "args": { "scope": "global", "preset": "venomx.settings", "argv": ["venomx", "settings"],
+    \\      "args": { "scope": "global", "preset": "venomx.settings", "program": "{venomx}",
+    \\        "on_exit": "keep_failed", "argv": ["venomx", "settings"],
     \\        "grants": [{ "right": "admin", "scope": "config:root" }, { "right": "read", "scope": "keys:root" },
     \\          { "right": "write", "scope": "self" }] } }
     \\  },
@@ -2732,6 +2735,18 @@ test "the built-in binds parse, with known actions and no clash" {
         "\x1b[1;4D",
         "\x1b[100;36u",
     }) |b| try testing.expect(!rawKittyDetach(km, b));
+}
+
+test "the built-in popups run the server's own venomx and stay when they fail" {
+    // A stale venomx on PATH would otherwise run in them and exit at once.
+    var popups: usize = 0;
+    for (builtinList()) |b| if (b.target == .do and eq(u8, b.target.do.name, "pane.popup")) {
+        const args = b.target.do.args;
+        try testing.expectEqualStrings("{venomx}", json.str(args, "program").?);
+        try testing.expectEqualStrings("keep_failed", json.str(args, "on_exit").?);
+        popups += 1;
+    };
+    try testing.expectEqual(@as(usize, 3), popups);
 }
 
 test "a shifted key: its shift+ spelling first, unless the character's bind is stronger" {

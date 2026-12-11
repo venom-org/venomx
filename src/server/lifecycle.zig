@@ -400,7 +400,7 @@ extern "c" fn execve(
 
 /// The path the launcher execs to start a server from this very binary.
 /// Linux has `/proc/self/exe`; macOS has no procfs, so ask dyld instead.
-fn selfExe(a: std.mem.Allocator) ![*:0]const u8 {
+pub fn selfExe(a: std.mem.Allocator) ![*:0]const u8 {
     if (@import("builtin").os.tag != .macos) return "/proc/self/exe";
     var size: u32 = 1024;
     while (true) {

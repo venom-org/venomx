@@ -145,7 +145,8 @@ const spawn_params = [_]s.Field{
 const program_param: s.Field = .{
     .name = "program",
     .summary = "File to execute, resolved like argv[0] would be; argv is then passed as given, " ++
-        "so argv[0] may be any name, such as -sh for a login shell; default: argv[0]",
+        "so argv[0] may be any name, such as -sh for a login shell; {venomx}: the server's own " ++
+        "executable, whatever PATH holds (the built-in popups use it); default: argv[0]",
     .type = str,
 };
 
