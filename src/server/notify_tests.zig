@@ -509,13 +509,13 @@ test "a principal cannot set venomx.* or another namespace's segment" {
     const Case = struct { *proto.Connection, []const u8, []const u8, []const u8 };
     const cases = [_]Case{
         .{ &venom, set, "{\"id\":\"venomx.clock\",\"text\":\"x\"}", "denied.namespace" },
-        .{ &venom, set, "{\"id\":\"venom-os.launcher\",\"text\":\"x\"}", "denied.namespace" },
+        .{ &venom, set, "{\"id\":\"venom-os.launchpad\",\"text\":\"x\"}", "denied.namespace" },
         .{ &venom, set, "{\"id\":\"user.x\",\"text\":\"x\"}", "denied.namespace" },
         .{ &venom, set, "{\"id\":\"venom.agents\",\"text\":\"x\",\"bind\":\"daemon\"}", "ok" },
         // Another namespace can neither replace nor clear it.
         .{ &other, set, "{\"id\":\"venom.agents\",\"text\":\"mine now\"}", "denied.namespace" },
         .{ &other, "status.clear", "{\"id\":\"venom.agents\"}", "denied.namespace" },
-        .{ &other, set, "{\"id\":\"venom-os.launcher\",\"text\":\"x\"}", "ok" },
+        .{ &other, set, "{\"id\":\"venom-os.launchpad\",\"text\":\"x\"}", "ok" },
         // The owner's namespace is venomx: built-ins stay reserved, user.* is its own.
         .{ &d.owner, set, "{\"id\":\"venomx.attention\",\"text\":\"x\"}", "denied.namespace" },
         .{ &d.owner, set, "{\"id\":\"venom.agents\",\"text\":\"x\"}", "denied.namespace" },

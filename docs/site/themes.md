@@ -94,7 +94,7 @@ A session tagged `signal=<colour>` draws its signal in that colour instead
 The chrome keeps its colours for a few jobs. The signal marks focus, the
 selected row's bar, the mode chip (`LEADER`, `RESIZE`, `COPY`, `LOCKED`, the
 open surface's name on the key line: capitals on the signal) and nothing
-else; the launcher, settings and the notification centre take the
+else; the launchpad, settings and the notification centre take the
 session's signal too, and follow a change to it while open.
 Status colours go only on glyphs: `●` ok, `▲` warn, `✕` error, `◆`
 info, `○` idle. `danger` means an error, and a critical notification is a

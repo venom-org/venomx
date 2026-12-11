@@ -52,13 +52,13 @@ drawer() {
 
 # The app menu: the first nine installed apps; a digit opens one.
 menu() {
-	apps=$(venomx launcher list --json | rows id | grep '"installed":true' | head -n 9 | field id)
+	apps=$(venomx launchpad list --json | rows id | grep '"installed":true' | head -n 9 | field id)
 	printf '%s\n' "$apps" | awk '{ printf " %d  %s\n", NR, $0 }'
 	printf '\n 1-9 open, any other key closes '
 	stty -icanon -echo min 1
 	key=$(dd bs=1 count=1 2>/dev/null)
 	case $key in [1-9]) id=$(printf '%s\n' "$apps" | sed -n "${key}p") ;; *) exit 0 ;; esac
-	[ -n "$id" ] && venomx launcher run --id "$id" --near "$1" >/dev/null
+	[ -n "$id" ] && venomx launchpad run --id "$id" --near "$1" >/dev/null
 }
 
 case $1 in

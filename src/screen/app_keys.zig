@@ -434,7 +434,7 @@ fn shownPopup(self: *App, args: ?Value) ?*app_mod.Overlay {
 
 /// `screen.run` for this screen: another program asks it to run an action
 /// by name, as if its key were pressed. A popup with the focus (the
-/// launcher, say) hands it to the pane it took the focus from, so the
+/// launchpad, say) hands it to the pane it took the focus from, so the
 /// action lands where the human was.
 pub fn screenRun(self: *App, data: Value) !void {
     const mine = self.screen_id orelse return;

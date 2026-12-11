@@ -1,6 +1,6 @@
-//! `launcher list` and `launcher run`: the app menu's local commands, so a
+//! `launchpad list` and `launchpad run`: the launchpad's local commands, so a
 //! replacement menu (an fzf script, say) reuses its entries, ranking and
-//! history. They compose public verbs: `config.get` for the `launcher`
+//! history. They compose public verbs: `config.get` for the `launchpad`
 //! section, `pane.get` and `session.get` for the working directory,
 //! `pane.open` or `workspace.create` to start the app and
 //! `screen.focus` to move the caller's screens to it. The popup
@@ -11,7 +11,7 @@ const proto = @import("proto");
 const json = proto.json;
 const cfg = @import("cfg");
 const cli = @import("cli");
-const app_menu = @import("model.zig");
+const launchpad = @import("model.zig");
 const switcher = @import("switch_mode.zig");
 const history_mod = @import("history.zig");
 const standalone = @import("../../cli/root.zig").standalone;
@@ -33,7 +33,7 @@ pub const Ctx = struct {
     }
 };
 
-/// Codes `launcher list` and `launcher run` declare; any other server
+/// Codes `launchpad list` and `launchpad run` declare; any other server
 /// error is reported as its class, with the code in `data.code`.
 const declared = [_][]const u8{
     "not_found.entry",
@@ -51,7 +51,7 @@ const declared = [_][]const u8{
 };
 
 pub fn call(ctx: *Ctx, name: []const u8, params: Value) !Outcome {
-    if (std.mem.eql(u8, name, "launcher.list") and
+    if (std.mem.eql(u8, name, "launchpad.list") and
         std.mem.eql(u8, json.str(params, "mode") orelse "apps", "switch"))
         return switchRows(ctx, json.str(params, "query") orelse "");
     var config = switch (try loadConfig(ctx)) {
@@ -63,40 +63,40 @@ pub fn call(ctx: *Ctx, name: []const u8, params: Value) !Outcome {
         .failure => |f| return .{ .failure = f },
     };
     const path = ctx.environ.getPosix("PATH") orelse "";
-    const list = try app_menu.items(ctx.a, &config, known, path);
+    const list = try launchpad.items(ctx.a, &config, known, path);
     var history = try history_mod.load(ctx.a, ctx.environ);
     const now = proto.grants.nowSeconds();
-    if (std.mem.eql(u8, name, "launcher.list")) {
+    if (std.mem.eql(u8, name, "launchpad.list")) {
         const query = json.str(params, "query") orelse "";
         return listed(ctx.a, list, &config, &history, now, query);
     }
     return run(ctx, &config, list, &history, now, params);
 }
 
-pub const Loaded = union(enum) { ok: app_menu.Config, failure: cli.Local.Failure };
+pub const Loaded = union(enum) { ok: launchpad.Config, failure: cli.Local.Failure };
 
 pub fn loadConfig(ctx: *Ctx) !Loaded {
-    const v = try ctx.request("config.get", .{ .key = "launcher" });
+    const v = try ctx.request("config.get", .{ .key = "launchpad" });
     if (errorCode(v) != null) return .{ .failure = daemonFailure(ctx.a, v) };
     const content = okValue(v).?.object.get("content") orelse return .{
         .failure = .{
             .code = "invalid_params.config",
-            .message = "config get returned no launcher section",
+            .message = "config get returned no launchpad section",
         },
     };
     if (content != .string)
         return .{
             .failure = .{
                 .code = "invalid_params.config",
-                .message = "config get returned no launcher section",
+                .message = "config get returned no launchpad section",
             },
         };
-    const config = cfg.json.parse(app_menu.Config, ctx.a, content.string, null) catch |err| {
+    const config = cfg.json.parse(launchpad.Config, ctx.a, content.string, null) catch |err| {
         if (err == error.OutOfMemory) return err;
         return .{
             .failure = .{
                 .code = "invalid_params.config",
-                .message = "the launcher section cannot be read",
+                .message = "the launchpad section cannot be read",
             },
         };
     };
@@ -104,15 +104,15 @@ pub fn loadConfig(ctx: *Ctx) !Loaded {
 }
 
 pub const CatalogueLoaded = union(enum) {
-    ok: []const app_menu.catalogue.App,
+    ok: []const launchpad.catalogue.App,
     failure: cli.Local.Failure,
 };
 
 /// The catalogue file (`catalogue.zig`); none read when
-/// `launcher.sources` leaves it out.
-pub fn loadCatalogue(ctx: *Ctx, config: *const app_menu.Config) !CatalogueLoaded {
+/// `launchpad.sources` leaves it out.
+pub fn loadCatalogue(ctx: *Ctx, config: *const launchpad.Config) !CatalogueLoaded {
     if (!config.has(.catalogue)) return .{ .ok = &.{} };
-    return switch (try app_menu.catalogue.load(ctx.a, ctx.environ)) {
+    return switch (try launchpad.catalogue.load(ctx.a, ctx.environ)) {
         .ok => |x| .{ .ok = x },
         .failure => |why| .{ .failure = .{ .code = "invalid_params.config", .message = why } },
     };
@@ -126,7 +126,7 @@ const ListedItem = struct {
     installed: bool,
     argv: []const []const u8,
     description: ?[]const u8 = null,
-    layer: ?app_menu.Layer = null,
+    layer: ?launchpad.Layer = null,
     workspace: ?[]const u8 = null,
     launches: ?u32 = null,
     last_launch: ?i64 = null,
@@ -134,13 +134,13 @@ const ListedItem = struct {
 
 fn listed(
     a: std.mem.Allocator,
-    list: []const app_menu.Item,
-    config: *const app_menu.Config,
+    list: []const launchpad.Item,
+    config: *const launchpad.Config,
     history: *const history_mod.History,
     now: i64,
     query: []const u8,
 ) !Outcome {
-    const ranked = try app_menu.rank(
+    const ranked = try launchpad.rank(
         a,
         list,
         if (config.has(.recent)) history else null,
@@ -186,7 +186,7 @@ const SwitchRow = struct {
     focus: ?[]const u8,
 };
 
-/// `launcher list --mode switch`: the switch mode's rows, best first, and
+/// `launchpad list --mode switch`: the switch mode's rows, best first, and
 /// where the caller runs.
 fn switchRows(ctx: *Ctx, query: []const u8) !Outcome {
     const a = ctx.a;
@@ -226,8 +226,8 @@ fn switchRows(ctx: *Ctx, query: []const u8) !Outcome {
 
 fn run(
     ctx: *Ctx,
-    config: *const app_menu.Config,
-    list: []const app_menu.Item,
+    config: *const launchpad.Config,
+    list: []const launchpad.Item,
     history: *history_mod.History,
     now: i64,
     params: Value,
@@ -276,16 +276,16 @@ pub const Request = struct {
 /// app whose program is not on PATH starts nothing.
 pub fn launch(
     ctx: *Ctx,
-    config: *const app_menu.Config,
-    list: []const app_menu.Item,
+    config: *const launchpad.Config,
+    list: []const launchpad.Item,
     history: *history_mod.History,
     now: i64,
     req: Request,
 ) !Outcome {
     const a = ctx.a;
-    const item = app_menu.find(list, req.id) orelse return failure(
+    const item = launchpad.find(list, req.id) orelse return failure(
         "not_found.entry",
-        "no launcher entry has this id (see launcher list)",
+        "no launchpad entry has this id (see launchpad list)",
     );
     if (!item.installed) {
         const message = try std.fmt.allocPrint(
@@ -301,7 +301,7 @@ pub fn launch(
             },
         };
     }
-    const entry: app_menu.Entry = if (item.entry) |e| e.* else .{ .name = item.id };
+    const entry: launchpad.Entry = if (item.entry) |e| e.* else .{ .name = item.id };
     const outcome = try start(ctx, config, item.id, null, item.argv, entry, req, true);
     if (outcome == .result and config.history > 0) {
         try history.record(a, item.id, now);
@@ -312,17 +312,17 @@ pub fn launch(
 }
 
 /// Runs the command line `text` through the user's shell (`$SHELL -c`,
-/// else the login shell, else /bin/sh) in launcher.cwd, placed as an app,
+/// else the login shell, else /bin/sh) in launchpad.cwd, placed as an app,
 /// in a pane that stays when it exits so its output can be read. Its `app`
 /// tag is the program it names; it is not recorded in the history.
 pub fn runCommand(
     ctx: *Ctx,
-    config: *const app_menu.Config,
+    config: *const launchpad.Config,
     text: []const u8,
     req: Request,
 ) !Outcome {
     const a = ctx.a;
-    const cmd = app_menu.Command.of(text);
+    const cmd = launchpad.Command.of(text);
     if (cmd.text.len == 0) return failure("invalid_params.target", "nothing to run");
     const shell = try standalone.defaultShell(a, ctx.environ);
     const argv = try a.dupe([]const u8, &.{ shell, "-c", cmd.text });
@@ -347,7 +347,7 @@ pub fn runCommand(
 /// history.
 pub fn openShell(
     ctx: *Ctx,
-    config: *const app_menu.Config,
+    config: *const launchpad.Config,
     dir: []const u8,
     req: Request,
 ) !Outcome {
@@ -371,11 +371,11 @@ pub fn openShell(
 /// the entry's on_exit.
 fn start(
     ctx: *Ctx,
-    config: *const app_menu.Config,
+    config: *const launchpad.Config,
     id: []const u8,
     program: ?[]const u8,
     argv: []const []const u8,
-    entry: app_menu.Entry,
+    entry: launchpad.Entry,
     req: Request,
     rules_first: bool,
 ) !Outcome {
@@ -391,15 +391,15 @@ fn start(
         .failure => |f| if (near != null) return .{ .failure = f } else null,
     } else null;
 
-    // The working directory: the entry's mode, else launcher.cwd.
-    var places: app_menu.Places = .{ .home = ctx.environ.getPosix("HOME") };
+    // The working directory: the entry's mode, else launchpad.cwd.
+    var places: launchpad.Places = .{ .home = ctx.environ.getPosix("HOME") };
     const mode = entry.cwd orelse config.cwd;
     if (ref) |r| {
         places.focused = r.cwd;
         if (places.focused == null or std.mem.eql(u8, mode, "session"))
             places.root = try sessionRoot(ctx, r.session);
     }
-    const cwd = try app_menu.resolveCwd(a, mode, places);
+    const cwd = try launchpad.resolveCwd(a, mode, places);
 
     var open: std.json.ObjectMap = .empty;
     try open.put(a, "argv", try strings(a, argv));
@@ -413,7 +413,7 @@ fn start(
             try pair.put(
                 a,
                 "value",
-                .{ .string = (try app_menu.expand(a, e.value, places.home)) orelse e.value },
+                .{ .string = (try launchpad.expand(a, e.value, places.home)) orelse e.value },
             );
             try env.append(.{ .object = pair });
         }

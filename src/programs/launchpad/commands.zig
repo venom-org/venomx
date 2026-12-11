@@ -1,4 +1,4 @@
-//! The app menu's command mode (`>`): the screen's key actions and
+//! The launchpad's command mode (`>`): the screen's key actions and
 //! venomx's verbs, the list the `:` prompt offers, named and matched the
 //! same way. An action (`zoom`, `pane-to-workspace 3`, `focus --when
 //! app=tasks`) runs in the screen that shows the menu: `screen.run` from

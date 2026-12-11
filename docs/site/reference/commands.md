@@ -756,11 +756,11 @@ Result: object {}
 | `denied.capture` | 4 | capture from a pane other than the caller's own, or one that is not a popup a key opened |
 | `invalid_params.pane` | 2 | The caller runs in no pane and gave none |
 
-### `venomx launcher list`
+### `venomx launchpad list`
 
-List the app menu's apps, best first: the launcher.entries of the config and, when their program is on PATH, a small catalogue of known terminal apps (launcher.sources picks them; the first launcher-catalogue.json in $XDG\_CONFIG\_HOME/venomx, then venomx/ in $XDG\_CONFIG\_DIRS, replaces the built-in one). A query ranks them by a fuzzy match over name, keywords and program, plus a boost for apps launched often and lately (the history in $XDG\_STATE\_HOME/venomx/launcher-history); with no query they come by that history, then in config order. Apps whose program is not on PATH come last, with installed=false. Reads the config from the running server. With --mode switch it lists the switch mode's rows instead (rows and here, not items): every session the caller may read, each followed by its workspaces in number order and their panes, best first for a query, so a replacement menu can move there with screen.show, screen.focus or screen.switch.
+List the launchpad's apps, best first: the launchpad.entries of the config and, when their program is on PATH, a small catalogue of known terminal apps (launchpad.sources picks them; the first launchpad-catalogue.json in $XDG\_CONFIG\_HOME/venomx, then venomx/ in $XDG\_CONFIG\_DIRS, replaces the built-in one). A query ranks them by a fuzzy match over name, keywords and program, plus a boost for apps launched often and lately (the history in $XDG\_STATE\_HOME/venomx/launchpad-history); with no query they come by that history, then in config order. Apps whose program is not on PATH come last, with installed=false. Reads the config from the running server. With --mode switch it lists the switch mode's rows instead (rows and here, not items): every session the caller may read, each followed by its workspaces in number order and their panes, best first for a query, so a replacement menu can move there with screen.show, screen.focus or screen.switch.
 
-- Wire name: `launcher.list`
+- Wire name: `launchpad.list`
 - MCP tool: none (local command)
 - Grant: `none`
 - Exit status: standard error mapping
@@ -778,7 +778,7 @@ Result: object { rows: array of object { kind: string (one of: session, workspac
 | `not_found.pane` | 3 | The --near pane does not exist |
 | `not_found.session` | 3 | The session is gone |
 | `not_found.workspace` | 3 | No such workspace |
-| `invalid_params.config` | 2 | The launcher config section cannot be read |
+| `invalid_params.config` | 2 | The launchpad config section cannot be read |
 | `invalid_params.target` | 2 | No session to open in: no reference pane, workspace, ticket or screen |
 | `denied.read` | 4 | The caller cannot read the config or panes |
 | `denied.spawn` | 4 | The caller (or the ticket's screen) cannot start the app there |
@@ -787,11 +787,11 @@ Result: object { rows: array of object { kind: string (one of: session, workspac
 | `unavailable.cwd` | 6 | The working directory cannot be entered |
 | `not_found.cwd` | 3 | The working directory does not exist |
 
-### `venomx launcher menu`
+### `venomx launchpad menu`
 
-The app menu (bare \`venomx launcher\` runs it too): a small full-screen program for a popup (the built-in mod+p bind opens it in a popup with the venomx.launcher float preset). Type to filter the apps of launcher list; up and down (or ctrl+p, ctrl+n) pick one. enter opens it beside the reference pane and focuses it, ctrl+v to its right, ctrl+s below it, ctrl+f as a float, ctrl+t in a new workspace, ctrl+g stashed; ctrl+o opens it and keeps the menu open. shift+delete forgets the picked app's launches. esc closes. A failed launch keeps the menu open with the reason. A query that starts with $ is the run mode: enter runs the typed command line through $SHELL -c beside the reference pane, in a pane that stays when it exits, and the list offers the programs on PATH for its first word; in the apps mode, enter on a query no app matches runs it the same way. tab cycles the apps, switch, run, folder and command modes; --mode run, folders and commands start in those, as a query that starts with $, / or \> does. A query that starts with \> is the command mode: the screen's actions and the verbs, as the command prompt lists them; enter runs an action in the screen showing the menu (screen.run from its own pane: zoom, pane-to-workspace 3) and sends a verb line (--flag value; pane, workspace and session default to the reference pane's) with the menu's rights. A query that starts with @ (--mode switch starts there) is the switch mode: every session the menu may read, each followed by its workspaces in number order and their panes (app, title, cwd), with attention and the screens showing each workspace. enter moves the screen showing the menu there: screen.show or screen.focus in its own session; to another session every screen of its session switches too (screen.switch with all), and to another session's workspace or pane this screen lands there and the others switch too, in one call (screen.switch with workspace and all, or screen.focus with all). launcher list --mode switch lists the same rows. ctrl+x closes the picked session, workspace (with every pane in it) or pane, after a y, where the menu holds write (the built-in bind: its own session). It uses public verbs only (as launcher run does), so another program can replace it.
+The launchpad (bare \`venomx launchpad\` runs it too): a small full-screen program for a popup (the built-in mod+p bind opens it in a popup with the venomx.launchpad float preset). Type to filter the apps of launchpad list; up and down (or ctrl+p, ctrl+n) pick one. enter opens it beside the reference pane and focuses it, ctrl+v to its right, ctrl+s below it, ctrl+f as a float, ctrl+t in a new workspace, ctrl+g stashed; ctrl+o opens it and keeps the menu open. shift+delete forgets the picked app's launches. esc closes. A failed launch keeps the menu open with the reason. A query that starts with $ is the run mode: enter runs the typed command line through $SHELL -c beside the reference pane, in a pane that stays when it exits, and the list offers the programs on PATH for its first word; in the apps mode, enter on a query no app matches runs it the same way. tab cycles the apps, switch, run, folder and command modes; --mode run, folders and commands start in those, as a query that starts with $, / or \> does. A query that starts with \> is the command mode: the screen's actions and the verbs, as the command prompt lists them; enter runs an action in the screen showing the menu (screen.run from its own pane: zoom, pane-to-workspace 3) and sends a verb line (--flag value; pane, workspace and session default to the reference pane's) with the menu's rights. A query that starts with @ (--mode switch starts there) is the switch mode: every session the menu may read, each followed by its workspaces in number order and their panes (app, title, cwd), with attention and the screens showing each workspace. enter moves the screen showing the menu there: screen.show or screen.focus in its own session; to another session every screen of its session switches too (screen.switch with all), and to another session's workspace or pane this screen lands there and the others switch too, in one call (screen.switch with workspace and all, or screen.focus with all). launchpad list --mode switch lists the same rows. ctrl+x closes the picked session, workspace (with every pane in it) or pane, after a y, where the menu holds write (the built-in bind: its own session). It uses public verbs only (as launchpad run does), so another program can replace it.
 
-- Wire name: `launcher.menu`
+- Wire name: `launchpad.menu`
 - MCP tool: none (local command)
 - Grant: `none`
 - Exit status: standard error mapping
@@ -810,7 +810,7 @@ Result: object {}
 | `not_found.pane` | 3 | The --near pane does not exist |
 | `not_found.session` | 3 | The session is gone |
 | `not_found.workspace` | 3 | No such workspace |
-| `invalid_params.config` | 2 | The launcher config section cannot be read |
+| `invalid_params.config` | 2 | The launchpad config section cannot be read |
 | `invalid_params.target` | 2 | No session to open in: no reference pane, workspace, ticket or screen |
 | `denied.read` | 4 | The caller cannot read the config or panes |
 | `denied.spawn` | 4 | The caller (or the ticket's screen) cannot start the app there |
@@ -819,18 +819,18 @@ Result: object {}
 | `unavailable.cwd` | 6 | The working directory cannot be entered |
 | `not_found.cwd` | 3 | The working directory does not exist |
 
-### `venomx launcher run`
+### `venomx launchpad run`
 
-Launch an app of the app menu by id (\`venomx launcher run \<id\>\` works too), record the launch in the history and move the caller's screens to it (screen.focus from the caller's pane, else from --near). The working directory is the entry's cwd, else launcher.cwd: focused (the reference pane's reported cwd, else its session's root tag, else $HOME), session (the root tag, else $HOME), home, or a path; never the server's. The reference pane is --near, else the caller's own pane ($VENOMX\_PANE). It opens with pane.open (a new workspace without a ticket: workspace.create) and rules\_first: --layer, --workspace, --stashed and the entry's layer, float and workspace beat the server's placement rules, and a matching rule's layer, float, workspace, screen and on\_exit beat the rest. Else the app opens next to the reference pane, splitting a live tile on the --split side; --split none opens in the reference pane's workspace. An app whose program is not on PATH starts nothing (unavailable.spawn, reason not\_found). on\_exit is a matching rule's, else the entry's, else launcher.on\_exit (keep\_failed: the pane stays only when the app fails).
+Launch an app of the launchpad by id (\`venomx launchpad run \<id\>\` works too), record the launch in the history and move the caller's screens to it (screen.focus from the caller's pane, else from --near). The working directory is the entry's cwd, else launchpad.cwd: focused (the reference pane's reported cwd, else its session's root tag, else $HOME), session (the root tag, else $HOME), home, or a path; never the server's. The reference pane is --near, else the caller's own pane ($VENOMX\_PANE). It opens with pane.open (a new workspace without a ticket: workspace.create) and rules\_first: --layer, --workspace, --stashed and the entry's layer, float and workspace beat the server's placement rules, and a matching rule's layer, float, workspace, screen and on\_exit beat the rest. Else the app opens next to the reference pane, splitting a live tile on the --split side; --split none opens in the reference pane's workspace. An app whose program is not on PATH starts nothing (unavailable.spawn, reason not\_found). on\_exit is a matching rule's, else the entry's, else launchpad.on\_exit (keep\_failed: the pane stays only when the app fails).
 
-- Wire name: `launcher.run`
+- Wire name: `launchpad.run`
 - MCP tool: none (local command)
 - Grant: `none`
 - Exit status: standard error mapping
 
 | Flag | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `--id` | string | yes |  | The app's id, from launcher list |
+| `--id` | string | yes |  | The app's id, from launchpad list |
 | `--layer` | string (one of: tile, float) | no |  | tile or float; default: the entry's, else the server's rules |
 | `--workspace` | string | no |  | Workspace ID, number or name; default: the entry's, else the reference pane's |
 | `--stashed` | boolean | no | false | Start it stashed (hidden, running); focus does not move |
@@ -846,7 +846,7 @@ Result: object { id: string (required), pane: string (required), workspace: stri
 | `not_found.pane` | 3 | The --near pane does not exist |
 | `not_found.session` | 3 | The session is gone |
 | `not_found.workspace` | 3 | No such workspace |
-| `invalid_params.config` | 2 | The launcher config section cannot be read |
+| `invalid_params.config` | 2 | The launchpad config section cannot be read |
 | `invalid_params.target` | 2 | No session to open in: no reference pane, workspace, ticket or screen |
 | `denied.read` | 4 | The caller cannot read the config or panes |
 | `denied.spawn` | 4 | The caller (or the ticket's screen) cannot start the app there |
@@ -1463,7 +1463,7 @@ Result: object { pane: string (required), workspace: string (required), session:
 
 ### `venomx pane open`
 
-Start an app and let the server place it, running argv directly (no shell) like pane.split. The session is the session param, the pane param's, the workspace param's, the caller's pane's, or the most recently active screen's. The workspace is the pane param's, the near match's, the workspace param (an ID, a number or a name in the session; a number or name is created when missing), the caller pane's, the one the session's most recently active screen shows, the session's lowest, or a new one. Without overrides the pane tiles: it splits the pane param (a live tile) or the near match, else the workspace's largest tiled pane, on axis, else along its longer side (a cell counts as twice as tall as wide), the new pane second. The first matching config rule (rules) sets each of layer, float, workspace, screen and stashed the call does not give (a workspace, screen, pane or near param drops the rule's workspace and screen; a rule's screen, while connected and showing the session, beats its workspace); layer, float and stashed override the placement. The pane and workspace params are alternatives: giving both fails with invalid\_params, before anything starts, unless rules\_first. With rules\_first, the pane and on\_exit params are the caller's defaults: a matching rule's workspace or screen beats pane, and its on\_exit beats on\_exit (a launcher passes them so).
+Start an app and let the server place it, running argv directly (no shell) like pane.split. The session is the session param, the pane param's, the workspace param's, the caller's pane's, or the most recently active screen's. The workspace is the pane param's, the near match's, the workspace param (an ID, a number or a name in the session; a number or name is created when missing), the caller pane's, the one the session's most recently active screen shows, the session's lowest, or a new one. Without overrides the pane tiles: it splits the pane param (a live tile) or the near match, else the workspace's largest tiled pane, on axis, else along its longer side (a cell counts as twice as tall as wide), the new pane second. The first matching config rule (rules) sets each of layer, float, workspace, screen and stashed the call does not give (a workspace, screen, pane or near param drops the rule's workspace and screen; a rule's screen, while connected and showing the session, beats its workspace); layer, float and stashed override the placement. The pane and workspace params are alternatives: giving both fails with invalid\_params, before anything starts, unless rules\_first. With rules\_first, the pane and on\_exit params are the caller's defaults: a matching rule's workspace or screen beats pane, and its on\_exit beats on\_exit (a launchpad passes them so).
 
 - Wire name: `pane.open`
 - MCP tool: `pane_dopen`

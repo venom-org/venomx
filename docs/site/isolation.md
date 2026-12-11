@@ -209,7 +209,7 @@ Three ways stay open to every app:
 A popup a key opened on a screen launches for that screen while it runs:
 the panes its program opens belong to the screen and outlive the popup.
 They get the screen's default pane grants, and only when the popup holds
-each of those grants itself (see [The bind](launcher.md#the-bind)).
+each of those grants itself (see [The bind](launchpad.md#the-bind)).
 
 Since `screen.hello` needs write on `server:root`, with isolation on
 `venomx attach` run inside a pane with that pane's own token is refused it:

@@ -72,7 +72,7 @@ specific bind (one with a `when` filter) first. When the program in the focused
 pane names the keys it reads itself (`keys hint`, or `keys.app.<id>.hints`
 in the config), those come first, under its name (the pane's `app` tag).
 Both end with the `root` keys, the most used first (`alt+t terminal`,
-`alt+p launch an app`, `alt+q close pane`, `alt+/ every key`). While the which-key
+`alt+p launchpad`, `alt+q close pane`, `alt+/ every key`). While the which-key
 menu, copy mode, the command prompt, a picker or a confirm box is open, it
 shows that one's name in capitals and its keys instead (`SESSIONS enter go ·
 …`, `STOP y stop · esc keep`). The which-key menu already lists its keys,
@@ -106,8 +106,10 @@ on the raised ground, in the signal colour while it has the focus and in the
 rule colour otherwise, with one cell of padding inside. Its top line holds
 only the surface's name on the left and a count or a state on the right:
 `╭─ sessions ──── 3 ─╮`, `2 of 3` while a filter leaves some out. A popup is
-named by its preset or `--title` (the app menu is `apps`), else by its
-pane's title, never by a pane ID, and shows its `note` tag on the right. The
+named by its preset or `--title`, else by the mode its program sets in its
+`mode` tag (the launchpad's `apps`, `switch`, `run`, `folders` or
+`commands`), else by its pane's title, never by a pane ID, and shows its
+`note` tag on the right. The
 menu, pickers, the prompt, confirms, rename and popups dim what is behind
 them; floats and toasts do not. Pickers take half the width and height of
 the pane area (all of it under 100 columns); confirms and the rename and new-session boxes are

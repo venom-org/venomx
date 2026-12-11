@@ -113,7 +113,7 @@ All in `root`, shown with `mod` as `alt`:
 | `alt+w`, then `w` / `r` / `n` / `x` | `workspace-picker` / `rename-workspace` / `new-workspace` / `close-workspace` | Pick a workspace from a list (`1`-`9` go to one, `ctrl+r` renames the selected one, `ctrl+x` twice closes it), rename the current one (`enter` renames, `esc` cancels), new workspace, close the workspace |
 | `alt+w`, then `s` / `1`-`9` | `swap-screens` / `workspace-here` | Exchange workspaces with the next screen; bring workspace n to this screen |
 | `alt+s`, then `s` / `r` / `n` / `x` / `d` | `session-picker` / `rename-session` / `new-session` / `close-session` / `detach` | Pick a session from a list and switch every screen of this session to it (`alt+enter`: this screen only; `ctrl+r` renames the selected one, `ctrl+x` closes it, `ctrl+n` makes a new one), rename the current session, a new session with a shell that this screen switches to, close the session (one with panes asks first: `y` closes, `esc` keeps), detach |
-| `alt+s`, then `N` | `new-session-options` | A new session, after a box asks for its name and the working directory of its shell. The directory starts as the focused pane's, and `~` starts at your home. `tab` (or `up` / `down`) moves between the two lines, `enter` makes the session and switches this screen to it, `esc` cancels. A directory that is not absolute is refused in the box. One the server cannot enter is refused too, and no session is made. The session is tagged `root` with the directory, as the app menu's folder sessions are. An empty name or directory keeps the `new-session` defaults |
+| `alt+s`, then `N` | `new-session-options` | A new session, after a box asks for its name and the working directory of its shell. The directory starts as the focused pane's, and `~` starts at your home. `tab` (or `up` / `down`) moves between the two lines, `enter` makes the session and switches this screen to it, `esc` cancels. A directory that is not absolute is refused in the box. One the server cannot enter is refused too, and no session is made. The session is tagged `root` with the directory, as the launchpad's folder sessions are. An empty name or directory keeps the `new-session` defaults |
 | `alt+e`, then `h` / `l` (or `←` / `→`) | `toggle-left-drawer` / `toggle-right-drawer` | Open or close the session's left / right [drawer](desktops.md#drawers-and-popups) on this screen: opened it takes the focus, closed the focus goes back. With no drawer on that side, your shell starts in one, where the focused pane's program is; `exit` empties the slot again. A drawer a program set there is opened and closed, never replaced |
 | `alt+D` | `detach` | Detach this screen in one key, as `alt+s d` does; also in a [raw attach](#raw-attach) |
 | `alt+n` | `pane.popup` | The [notification centre](notifications.md#the-notification-centre) |
@@ -121,7 +121,7 @@ All in `root`, shown with `mod` as `alt`:
 | `alt+;` | `command-prompt` | Type a command name |
 | `alt+Q` | `quit` | Stop venomx: every pane ends and every screen detaches. While panes run it asks first (`y` stops, `esc` keeps). Needs admin: every screen has it unless [isolation](isolation.md) is on, then only the owner's |
 | `alt+escape` | `map lock pass` | [Lock mode](#lock-mode) |
-| `alt+p` | `pane.popup` | The [app menu](launcher.md) |
+| `alt+p` | `pane.popup` | The [launchpad](launchpad.md) |
 | `alt+/` | `all-keys` | Searchable list of every key |
 
 A default key no longer reaches the pane. If your shell or editor needs
@@ -286,7 +286,7 @@ A bind whose placeholder has no value does not run, and the status line says
 which one. Add `?` to make one optional: `{pane?}`, `{workspace?}`,
 `{session?}`. Without a value, an argv element that is the placeholder, or
 `--flag={pane?}`, is dropped, and so is an `args` member whose value is one;
-with a value it is filled in (`--near=p3`). The app menu's `mod+p` passes
+with a value it is filled in (`--near=p3`). The launchpad's `mod+p` passes
 `--near={pane?}`, so on an empty workspace it opens the app as the
 workspace's first pane.
 

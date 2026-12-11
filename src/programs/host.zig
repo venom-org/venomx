@@ -1,4 +1,4 @@
-//! The bottom layer the built-in programs (the launcher, the notification
+//! The bottom layer the built-in programs (the launchpad, the notification
 //! centre, settings) share: blocking requests on their server connection,
 //! the event subscription and its pump, the idle wait on the terminal and
 //! the server together, the session's signal theme, and the key hints and

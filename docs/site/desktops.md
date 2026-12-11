@@ -130,7 +130,7 @@ venomx drawer resize --session s0 --slot left --width 40%
 **Popups** are floats over a screen. A popup opened with a screen's ticket
 shows on that screen and closes when its program exits; while it runs, the
 panes it opens belong to that screen and outlive it (see
-[The app menu](launcher.md#the-bind)). With `--scope global` a popup belongs
+[The launchpad](launchpad.md#the-bind)). With `--scope global` a popup belongs
 to no session: every screen can show or hide it (`popup toggle`), and it
 runs while hidden. A menu that opens apps should be a screen popup; a
 long-lived tool you summon from anywhere, a global one.
@@ -263,8 +263,8 @@ server. The script, from the top:
      notification that names the app and points at the pane
      (`notify post --subject`).
 7. **The app menu.** The popup lists the first nine installed apps from
-   `launcher list --json` and opens the one whose digit you press with
-   `launcher run`. The popup launches for your screen, so the app outlives
+   `launchpad list --json` and opens the one whose digit you press with
+   `launchpad run`. The popup launches for your screen, so the app outlives
    it; htop opens as a float through the rule.
 8. **On the way out** (an exit or a signal) it unregisters its keys and
    clears its rule. With isolation on the server drops its keys anyway

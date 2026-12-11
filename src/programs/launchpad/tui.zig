@@ -1,10 +1,10 @@
-//! `venomx launcher`: the app menu as a small full-screen program, meant
-//! for a popup (the `venomx.launcher` float preset). An input line, a
-//! fixed-height list of the apps `launcher list` ranks, and a line that
+//! `venomx launchpad`: the launchpad as a small full-screen program, meant
+//! for a popup (the `venomx.launchpad` float preset). An input line, a
+//! fixed-height list of the apps `launchpad list` ranks, and a line that
 //! says where the app opens and the modified enters that open it elsewhere,
 //! or why a launch failed. Its other keys are on the screen's key line
 //! (`keys.hint`). It launches
-//! through the same `launch` as `launcher run`, so it uses public verbs only
+//! through the same `launch` as `launchpad run`, so it uses public verbs only
 //! and another program can replace it. A query that starts with `@` (or
 //! `tab`, or `--mode switch`) is the switch mode: sessions, workspaces and
 //! panes to go to or close (`switch_mode.zig`). One that starts with `$`
@@ -21,7 +21,7 @@ const proto = @import("proto");
 const cli = @import("cli");
 const term = @import("venom-term");
 const w = term.widgets;
-const app_menu = @import("model.zig");
+const launchpad = @import("model.zig");
 const history_mod = @import("history.zig");
 const menu_cli = @import("cli.zig");
 const switcher = @import("switch_mode.zig");
@@ -119,7 +119,7 @@ pub fn marks(name: []const u8, query: []const u8, out: []bool) void {
 }
 
 /// The hint at a row's right end: `not installed`, `float`, `to <ws>`.
-pub fn hint(a: std.mem.Allocator, item: app_menu.Item) ![]const u8 {
+pub fn hint(a: std.mem.Allocator, item: launchpad.Item) ![]const u8 {
     if (!item.installed) return "not installed";
     const e = item.entry orelse return "";
     if (e.workspace) |ws| return std.fmt.allocPrint(a, "to {s}", .{ws});
@@ -152,6 +152,18 @@ pub fn modeNamed(name: []const u8) Mode {
     return .apps;
 }
 
+/// The mode's name, as `--mode` takes it and as the pane's `mode` tag
+/// gives it.
+pub fn modeName(m: Mode) []const u8 {
+    return switch (m) {
+        .apps => "apps",
+        .switch_ => "switch",
+        .run => "run",
+        .folders => "folders",
+        .commands => "commands",
+    };
+}
+
 /// The query without its mode prefix.
 pub fn queryOf(text: []const u8) []const u8 {
     return if (modeOf(text) == .apps) text else text[1..];
@@ -172,14 +184,14 @@ pub fn nextMode(a: std.mem.Allocator, text: []const u8) ![]const u8 {
 const State = struct {
     ctx: *menu_cli.Ctx,
     io: std.Io,
-    config: app_menu.Config,
-    list: []const app_menu.Item,
+    config: launchpad.Config,
+    list: []const launchpad.Item,
     history: history_mod.History,
     near: ?[]const u8,
     /// Where apps open, for the bottom line.
     beside: []const u8 = "",
     input: w.TextInput,
-    ranked: []app_menu.Ranked = &.{},
+    ranked: []launchpad.Ranked = &.{},
     selected: usize = 0,
     top: usize = 0,
     /// The last launch's failure, else what it did (`ctrl+o`).
@@ -252,9 +264,9 @@ const State = struct {
         if (self.mode() == .run) {
             if (self.programs == null) {
                 const path = self.ctx.environ.getPosix("PATH") orelse "";
-                self.programs = try app_menu.programs(self.ctx.a, self.io, path);
+                self.programs = try launchpad.programs(self.ctx.a, self.io, path);
             }
-            self.run_rows = try app_menu.rankPrograms(
+            self.run_rows = try launchpad.rankPrograms(
                 self.rank_arena.allocator(),
                 self.programs.?,
                 self.command().word,
@@ -268,7 +280,7 @@ const State = struct {
         else
             null;
 
-        self.ranked = try app_menu.rank(
+        self.ranked = try launchpad.rank(
             self.rank_arena.allocator(),
             self.list,
             history,
@@ -313,7 +325,7 @@ const State = struct {
         return self.folders.?[self.folder_rows[self.selected]];
     }
 
-    fn picked(self: *const State) ?app_menu.Item {
+    fn picked(self: *const State) ?launchpad.Item {
         if (self.ranked.len == 0) return null;
         return self.list[self.ranked[self.selected].index];
     }
@@ -333,7 +345,7 @@ const State = struct {
         };
     }
 
-    fn command(self: *const State) app_menu.Command {
+    fn command(self: *const State) launchpad.Command {
         return .of(self.query());
     }
 
@@ -382,6 +394,11 @@ pub fn run(
     near: ?[]const u8,
     mode: Mode,
 ) !Outcome {
+    // The popup's frame is titled by the mode tag: set it before the reads
+    // below, so the frame does not show the pane's name meanwhile.
+    const first_tag = modeName(mode);
+    tagMode(ctx, first_tag) catch {};
+
     const config = switch (try menu_cli.loadConfig(ctx)) {
         .ok => |x| x,
         .failure => |f| return .{ .failure = f },
@@ -395,9 +412,10 @@ pub fn run(
         .ctx = ctx,
         .io = io,
         .config = config,
-        .list = try app_menu.items(ctx.a, &config, known, path),
+        .list = try launchpad.items(ctx.a, &config, known, path),
         .history = try history_mod.load(ctx.a, ctx.environ),
         .near = near,
+        .mode_tag = first_tag,
         .input = .init(gpa, .{ .placeholder = "type to filter apps" }),
         .rank_arena = .init(gpa),
         .world_arena = .init(gpa),
@@ -527,7 +545,7 @@ pub fn run(
 /// matches it; true when the menu should close.
 fn launch(state: *State, how: How) !bool {
     const item = state.picked() orelse {
-        if (app_menu.Command.of(state.query()).text.len > 0)
+        if (launchpad.Command.of(state.query()).text.len > 0)
             return runText(state, state.query(), how);
         state.err = "no app matches";
         return false;
@@ -551,7 +569,7 @@ fn runText(state: *State, text: []const u8, how: How) !bool {
         text,
         request(state, text, how),
     );
-    return launched(state, outcome, app_menu.Command.of(text).text, how);
+    return launched(state, outcome, launchpad.Command.of(text).text, how);
 }
 
 fn request(state: *const State, id: []const u8, how: How) menu_cli.Request {
@@ -599,7 +617,7 @@ fn openFolder(state: *State, how: How) !bool {
     const folder = state.pickedFolder() orelse {
         state.err = if (state.folders) |x|
             (if (x.len == 0)
-                "no folders: add launcher.folders to the config"
+                "no folders: add launchpad.folders to the config"
             else
                 "nothing matches")
         else
@@ -811,9 +829,9 @@ const confirm_hints = [_]Hint{
     .{ .key = "escape", .label = "keep" },
 };
 
-/// Names the menu's keys on the screen's key line (`keys.hint`) and, in
-/// the switch, run, folder and command modes, the mode (its pane's `mode` tag), when they
-/// change. Only in a venomx pane; a failure is ignored (the menu works
+/// Names the menu's keys on the screen's key line (`keys.hint`) and the
+/// mode (its pane's `mode` tag, which also titles the popup's frame), when
+/// they change. Only in a venomx pane; a failure is ignored (the menu works
 /// without them).
 fn declare(state: *State) !void {
     const pane = state.ctx.environ.getPosix("VENOMX_PANE") orelse return;
@@ -838,19 +856,16 @@ fn declare(state: *State) !void {
     };
 
     try state.ctx.call.hint(pane, hints, false);
-    const tag: ?[]const u8 = switch (now) {
-        .apps => null,
-        .run => "run",
-        .folders => "folders",
-        .commands => "commands",
-        .switch_, .switch_closable, .confirm => "switch",
-    };
-
-    const was = state.mode_tag;
-    if (was == null and tag == null) return;
-    if (was != null and tag != null and std.mem.eql(u8, was.?, tag.?)) return;
+    const tag = modeName(state.mode());
+    if (state.mode_tag) |was| if (std.mem.eql(u8, was, tag)) return;
     state.mode_tag = tag;
     try state.ctx.call.tag(pane, "mode", tag);
+}
+
+/// Sets the pane's `mode` tag to `tag`; only in a venomx pane.
+fn tagMode(ctx: *menu_cli.Ctx, tag: []const u8) !void {
+    const pane = ctx.environ.getPosix("VENOMX_PANE") orelse return;
+    try ctx.call.tag(pane, "mode", tag);
 }
 
 fn listRows(s: *const Surface) usize {
@@ -920,7 +935,7 @@ fn draw(state: *State, s: *Surface) !void {
             const none = if (state.folders == null)
                 ""
             else if (all.len == 0)
-                "no folders: add launcher.folders to the config"
+                "no folders: add launchpad.folders to the config"
             else
                 "nothing matches";
             _ = try w.text.drawText(s, 2, 1, cols -| 2, none, .faint, theme, .{});
@@ -1013,7 +1028,7 @@ fn draw(state: *State, s: *Surface) !void {
     } else {
         if (state.ranked.len == 0 and rows > 0) {
             const none = if (state.input.value().len == 0)
-                "no apps: add launcher.entries to the config"
+                "no apps: add launchpad.entries to the config"
             else
                 "no app matches: enter runs it in a shell";
             _ = try w.text.drawText(s, 2, 1, cols -| 2, none, .faint, theme, .{});
@@ -1105,7 +1120,7 @@ fn drawRow(
     a: std.mem.Allocator,
     s: *Surface,
     y: u16,
-    item: app_menu.Item,
+    item: launchpad.Item,
     query: []const u8,
     selected: bool,
 ) !void {
@@ -1468,6 +1483,8 @@ test "an @ first is the switch mode, a $ the run mode, a / the folder mode, and 
     try testing.expectEqual(Mode.folders, modeNamed("folders"));
     try testing.expectEqual(Mode.apps, modeNamed("apps"));
     try testing.expectEqualStrings("git", queryOf("git"));
+    // Every mode has a name, which `--mode` takes back.
+    for (std.enums.values(Mode)) |m| try testing.expectEqual(m, modeNamed(modeName(m)));
 }
 
 test "attention is a glyph in its status colour, the rest muted" {

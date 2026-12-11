@@ -62,6 +62,15 @@ pub const Overlay = struct {
         if (self.anchor) |x| a.free(x);
         if (self.preset) |x| a.free(x);
     }
+
+    /// The title on its frame: its preset's title, else for a popup the
+    /// mode its program is in (`mode`, its `mode` tag), else `name`, the
+    /// pane's own.
+    pub fn frameTitle(self: *const Overlay, mode: ?[]const u8, name: []const u8) []const u8 {
+        if (self.geometry.title.len > 0) return self.geometry.title;
+        if (self.layer == .popup) if (mode) |m| if (m.len > 0) return m;
+        return name;
+    }
 };
 
 /// The overlays of this screen and the global ones to show again.
@@ -349,5 +358,31 @@ pub fn showGlobal(self: *App, o: *Overlay, show: bool) !void {
             self.refocus_due = true;
         };
         try self.reconcile();
+    }
+}
+
+test "a frame shows the preset's title, else a popup's mode, else the pane's name" {
+    const cases = [_]struct {
+        layer: float_geometry.Layer,
+        title: []const u8,
+        mode: ?[]const u8,
+        want: []const u8,
+    }{
+        .{ .layer = .popup, .title = "", .mode = "switch", .want = "switch" },
+        .{ .layer = .popup, .title = "", .mode = "", .want = "htop" },
+        .{ .layer = .popup, .title = "", .mode = null, .want = "htop" },
+        .{ .layer = .popup, .title = "settings", .mode = "filter", .want = "settings" },
+        .{ .layer = .float, .title = "", .mode = "apps", .want = "htop" },
+        .{ .layer = .float, .title = "logs", .mode = null, .want = "logs" },
+    };
+    for (cases) |c| {
+        const o: Overlay = .{
+            .pane = &.{},
+            .workspace = &.{},
+            .layer = c.layer,
+            .geometry = .{ .title = c.title },
+            .z = 0,
+        };
+        try std.testing.expectEqualStrings(c.want, o.frameTitle(c.mode, "htop"));
     }
 }

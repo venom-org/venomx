@@ -1,4 +1,4 @@
-//! The app menu's switch mode (`@`): every session, its workspaces in
+//! The launchpad's switch mode (`@`): every session, its workspaces in
 //! number order and their panes, to move the screen that opened the menu
 //! there or to close one. It reads `session.list`, `workspace.list`,
 //! `pane.list`, `pane.get` and `screen.list`, and moves screens with

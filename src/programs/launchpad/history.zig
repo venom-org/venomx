@@ -1,8 +1,9 @@
-//! The app menu's launch history: how often and how recently each entry
-//! was launched, in `$XDG_STATE_HOME/venomx/launcher-history` (else
-//! `~/.local/state/venomx/launcher-history`). The launcher owns it, not the
+//! The launchpad's launch history: how often and how recently each entry
+//! was launched, in `$XDG_STATE_HOME/venomx/launchpad-history` (else
+//! `~/.local/state/venomx/launchpad-history`). The launchpad owns it, not the
 //! server. One line per entry: `<last unix seconds> <count> <id>`; a
-//! malformed line is skipped, a missing or unreadable file is empty.
+//! malformed line is skipped, a missing or unreadable file is empty. A
+//! history kept under the program's earlier name is taken over once.
 
 const std = @import("std");
 const state_file = @import("../../core/root.zig").state_file;
@@ -100,15 +101,35 @@ pub const History = struct {
     }
 };
 
+/// The history file's name, and the one it had when the program was
+/// called the launcher.
+const file_name = "launchpad-history";
+const old_file_name = "launcher-history";
+
 /// The history file's path; null without an absolute XDG_STATE_HOME or HOME.
 pub fn path(a: std.mem.Allocator, environ: std.process.Environ) !?[]u8 {
-    return state_file.path(a, environ, "launcher-history");
+    return state_file.path(a, environ, file_name);
+}
+
+/// Renames the old history file to `file` when `file` is missing and the
+/// old one is there; anything else leaves both as they are.
+fn takeOver(a: std.mem.Allocator, environ: std.process.Environ, file: []const u8) !void {
+    const new_z = try a.dupeSentinel(u8, file, 0);
+    defer a.free(new_z);
+    const nofollow = std.c.AT.SYMLINK_NOFOLLOW;
+    if (std.c.faccessat(std.c.AT.FDCWD, new_z, std.c.F_OK, nofollow) == 0) return;
+    const old = (try state_file.path(a, environ, old_file_name)) orelse return;
+    defer a.free(old);
+    const old_z = try a.dupeSentinel(u8, old, 0);
+    defer a.free(old_z);
+    _ = std.c.rename(old_z, new_z);
 }
 
 /// The saved history; empty when there is none or it cannot be read.
 pub fn load(a: std.mem.Allocator, environ: std.process.Environ) !History {
     const file = (try path(a, environ)) orelse return .{};
     defer a.free(file);
+    try takeOver(a, environ, file);
     const text = try state_file.read(a, file, max_bytes) orelse return .{};
     defer a.free(text);
     return History.parse(a, text);
@@ -169,4 +190,33 @@ test "frecency weighs recent launches above old ones" {
     for (0..3) |_| try h.record(a, "lastmonth", now - 40 * std.time.s_per_day);
     try testing.expect(h.frecency("today", now) > h.frecency("lastmonth", now));
     try testing.expectEqual(@as(u32, 0), h.frecency("never", now));
+}
+
+test "load takes over the old history file once, and never over a new one" {
+    const a = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const base = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
+    defer a.free(base);
+    const state_var = try std.fmt.allocPrintSentinel(a, "XDG_STATE_HOME={s}", .{base}, 0);
+    defer a.free(state_var);
+    const env = [_:null]?[*:0]const u8{state_var};
+    const environ: std.process.Environ = .{ .block = .{ .slice = &env } };
+    try tmp.dir.createDirPath(testing.io, "venomx");
+    const old = "venomx/" ++ old_file_name;
+
+    // Only the old file: it becomes the new one.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = old, .data = "5 2 htop\n" });
+    var h = try load(a, environ);
+    defer h.deinit(a);
+    try testing.expectEqual(@as(u32, 2), h.find("htop").?.count);
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, old, .{}));
+
+    // Both: the new one wins and the old one stays where it is.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = old, .data = "9 7 vim\n" });
+    var again = try load(a, environ);
+    defer again.deinit(a);
+    try testing.expect(again.find("vim") == null);
+    try testing.expectEqual(@as(u32, 2), again.find("htop").?.count);
+    try tmp.dir.access(testing.io, old, .{});
 }

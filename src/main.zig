@@ -16,7 +16,7 @@ const manifest = @import("manifest.zig");
 const lifecycle = @import("server/root.zig").lifecycle;
 const recovery = @import("recovery/root.zig").recovery;
 
-/// A panic puts back the terminal a program in a popup (the launcher, the
+/// A panic puts back the terminal a program in a popup (the launchpad, the
 /// notification centre, settings) holds before it reports.
 pub const panic = @import("venom-term").Host.panic;
 

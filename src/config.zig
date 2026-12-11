@@ -18,7 +18,7 @@ const floats = @import("server/root.zig").floats;
 const screens = @import("server/root.zig").screens;
 const chrome_theme = @import("core/root.zig").theme;
 const autostart = @import("server/root.zig").autostart;
-const app_menu = @import("programs/launcher/root.zig").model;
+const launchpad = @import("programs/launchpad/root.zig").model;
 const rules = @import("server/root.zig").rules;
 
 pub const Config = struct {
@@ -38,7 +38,7 @@ pub const Config = struct {
     notify: notify.Config = .{},
     clipboard: @import("server/root.zig").clipboard.Config = .{},
     autostart: autostart.Config = .{},
-    launcher: app_menu.Config = .{},
+    launchpad: launchpad.Config = .{},
     rules: []const rules.Rule = &.{},
 };
 
@@ -124,7 +124,7 @@ pub fn validate(config: Config) ?cfg.Validation {
         .why = why,
     };
     if (config.theme.failure()) |key| return .{ .key = key };
-    if (config.launcher.failure()) |key| return .{ .key = key };
+    if (config.launchpad.failure()) |key| return .{ .key = key };
     if (rules.failure(config.rules)) |key| return .{ .key = key };
     return null;
 }

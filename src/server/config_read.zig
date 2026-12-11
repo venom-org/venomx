@@ -1,8 +1,8 @@
 //! `config.get` of one section. The whole config needs `read` on
-//! `config:root`; one top-level section, such as `launcher`, needs `read`
+//! `config:root`; one top-level section, such as `launchpad`, needs `read`
 //! on `config:<section>` only, which `config:root` holds (it is the
 //! section's parent). So a program that needs one section, such as the
-//! launcher popup, is granted that one and no more.
+//! launchpad popup, is granted that one and no more.
 
 const std = @import("std");
 const proto = @import("proto");
@@ -69,10 +69,10 @@ pub fn SectionRead(comptime Store: type) type {
 
 test "a key's section" {
     const expectEqualStrings = std.testing.expectEqualStrings;
-    try expectEqualStrings("launcher", sectionOf("launcher").?);
-    try expectEqualStrings("launcher", sectionOf("launcher.cwd").?);
+    try expectEqualStrings("launchpad", sectionOf("launchpad").?);
+    try expectEqualStrings("launchpad", sectionOf("launchpad.cwd").?);
     try expectEqualStrings("pane_stream", sectionOf("pane_stream.raw_clipboard").?);
     try std.testing.expect(sectionOf("") == null);
     try std.testing.expect(sectionOf("\"x\".y") == null);
-    try std.testing.expect(sectionOf(".launcher") == null);
+    try std.testing.expect(sectionOf(".launchpad") == null);
 }

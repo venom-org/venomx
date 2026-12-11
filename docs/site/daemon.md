@@ -131,7 +131,7 @@ fresh IDs, showing the saved text if there is any. Only panes marked
 Shells a screen opens are marked that way: the first pane of `venomx` or a
 new session, and the shells of open-terminal, the splits, new-float and
 new-workspace come back as fresh running shells. Panes opened from the CLI
-or the launcher are archives unless you ask:
+or the launchpad are archives unless you ask:
 
 ```sh
 venomx pane split --pane p0 --axis cols --argv '["htop"]' --restore relaunch
@@ -189,7 +189,7 @@ the pane-stream budgets. It groups the checks into DAEMON, CONFIG, PANES,
 RECOVERY, GRANTS and EVENTS; a section whose checks all pass folds to one
 line, and each warning or failure shows what was found and the `fix` command.
 
-A screen (`venomx`, `attach`, `new`, the app menu and the notification
+A screen (`venomx`, `attach`, `new`, the launchpad and the notification
 centre) owns its terminal, so it writes its warnings to
 `$XDG_STATE_HOME/venomx/attach.log` (else `~/.local/state/venomx/attach.log`)
 instead of under the frames it draws. When a screen shows something wrong,

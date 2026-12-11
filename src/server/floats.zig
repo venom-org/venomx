@@ -508,7 +508,7 @@ fn globalPopup(p: *Product, c: *proto.Call) !void {
 ///
 /// The check binds to the popup's token, not to one process: whatever
 /// runs in the popup pane with the token it inherits counts, as a
-/// launcher written as a script calls the CLI from child processes. That
+/// launchpad written as a script calls the CLI from child processes. That
 /// is no wider than the popup itself: the token already carries every
 /// right the popup has, and what it launches is bounded by those rights.
 ///
@@ -538,7 +538,7 @@ pub fn launchParent(p: *Product, c: *const proto.Call) ?*Pane {
 /// `self` is held when the popup may use the right on its own pane, a
 /// `kind:id` scope when it may on that resource, and `*` only when every
 /// principal of its chain holds the right on `*`.
-pub fn launcherHolds(p: *Product, identity: g.Identity, popup: *const Pane, x: g.Grant) bool {
+pub fn launchpadHolds(p: *Product, identity: g.Identity, popup: *const Pane, x: g.Grant) bool {
     const now = g.nowSeconds();
     if (eq(u8, x.scope, "self"))
         return p.registry.allows(identity, x.right, .{ .kind = "pane", .id = popup.id }, now);
@@ -1111,7 +1111,7 @@ test "resolution: default, registered, config preset, explicit; unknown falls ba
     try std.testing.expectEqual(Size{ .cells = 10 }, res.geometry.height);
     try std.testing.expectEqualStrings("venom settings", res.geometry.title);
     try std.testing.expect(!res.unknown);
-    res = state.resolve("venomx.launcher", .{});
+    res = state.resolve("venomx.launchpad", .{});
     try std.testing.expect(!res.unknown);
     try std.testing.expectEqual(Size{ .cells = 76 }, res.geometry.width);
     try std.testing.expectEqual(Anchor.top, res.geometry.anchor);

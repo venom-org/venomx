@@ -1,4 +1,4 @@
-//! The app menu's catalogue: well-known terminal apps, listed when their
+//! The launchpad's catalogue: well-known terminal apps, listed when their
 //! program is on PATH and no config entry has their name, so a first run
 //! is not empty. It is data, not code: a strict JSON file
 //!
@@ -6,20 +6,20 @@
 //!                 { "name": "notes", "argv": ["nvim", "~/notes"] } ] }
 //!
 //! (`argv` defaults to the name). The first file found is the catalogue,
-//! whole: the user's `$XDG_CONFIG_HOME/venomx/launcher-catalogue.json`
+//! whole: the user's `$XDG_CONFIG_HOME/venomx/launchpad-catalogue.json`
 //! (else `~/.config/venomx/...`), then the first
-//! `venomx/launcher-catalogue.json` in `$XDG_CONFIG_DIRS` (default
+//! `venomx/launchpad-catalogue.json` in `$XDG_CONFIG_DIRS` (default
 //! /etc/xdg), which a distribution ships, then the one built in. A file with
-//! `"apps": []` empties it; `launcher.sources` without `catalogue` turns it
+//! `"apps": []` empties it; `launchpad.sources` without `catalogue` turns it
 //! off without reading any file.
 
 const std = @import("std");
 const cfg = @import("cfg");
 const xdg = @import("xdg");
-const app_menu = @import("model.zig");
+const launchpad = @import("model.zig");
 const c = std.c;
 
-pub const file_name = "launcher-catalogue.json";
+pub const file_name = "launchpad-catalogue.json";
 pub const max_apps = 256;
 /// The largest file read.
 const max_bytes = 256 * 1024;
@@ -28,7 +28,7 @@ pub const builtin_text = @embedFile("catalogue.json");
 
 /// One known app.
 pub const App = struct {
-    /// Shown, matched, the id `launcher run` takes; unique.
+    /// Shown, matched, the id `launchpad run` takes; unique.
     name: []const u8,
     /// What runs; default: the name.
     argv: ?[]const []const u8 = null,
@@ -65,9 +65,9 @@ pub fn parse(a: std.mem.Allocator, text: []const u8, why: *[]const u8) ![]const 
 }
 
 fn valid(x: *const App, before: []const App) bool {
-    if (!app_menu.validName(x.name) or !app_menu.validArgv(x.command())) return false;
-    if (x.description) |d| if (!app_menu.clean(d)) return false;
-    for (x.keywords) |k| if (!app_menu.clean(k)) return false;
+    if (!launchpad.validName(x.name) or !launchpad.validArgv(x.command())) return false;
+    if (x.description) |d| if (!launchpad.clean(d)) return false;
+    for (x.keywords) |k| if (!launchpad.clean(k)) return false;
     for (before) |o| if (std.mem.eql(u8, o.name, x.name)) return false;
     return true;
 }

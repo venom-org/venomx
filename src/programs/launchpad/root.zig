@@ -1,4 +1,4 @@
-//! The app menu (`venomx launcher`): its model, catalogue, history,
+//! The launchpad (`venomx launchpad`): its model, catalogue, history,
 //! folder, switch and command modes, local commands and the full-screen program.
 
 pub const catalogue = @import("catalogue.zig");
