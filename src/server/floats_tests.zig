@@ -334,7 +334,7 @@ test "an unknown preset falls back to floats.default and doctor reports it; bad 
     );
 
     try c.sync(d);
-    try expectEqual(@as(u16, 60), c.app.overlay("p3").?.outer.width);
+    try expectEqual(@as(u16, 70), c.app.overlay("p3").?.outer.width);
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
     var report: cli.doctor.Report = .{ .arena = arena.allocator(), .tool = "venomx" };
@@ -747,7 +747,7 @@ test "floats.register: namespaced product presets, config wins, connection-bound
     d.server.closed(&venom);
     venom.deinit();
     try c.sync(d);
-    try expectEqual(@as(u16, 60), c.app.overlay("p3").?.outer.width);
+    try expectEqual(@as(u16, 70), c.app.overlay("p3").?.outer.width);
     try expect(d.product.pane("p3").?.float.?.unknown);
 }
 

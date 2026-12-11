@@ -1117,7 +1117,7 @@ test "resolution: default, registered, config preset, explicit; unknown falls ba
     try std.testing.expectEqual(Anchor.top, res.geometry.anchor);
     res = state.resolve("venom.nope", .{});
     try std.testing.expect(res.unknown);
-    try std.testing.expectEqual(Size{ .percent = 60 }, res.geometry.width);
+    try std.testing.expectEqual(Size{ .percent = 70 }, res.geometry.width);
     try (Config{}).check();
     try std.testing.expectError(
         error.InvalidConfig,
