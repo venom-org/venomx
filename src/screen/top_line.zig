@@ -1312,10 +1312,21 @@ fn statusItemsAt(self: *App, a: std.mem.Allocator, fit: TopFit) ![]cs.Item {
         .pane => |p| p,
     };
 
+    // Another session's attention marks the block, unless the sessions
+    // segment is drawn and marks it there.
+    const elsewhere = if (self.target == .session and
+        !self.shared.status.wants("venomx.sessions"))
+        try sessions_seg.elsewhere(a, self.shared.sessions.items, self.target.session)
+    else
+        "";
+
     if (session_text.len > 0)
         try b.add(
             "venomx.session",
-            try std.fmt.allocPrint(a, " {s} ", .{session_text}),
+            if (elsewhere.len > 0)
+                try std.fmt.allocPrint(a, " {s} {s} ", .{ session_text, elsewhere })
+            else
+                try std.fmt.allocPrint(a, " {s} ", .{session_text}),
             .left,
             100,
             "",
@@ -1342,9 +1353,11 @@ fn statusItemsAt(self: *App, a: std.mem.Allocator, fit: TopFit) ![]cs.Item {
             "",
         );
 
-    // Every session, at the right of the default line, once there is
-    // more than one.
-    if (self.target == .session and self.shared.sessions.items.len > 1)
+    // Every session, once there is more than one, when listed: by default
+    // the session block lists them instead.
+    if (self.target == .session and
+        self.shared.sessions.items.len > 1 and
+        self.shared.status.wants("venomx.sessions"))
         try b.add(
             "venomx.sessions",
             try sessions_seg.text(
@@ -1523,6 +1536,13 @@ pub fn click(self: *App, m: term.Input.Mouse) !void {
             ) orelse return;
             return self.selectWorkspaceId(try x.dupe(u8, self.top_line.workspace_entries[i].id));
         };
+        return;
+    }
+
+    // The session block lists the other sessions in a dropdown under it.
+    if (std.mem.eql(u8, id, "venomx.session") and self.target == .session and !own_click) {
+        for (placed) |pl| if (std.mem.eql(u8, pl.id, id))
+            return self.requestKeyed("session.list", .{ .dropdown = pl.x }, struct {}{});
         return;
     }
 

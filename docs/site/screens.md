@@ -183,8 +183,8 @@ between monitors is the host desktop's job.
 ## Switching session
 
 The screens of a session switch session together. The session picker's
-`enter`, `session-next` / `session-prev` and a click on the status line's
-session list move every screen of the session to the other one. Each
+`enter`, `session-next` / `session-prev` and a click on a session in the
+list under the status line's session name move every screen of the session to the other one. Each
 reconnects there and shows the workspace its name showed there last (unless
 another screen shows it), else one no screen shows, as a new screen would.
 To move only the screen you are on, press `alt+enter` in the picker, or bind

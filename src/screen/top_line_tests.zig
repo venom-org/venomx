@@ -118,7 +118,7 @@ fn paneLive(
     return p;
 }
 
-test "the default top line: session, workspaces and their panes, then sessions and clock at the right; no chip at the root map" {
+test "the default top line: session, workspaces and their panes, then the clock at the right; no chip at the root map" {
     var c = try Screen.init(80, 6);
     defer c.deinit();
     try c.app.control(
@@ -138,8 +138,10 @@ test "the default top line: session, workspaces and their panes, then sessions a
     const all = try c.drawn();
     defer a.free(all);
     const row = screenRow(all, 0);
-    // The pane's border title is its taskbar item.
-    try expect(harness.inOrder(row, &.{ "home", "1 shell", " zsh ", "scratch", "14:02" }));
+    // The pane's border title is its taskbar item. The other session is not
+    // listed: its attention marks the session block.
+    try expect(harness.inOrder(row, &.{ " home ▲2 ", "1 shell", " zsh ", "14:02" }));
+    try expect(std.mem.indexOf(u8, row, "scratch") == null);
     try expect(std.mem.endsWith(u8, row, "14:02"));
     try expect(std.mem.indexOf(u8, screenRow(all, 1), " zsh ") != null);
 }
@@ -147,6 +149,12 @@ test "the default top line: session, workspaces and their panes, then sessions a
 test "a narrow top line drops the clock, folds idle sessions, counts sessions, drops the panes, then cuts workspace names" {
     var c = try Screen.init(120, 6);
     defer c.deinit();
+    // The default right list with the sessions segment, which is opt-in.
+    try c.app.shared.applyConfig(
+        "status",
+        "{ \"right\": [\"venomx.message\", \"venomx.notify\", \"venomx.tray\", " ++
+            "\"venomx.sessions\", \"venomx.floats\", \"venomx.clock\", \"venomx.drawer-right\"] }",
+    );
     const session = "{{\\\"session\\\":\\\"{s}\\\",\\\"name\\\":\\\"{s}\\\"," ++
         "\\\"attention\\\":{{\\\"urgent\\\":0,\\\"warn\\\":{d},\\\"info\\\":0}}}}";
     var buf: [2048]u8 = undefined;
