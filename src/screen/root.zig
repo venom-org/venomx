@@ -26,6 +26,7 @@ pub const pane_text = @import("pane_text.zig");
 pub const picker = @import("picker.zig");
 pub const prompt_box = @import("prompt_box.zig");
 pub const PaneView = @import("PaneView.zig");
+pub const RenderPace = @import("RenderPace.zig");
 pub const sessions_segment = @import("sessions_segment.zig");
 pub const shared_state = @import("shared_state.zig");
 pub const status_tray = @import("status_tray.zig");
@@ -62,6 +63,7 @@ test {
     _ = @import("pickers_tests.zig");
     _ = @import("prompt_box.zig");
     _ = @import("PaneView.zig");
+    _ = @import("RenderPace.zig");
     _ = @import("sessions_segment.zig");
     _ = @import("shared_state.zig");
     _ = @import("status_line_tests.zig");
