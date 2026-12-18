@@ -9,7 +9,7 @@ numbers for each one.
 | `client_backlog_bytes` | 256 KiB | **1 MiB** | Same check; it stays equal to the ring |
 | `latest_hold_ms` | 1000 | Confirmed | 12 flips/min with two people typing at once (260 with no hold); hands over within one key once the writer has paused 1 s |
 | `resize_coalesce_ms` | 30 | Confirmed | Halves applied sizes on a 60 Hz drag and quarters them at 125 Hz; the last size lands within 31 ms |
-| Overflow snapshots | 1/s per stream | Confirmed | About 1.5 ms of CPU each; 16 slow clients left a sibling pane's echo at 0.58 ms |
+| Overflow snapshots | 1/s per stream | **4 at once, then 10/s** | The attach snapshot armed the 1 s throttle, so a flood just after attach froze the client until 1 s after attach. See *Overflow snapshots, revisited* |
 | PTY frame size | up to `max_frame` | **256 KiB** | Added: a lagging client holds about 0.38 MiB instead of 0.83 MiB, and waits 1.0 s instead of 1.8 s between frames at 256 KiB/s. See *Slow clients and large frames* |
 
 ## Method
@@ -347,6 +347,36 @@ would still be cheap and would cut a slow client's freeze to 250 ms. But that
 freeze only happens to a client that can't keep up with a flood, where it
 refreshes once a second instead of showing garbage, and nothing here shows that
 this hurts. With the larger ring, clients that keep up no longer reach it.
+
+### Overflow snapshots, revisited
+
+2026-12-18. The 1 s throttle also counted the attach snapshot. A client that
+fell behind on a flood that started less than a second after attach got
+nothing until a second after attach, and a client a little slower than the
+server overflowed again within the second and waited out the rest of it. The
+throttle is now a token bucket that only overflows spend: a stream may take 4
+overflow snapshots back to back and earns one more every 100 ms, so at most
+`4 + T / 100` in T ms: 10 per second costs under 2% of the reactor (table above).
+
+`test/muxbench.py`'s flood (200×50, the real client on a PTY), 10 trials each,
+interleaved: median MiB/s, the slowest trial and resyncs per run. "Faster
+server" skips the terminal-reset scan in `Pane.feed`, a throwaway build that
+stands in for a server faster than its client:
+
+| Flood | Before | After | zellij |
+|---|---:|---:|---:|
+| 16 MiB styled | 104.9, slowest 92.7, 0 | 104.9, slowest 99.3, 0 | 100.6 |
+| 64 MiB styled | 90.0, slowest 89.6, 1 every run | 102.8, slowest 99.0, 7–8 | 119.5 |
+| 16 MiB plain | 177.5, slowest 175.1, 0 | 177.4, slowest 173.5, 0 | 414.4 |
+| 16 MiB styled, faster server | 22.5, slowest 22.3, 1 every run | 113.9, slowest 109.7, 1–2 | 100.7 |
+| 64 MiB styled, faster server | 90.2, slowest 89.6, 1 every run | 127.5, slowest 122.7, 8 | 120.0 |
+
+A plain 100 ms gap with no burst did as well on 64 MiB, 130.2, but not on the
+short flood: 85.0 on 16 MiB with the faster server, where the second overflow
+came within 100 ms of the first. Keeping 1 s and only dropping the attach
+snapshot from it stalled every run with the faster server: 58.6 and 14.8 MiB/s.
+In an earlier round of the 16 MiB styled flood, one trial of 10 before the
+change stalled at 22.6 MiB/s.
 
 ## Reproducing one number
 

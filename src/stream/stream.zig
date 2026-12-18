@@ -71,6 +71,53 @@ pub const pty_frame_max = 262144;
 /// also bounds an escaped descendant that keeps the terminal flooded.
 pub const exit_drain_ms = 500;
 
+/// The rate limit on one stream's overflow snapshots: a token bucket. A
+/// stream may take `burst` of them back to back and earns one more every
+/// `refill_ms`, so in any T ms it takes at most `burst + T / refill_ms`.
+/// A snapshot costs the reactor 1 to 1.5 ms, so a client that keeps
+/// falling behind costs it under 2% of its time. Only overflows spend
+/// tokens: the attach snapshot and requested ones do not, so a flood just
+/// after attach resyncs the client at once instead of holding its screen.
+pub const OverflowBudget = struct {
+    pub const burst = 4;
+    pub const refill_ms = 100;
+
+    tokens: u32 = burst,
+    /// When the bucket last earned a token, or last started to spend.
+    since: i64 = 0,
+
+    /// Spends a token at `now` (ms), or returns false when there is none.
+    pub fn take(self: *OverflowBudget, now: i64) bool {
+        if (self.tokens < burst) {
+            const earned = @divFloor(now - self.since, refill_ms);
+            if (earned > 0) {
+                self.tokens = @intCast(@min(burst, self.tokens + earned));
+                self.since += earned * refill_ms;
+            }
+        }
+
+        if (self.tokens == 0) return false;
+        if (self.tokens == burst) self.since = now;
+        self.tokens -= 1;
+        return true;
+    }
+};
+
+test "OverflowBudget spends a burst, then earns one token per refill" {
+    var budget: OverflowBudget = .{};
+    // (now, granted): four at once, then one per 100 ms, then a full bucket.
+    const steps = [_]struct { i64, bool }{
+        .{ 0, true },    .{ 0, true },    .{ 0, true },    .{ 0, true },
+        .{ 0, false },   .{ 99, false },  .{ 100, true },  .{ 150, false },
+        .{ 210, true },  .{ 299, false }, .{ 300, true },  .{ 2000, true },
+        .{ 2000, true }, .{ 2000, true }, .{ 2000, true }, .{ 2000, false },
+    };
+    for (steps, 0..) |step, i| {
+        errdefer std.debug.print("step {d}\n", .{i});
+        try std.testing.expectEqual(step[1], budget.take(step[0]));
+    }
+}
+
 pub fn nowUs() i64 {
     var ts: std.c.timespec = undefined;
     if (std.c.clock_gettime(std.c.CLOCK.MONOTONIC, &ts) != 0) unreachable;
@@ -743,7 +790,7 @@ pub const Stream = struct {
     reason: []const u8 = "requested",
     failure: ?[]const u8 = null,
     closed: bool = false,
-    last_snapshot: ?i64 = null,
+    overflows: OverflowBudget = .{},
     colors_at: u64 = 0,
     cell_at: u64 = 0,
     published_input: bool = false,
@@ -864,7 +911,7 @@ pub const Stream = struct {
         self.phase = .resync;
     }
 
-    fn prepare(self: *Stream, now: i64) !void {
+    fn prepare(self: *Stream) !void {
         const p = self.pane;
         self.clearSnapshot();
         self.prefix_at = 0;
@@ -902,7 +949,6 @@ pub const Stream = struct {
         self.send_offset = self.snap_offset;
         self.marker_seq = p.marker_seq;
         self.snap += 1;
-        self.last_snapshot = now;
         self.phase = .snapshot;
     }
 
@@ -958,16 +1004,16 @@ pub const Stream = struct {
                 );
             },
             .prepare => {
-                self.prepare(now) catch |err| {
+                self.prepare() catch |err| {
                     if (err == error.SnapshotUnavailable) return null;
                     return err;
                 };
                 return self.next(max_frame, now);
             },
             .resync => {
+                // Throttled: send nothing on this stream until it earns a token.
                 if (std.mem.eql(u8, self.reason, "overflow") and
-                    self.last_snapshot != null and
-                    now - self.last_snapshot.? < 1000) return null;
+                    !self.overflows.take(now)) return null;
                 self.clearSnapshot();
                 self.phase = .prepare;
                 p.resync_count += 1;

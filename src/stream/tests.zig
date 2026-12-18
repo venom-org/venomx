@@ -4,7 +4,7 @@ const s = @import("stream.zig");
 const monotonicMs = @import("../core/root.zig").clock.monotonicMs;
 const a = std.testing.allocator;
 
-test "two clients receive exact raw bytes and slow client resyncs independently" {
+test "two clients receive exact raw bytes and a slow one resyncs at once, independently" {
     const p = try s.Pane.create(a, "p0", .{ .cols = 20, .rows = 4 }, .{});
     defer p.destroy();
     const fast = try s.Stream.create(p, "venomx/test", .{}, .{}, 0);
@@ -28,12 +28,46 @@ test "two clients receive exact raw bytes and slow client resyncs independently"
         try drain(fast, 0);
     }
     try std.testing.expectEqual(p.ring.head, fast.send_offset);
-    const resync = (try slow.next(4096, 1001)).?;
+    // In the same millisecond as the attach snapshot: that one is no overflow.
+    const resync = (try slow.next(4096, 0)).?;
     defer resync.deinit(a);
     try std.testing.expectEqual(s.Kind.resync, resync.kind);
     try std.testing.expect(std.mem.indexOf(u8, resync.payload, "overflow") != null);
-    try drain(slow, 1001);
+    try drain(slow, 0);
     try std.testing.expectEqual(p.ring.head, slow.send_offset);
+}
+
+test "a client that keeps falling behind gets a burst of overflow snapshots, then one per refill" {
+    const p = try s.Pane.create(a, "p0", .{ .cols = 20, .rows = 4 }, .{
+        .ring_bytes = 65536,
+        .client_backlog_bytes = 65536,
+    });
+    defer p.destroy();
+    const client = try s.Stream.create(p, "venomx/test", .{}, .{}, 0);
+    defer client.destroy();
+    try drain(client, 0);
+
+    // For one second the client is past the ring again every 10 ms.
+    var resyncs: usize = 0;
+    var now: i64 = 0;
+    while (now < 1000) : (now += 10) {
+        try floodPastRing(p);
+        const f = (try client.next(4096, now)) orelse continue;
+        defer f.deinit(a);
+        try std.testing.expectEqual(s.Kind.resync, f.kind);
+        resyncs += 1;
+        try drain(client, now);
+    }
+    // The burst in the first ticks, then one at 100, 200, ... 900 ms.
+    const budget = s.OverflowBudget;
+    try std.testing.expectEqual(@as(usize, budget.burst + 1000 / budget.refill_ms - 1), resyncs);
+    try std.testing.expectEqual(resyncs, p.resync_count);
+}
+
+/// Writes one block more than the ring holds, so an idle client is past its tail.
+fn floodPastRing(p: *s.Pane) !void {
+    var block: [4096]u8 = @splat('x');
+    for (0..p.config.ring_bytes / block.len + 1) |_| try p.feed(&block);
 }
 
 fn drain(client: *s.Stream, now: i64) !void {
