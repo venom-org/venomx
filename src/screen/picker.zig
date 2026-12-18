@@ -75,7 +75,7 @@ pub const Picker = struct {
         }
     };
 
-    const max_query = 64;
+    pub const max_query = 64;
     kind: enum { workspace, session, keys },
     items: std.ArrayList(Item) = .empty,
     /// Indexes into `items`: those that match `query`, best first, then
@@ -167,6 +167,12 @@ pub const Picker = struct {
         );
         if (self.kind == .keys) self.hideFolded();
         if (self.selected >= self.shown.items.len) self.selected = 0;
+    }
+
+    /// After the query changed: filter again from the top match.
+    pub fn refilter(self: *Picker, a: std.mem.Allocator) !void {
+        self.selected = 0;
+        try self.filter(a);
     }
 
     /// The rows of a closed fold leave `shown`, unless a query matches one
@@ -361,8 +367,7 @@ fn filterKey(self: *App, k: term.Input.Key, act: ?surface_keys.Picker) !void {
         try q.append(self.a, @intCast(c));
     }
 
-    picker.selected = 0;
-    try picker.filter(self.a);
+    try picker.refilter(self.a);
 }
 
 /// `leader w`: the session's workspaces, in ID order; the active one is

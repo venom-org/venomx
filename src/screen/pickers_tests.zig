@@ -282,6 +282,53 @@ test "leader s N: the new-session box makes a named session whose shell starts i
     try expectEqualStrings("/tmp", tag.get("value").?.string);
 }
 
+test "a paste lands in the open input line, cleaned and within its limit, else in the pane" {
+    var scene = try harness.Scene.init(80, 24);
+    defer scene.deinit();
+    const one = &scene.screen;
+    one.app.home = "/";
+    const p0 = try harness.paneLive(&one.app, one.app.focus.?, 40, 10);
+
+    // The new-session box, both lines: a line break is a space, never enter.
+    _ = try one.app.feedInput("\x02sN\x1b[200~my\napi\x1b[201~\t\x1b[200~/tmp\r\n\x1b[201~");
+    const box = &one.app.new_session_box.?;
+    try expectEqualStrings("my api", box.name.items);
+    try expectEqualStrings("/tmp ", box.cwd.items);
+    _ = try one.app.feedInput("\x1b");
+    try one.app.flushEscape();
+
+    // The rename box keeps its byte limit.
+    const xs: [200]u8 = @splat('x');
+    const long = try std.fmt.allocPrint(a, "\x02wr\x15\x1b[200~{s}\x1b[201~", .{&xs});
+    defer a.free(long);
+    _ = try one.app.feedInput(long);
+    try expectEqualStrings(xs[0..128], one.app.rename.?.text.items);
+    _ = try one.app.feedInput("\x1b");
+    try one.app.flushEscape();
+
+    // The picker filters on the pasted query.
+    _ = try one.app.feedInput("\x02ww\x1b[200~zz\tq\x1b[201~");
+    try expectEqualStrings("zz q", one.app.picker.?.query.items);
+    try expectEqual(@as(usize, 0), one.app.picker.?.matched);
+    _ = try one.app.feedInput("\x1b");
+    try one.app.flushEscape();
+
+    // The prompt takes the text and runs nothing.
+    _ = try one.app.feedInput("\x02:\x1b[200~detach\r\x1b[201~");
+    try expectEqualStrings("detach ", one.app.prompt.line.?.items);
+    try expect(one.app.quit == null);
+    _ = try one.app.feedInput("\x1b");
+    try one.app.flushEscape();
+    try expect(one.app.modal() == null);
+
+    // None of it reached the pane; with no box open, a paste does.
+    for (p0.stream.outbox.items) |o| o.deinit(a);
+    p0.stream.outbox.clearRetainingCapacity();
+    _ = try one.app.feedInput("\x1b[200~hi\x1b[201~");
+    try expectEqual(@as(usize, 1), p0.stream.outbox.items.len);
+    try expectEqualStrings("hi", p0.stream.outbox.items[0].payload);
+}
+
 test "leader s N: the cwd line starts at the focused pane's directory, never another host's" {
     var scene = try harness.Scene.init(80, 24);
     defer scene.deinit();
