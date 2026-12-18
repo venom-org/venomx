@@ -64,6 +64,44 @@ test "a client that keeps falling behind gets a burst of overflow snapshots, the
     try std.testing.expectEqual(resyncs, p.resync_count);
 }
 
+test "a pane observes each RIS once, wherever the reads split it" {
+    const sgr = comptime &styled(64);
+    // (reads, resets observed)
+    const cases = [_]struct { []const []const u8, usize }{
+        .{ &.{"\x1bc" ++ sgr}, 1 },
+        .{ &.{sgr ++ "\x1bc"}, 1 },
+        .{ &.{ sgr ++ "\x1b", "c" ++ sgr }, 1 },
+        .{ &.{ "\x1b", "c" }, 1 },
+        .{ &.{ sgr, sgr }, 0 },
+        .{ &.{ sgr ++ "c", "\x1b[c" ++ sgr }, 0 },
+        .{ &.{ sgr ++ "\x1bc" ++ sgr ++ "\x1b\x1bc", sgr }, 2 },
+    };
+    for (cases, 0..) |case, i| {
+        errdefer std.debug.print("case {d}\n", .{i});
+        const p = try s.Pane.create(a, "p0", .{ .cols = 20, .rows = 4 }, .{});
+        defer p.destroy();
+        var resets: usize = 0;
+        p.observers.context = &resets;
+        p.reset_observer = countReset;
+        for (case[0]) |read| try p.feed(read);
+        try std.testing.expectEqual(case[1], resets);
+    }
+}
+
+/// `count` styled words, as a flood of SGR writes them.
+fn styled(comptime count: usize) [count * styled_word.len]u8 {
+    const n = styled_word.len;
+    var out: [count * n]u8 = undefined;
+    for (0..count) |k| @memcpy(out[k * n ..][0..n], styled_word);
+    return out;
+}
+const styled_word = "\x1b[38;5;196m\x1b[1mw\x1b[0m";
+
+fn countReset(context: ?*anyopaque) void {
+    const resets: *usize = @ptrCast(@alignCast(context.?));
+    resets.* += 1;
+}
+
 /// Writes one block more than the ring holds, so an idle client is past its tail.
 fn floodPastRing(p: *s.Pane) !void {
     var block: [4096]u8 = @splat('x');

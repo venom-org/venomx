@@ -118,6 +118,52 @@ test "OverflowBudget spends a burst, then earns one token per refill" {
     }
 }
 
+/// Where the first ESC c at or after `from` starts, if any. Styled output
+/// has an ESC every few bytes and almost never ESC c, so this compares each
+/// byte and the one after it a vector at a time instead of stopping at
+/// every ESC.
+fn findReset(bytes: []const u8, from: usize) ?usize {
+    const n = std.simd.suggestVectorLength(u8) orelse 16;
+    const V = @Vector(n, u8);
+    var i = from;
+    while (i + n < bytes.len) : (i += n) {
+        const here: V = bytes[i..][0..n].*;
+        const after: V = bytes[i + 1 ..][0..n].*;
+        const miss = (here ^ @as(V, @splat(0x1b))) | (after ^ @as(V, @splat('c')));
+        const hit = miss == @as(V, @splat(0));
+        if (@reduce(.Or, hit)) return i + std.simd.firstTrue(hit).?;
+    }
+
+    while (i + 1 < bytes.len) : (i += 1) {
+        if (bytes[i] == 0x1b and bytes[i + 1] == 'c') return i;
+    }
+    return null;
+}
+
+test findReset {
+    // Longer than one vector, with an ESC every few bytes and no ESC c.
+    const sgr = "\x1b[38;5;196m\x1b[1mw\x1b[0m\x1b[38;5;21mx\x1b[0m\x1b[1;4myz\x1b[0m";
+    // (bytes, from, expected): the vector loop, its scalar tail, and both.
+    const cases = [_]struct { []const u8, usize, ?usize }{
+        .{ "", 0, null },
+        .{ "\x1b", 0, null },
+        .{ "c\x1b", 0, null },
+        .{ "\x1bc", 0, 0 },
+        .{ "\x1bc", 1, null },
+        .{ "\x1b\x1bc", 0, 1 },
+        .{ sgr, 0, null },
+        .{ sgr ++ "\x1bc", 0, sgr.len },
+        .{ "\x1bc" ++ sgr, 0, 0 },
+        .{ sgr ++ "\x1bc" ++ sgr ++ "\x1bc", sgr.len + 2, 2 * sgr.len + 2 },
+        .{ @as([63]u8, @splat('x')) ++ "\x1bc", 0, 63 },
+        .{ @as([64]u8, @splat('x')) ++ "\x1b", 0, null },
+    };
+    for (cases, 0..) |case, i| {
+        errdefer std.debug.print("case {d}\n", .{i});
+        try std.testing.expectEqual(case[2], findReset(case[0], case[1]));
+    }
+}
+
 pub fn nowUs() i64 {
     var ts: std.c.timespec = undefined;
     if (std.c.clock_gettime(std.c.CLOCK.MONOTONIC, &ts) != 0) unreachable;
@@ -552,23 +598,17 @@ pub const Pane = struct {
 
         self.updateColors();
         if (self.reset_observer) |reset| {
-            // Search ESC with the vectorized std routine. Ordinary output
-            // must not pay a per-byte observer/state-store cost. Observe
-            // candidate RIS boundaries precisely, including across reads.
+            // Stop the emulator at every candidate RIS, including one split
+            // across reads, so the reset is observed between the callbacks
+            // of the bytes before and after it.
             var start: usize = 0;
             if (self.previous_escape and bytes.len > 0 and bytes[0] == 'c') {
                 try self.feedReset(bytes[0..1], reset);
                 start = 1;
             }
-            var search = start;
-            while (std.mem.indexOfScalar(u8, bytes[search..], 0x1b)) |found| {
-                const escape = search + found;
-                if (escape + 1 == bytes.len) break;
-                if (bytes[escape + 1] == 'c') {
-                    try self.feedReset(bytes[start .. escape + 2], reset);
-                    start = escape + 2;
-                    search = start;
-                } else search = escape + 1;
+            while (findReset(bytes, start)) |escape| {
+                try self.feedReset(bytes[start .. escape + 2], reset);
+                start = escape + 2;
             }
             if (bytes.len > 0) self.previous_escape = bytes[bytes.len - 1] == 0x1b;
             try self.vt.feed(bytes[start..]);
@@ -580,6 +620,8 @@ pub const Pane = struct {
         if (self.callback_failed) return error.OutOfMemory;
     }
 
+    /// Feeds `bytes`, which end in a candidate RIS, and observes a reset
+    /// only if the emulator started a new epoch on its last byte.
     fn feedReset(self: *Pane, bytes: []const u8, reset: *const fn (?*anyopaque) void) !void {
         try self.vt.feed(bytes[0 .. bytes.len - 1]);
         const epoch = self.vt.rows().epoch;
