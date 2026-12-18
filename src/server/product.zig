@@ -1343,7 +1343,7 @@ pub const Product = struct {
         const p = self.pane(pid) orelse return fail(c, "not_found.pane");
         var host_buf: [std.posix.HOST_NAME_MAX]u8 = undefined;
         var v = try self.paneItem(a, p, hostName(&host_buf));
-        const size = p.pane.vt.size();
+        const size = p.pane.ptySize();
         var viewers: std.ArrayList(*screens_mod.Screen) = .empty;
         try screens_mod.viewersOf(self, a, p, &viewers);
         var screens: std.json.Array = .init(a);
@@ -1394,7 +1394,7 @@ pub const Product = struct {
 
         pub fn extent(ctx: @This(), id: []const u8, on: layout.Axis) u32 {
             const leaf = ctx.product.pane(id) orelse return 1;
-            const size = leaf.pane.vt.size();
+            const size = leaf.pane.ptySize();
             return if (on == .cols) size.cols else size.rows;
         }
     };
@@ -2976,6 +2976,13 @@ pub const Product = struct {
 
         var started = false;
         defer if (!started) prepared.abort();
+        // The reader thread reads the master from here on; abort joins it.
+        const wake = self.streams.readerWake() catch return self.spawnUnavailable(c, "resource");
+        prepared.pty.startReader(self.a, wake) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            return self.spawnUnavailable(c, "resource");
+        };
+
         // Adopt while the child waits at its start barrier: from here only
         // Leaders waits on it, and a failed spawn hands it to discardLeader.
         if (seam.fails("adopt")) return self.spawnUnavailable(c, "resource");

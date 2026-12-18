@@ -1018,23 +1018,35 @@ const Loop = struct {
                     .{ .fd = fd, .events = std.posix.POLL.IN, .revents = 0 },
                 );
             };
-            for (self.product.streams.panes.items) |pane| {
-                // Unemulated PTY output is pending work.
-                buffered = buffered or pane.backlogged();
-            }
+            // PTY output the panes' reader threads hold is pending work;
+            // they wake a sleeping reactor through one shared fd.
+            buffered = buffered or !self.product.streams.sleeping();
+            const wake_at = polls.items.len;
+            const wake_fd = self.product.streams.wakeFd();
+            if (wake_fd) |fd| try polls.append(
+                self.product.a,
+                .{ .fd = fd, .events = std.posix.POLL.IN, .revents = 0 },
+            );
+            // A master is polled only while it holds back queued input.
             for (self.product.streams.panes.items) |pane| if (pane.pty) |pty| if (!pty.eof and
-                pane.status == null)
+                pane.status == null and
+                pane.input_sent < pane.input.items.len)
             {
-                try polls.append(self.product.a, .{ .fd = pty.fd, .events = std.posix.POLL.IN |
-                    (if (pane.input_sent < pane.input.items.len) std.posix.POLL.OUT else @as(
-                        i16,
-                        0,
-                    )), .revents = 0 });
+                try polls.append(
+                    self.product.a,
+                    .{ .fd = pty.fd, .events = std.posix.POLL.OUT, .revents = 0 },
+                );
             };
             _ = std.posix.poll(
                 polls.items,
-                if (buffered) 0 else self.product.leaders.timeoutMs(10),
+                if (buffered) 0 else @min(
+                    self.product.leaders.timeoutMs(10),
+                    self.product.streams.holdTimeoutMs() orelse 10,
+                ),
             ) catch |err| if (err != error.Interrupted) return err;
+            self.product.streams.woke(
+                wake_fd != null and polls.items[wake_at].revents != 0,
+            );
             try self.server.poll(0);
             self.config.watch(now) catch |err| {
                 if (err == error.OutOfMemory) return err;
@@ -1358,6 +1370,9 @@ const Daemon = struct {
         }
 
         if (leaders.live() != 0) return error.ShutdownFailed;
+        // What the reader threads still hold goes into the checkpoint, within
+        // the exit drain's bound.
+        try streams.drainReaders(monotonicMs() + stream.exit_drain_ms);
         // A final clean checkpoint only after every group was
         // reaped, with its own 2000 ms budget; the lock is still held.
         try rec.finalize(monotonicMs() + 2000);

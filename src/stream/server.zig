@@ -7,6 +7,7 @@ const proto = @import("proto");
 const monotonicMs = @import("../core/root.zig").clock.monotonicMs;
 const json = proto.json;
 const s = @import("stream.zig");
+const Wake = @import("reader.zig").Wake;
 const Vt = @import("vt").Vt;
 const Value = std.json.Value;
 const Attachment = struct { conn: *proto.Connection, id: u32, stream: *s.Stream };
@@ -21,6 +22,8 @@ pub const Server = struct {
     attachments: std.ArrayList(Attachment) = .empty,
     peers: std.ArrayList(Peer) = .empty,
     next_pane: u64 = 0,
+    /// Raised by the panes' reader threads while the reactor sleeps.
+    wake: Wake = .{},
     authorize: ?Authorize = null,
     auth_context: ?*anyopaque = null,
     control: ?proto.Handler = null,
@@ -38,10 +41,72 @@ pub const Server = struct {
 
     pub fn deinit(self: *Server) void {
         for (self.attachments.items) |a| a.stream.destroy();
+        // Joins every reader thread, which may still raise the wake.
         for (self.panes.items) |p| p.destroy();
         self.attachments.deinit(self.allocator);
         self.panes.deinit(self.allocator);
         self.peers.deinit(self.allocator);
+        self.wake.close();
+    }
+
+    /// The wake for a new pane's reader thread, opened on first use.
+    pub fn readerWake(self: *Server) !*Wake {
+        return self.wake.open();
+    }
+
+    /// The fd that wakes a sleeping reactor when a pane's reader has news;
+    /// null while no reader ever ran.
+    pub fn wakeFd(self: *const Server) ?std.c.fd_t {
+        return if (self.wake.signal.rx >= 0) self.wake.signal.rx else null;
+    }
+
+    /// Whether some pane has PTY work: the reactor must not sleep.
+    pub fn busy(self: *const Server) bool {
+        for (self.panes.items) |p| if (p.backlogged()) return true;
+        return false;
+    }
+
+    /// Emulates what the panes' readers still hold, until `deadline` (ms):
+    /// before a final checkpoint, so it has each pane's last output.
+    pub fn drainReaders(self: *Server, deadline: i64) !void {
+        while (monotonicMs() < deadline) {
+            const pending = for (self.panes.items) |p| {
+                const pty = p.pty orelse continue;
+                const r = pty.reader orelse continue;
+                if (p.status == null and r.readable().len > 0) break true;
+            } else false;
+            if (!pending) return;
+            try self.pump(monotonicMs());
+        }
+    }
+
+    /// The longest the reactor may sleep while a pane holds for a stream
+    /// (see `Pace`): the least credit left, rounded up to a millisecond.
+    pub fn holdTimeoutMs(self: *const Server) ?i32 {
+        var least: ?i64 = null;
+        for (self.panes.items) |p| if (p.status == null and p.pty != null) if (p.pace.sleepUs()) |us| {
+            least = @min(least orelse us, us);
+        };
+        const us = least orelse return null;
+        return @intCast(@max(1, @divTrunc(us + 999, 1000)));
+    }
+
+    /// Call just before the reactor sleeps on `wakeFd`: true when it may.
+    /// Readers raise the wake only from here to `woke`, so while the reactor
+    /// is busy they make no syscall for it.
+    pub fn sleeping(self: *Server) bool {
+        if (self.wakeFd() == null) return true;
+        self.wake.arm();
+        // A reader that had news before the arm is seen here; one after it
+        // sees the arm and raises the wake.
+        if (!self.busy()) return true;
+        self.wake.disarm(false);
+        return false;
+    }
+
+    /// After the reactor's sleep; `raised` is whether `wakeFd` was readable.
+    pub fn woke(self: *Server, raised: bool) void {
+        if (self.wakeFd() != null) self.wake.disarm(raised);
     }
 
     pub fn handler(self: *Server) proto.Handler {

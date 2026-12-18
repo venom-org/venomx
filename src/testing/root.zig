@@ -6,6 +6,7 @@
 pub const harness = @import("harness.zig");
 pub const events = @import("events.zig");
 pub const wire = @import("wire.zig");
+pub const threads = @import("threads.zig");
 /// The theme verbs, which the theme tests bind beside the harness daemon's.
 pub const theme_verbs = @import("../server/root.zig").theme_verbs;
 
@@ -13,4 +14,5 @@ test {
     _ = @import("harness.zig");
     _ = @import("events.zig");
     _ = @import("wire.zig");
+    _ = @import("threads.zig");
 }
