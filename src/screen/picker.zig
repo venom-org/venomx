@@ -93,6 +93,10 @@ pub const Picker = struct {
     /// Workspace picker: whether a first `ctrl+x` asks to close the selected
     /// workspace.
     closing: bool = false,
+    /// Session list only: drawn as a dropdown from the session block, whose
+    /// left edge is this column, listing the other sessions; else a box
+    /// over the pane area listing every session.
+    anchor: ?u16 = null,
     preview: Preview = .{},
 
     fn clearItems(self: *Picker, a: std.mem.Allocator) void {
@@ -530,8 +534,11 @@ fn workspaceKey(self: *App, k: term.Input.Key, act: ?surface_keys.Picker) !void 
     if (self.picker != null) try syncPreview(self);
 }
 
-/// A `session.list` reply for `leader s`: sessions by ID, this one selected.
-pub fn openSessions(self: *App, ok: Value) !void {
+/// A `session.list` reply for `leader s`: sessions by ID, this one
+/// selected. With `anchor` (a click on the session block), the dropdown
+/// at that column: the other sessions by ID, the first selected; with no
+/// other session it opens and says so.
+pub fn openSessions(self: *App, ok: Value, anchor: ?u16) !void {
     // A late reply must not cover the prompt or another picker, or reopen
     // one (`leader s` twice asks twice), or outlive a pending quit.
     if (self.picker != null or
@@ -543,10 +550,12 @@ pub fn openSessions(self: *App, ok: Value) !void {
 
     const list = json.get(ok, "sessions") orelse return;
     if (list != .array) return;
-    var picker: Picker = .{ .kind = .session };
+    var picker: Picker = .{ .kind = .session, .anchor = anchor };
     errdefer picker.deinit(self.a);
+    const here = if (self.target == .session) self.target.session else "";
     for (list.array.items) |item| {
         const id = json.str(item, "session") orelse continue;
+        if (anchor != null and std.mem.eql(u8, id, here)) continue;
         const name = json.str(item, "name") orelse "";
         try picker.add(self.a, id, "{s}", .{if (name.len > 0) name else id});
         const it = &picker.items.items[picker.items.items.len - 1];
@@ -587,12 +596,11 @@ pub fn openSessions(self: *App, ok: Value) !void {
         }
     }.lt);
 
-    if (self.target == .session)
-        for (picker.items.items, 0..) |i, at| if (std.mem.eql(u8, i.id, self.target.session)) {
-            picker.selected = at;
-        };
+    for (picker.items.items, 0..) |i, at| if (std.mem.eql(u8, i.id, here)) {
+        picker.selected = at;
+    };
 
-    if (picker.items.items.len == 0) return self.say("no sessions", .{});
+    if (picker.items.items.len == 0 and anchor == null) return self.say("no sessions", .{});
     try set(self, picker);
 }
 
@@ -651,6 +659,7 @@ pub fn key(self: *App, k: term.Input.Key) !void {
 
 pub fn draw(self: *App, surface: *Surface, picker: *Picker) !void {
     if (picker.kind == .workspace) return drawWorkspaces(self, surface, picker);
+    if (picker.anchor != null) return drawDropdown(self, surface, picker);
     const area = self.surfaceArea();
     const keys_list = picker.kind == .keys;
     const sessions = picker.kind == .session;
@@ -816,6 +825,127 @@ pub fn draw(self: *App, surface: *Surface, picker: *Picker) !void {
             );
         }
     }
+}
+
+// ---- The session dropdown ----
+
+/// The most sessions the dropdown lists at once; more scroll.
+const dropdown_rows = 12;
+/// The dropdown's narrowest box, border included: room for its title,
+/// the count and `no other sessions`.
+const dropdown_min_cols = 28;
+
+/// The dropdown's box: under the session block on a top status line,
+/// above it on a bottom one, from the block's left edge (pulled left to
+/// fit), as wide as its rows and as tall as its list, the query line
+/// included. Null without a status line or room.
+fn dropdownBox(self: *const App, picker: *const Picker) ?Rect {
+    const anchor = picker.anchor orelse return null;
+    const status = self.statusRow() orelse return null;
+    const room: u16 = self.rows -| 1;
+    if (room < 4 or self.cols < 8) return null;
+
+    const listed: u16 = @intCast(@max(1, @min(picker.shown.items.len, dropdown_rows)));
+    const height = @min(listed + 3, room);
+    const want: usize = SessionColumns.of(picker.items.items).total() + 5;
+    const width: u16 = @intCast(@min(@max(want, dropdown_min_cols), self.cols));
+    return .{
+        .x = @min(anchor, self.cols - width),
+        .y = if (status == 0) 1 else status - height,
+        .width = width,
+        .height = height,
+    };
+}
+
+/// The session dropdown: the session picker's query line and rows in a
+/// box that fits them, hung from the session block.
+fn drawDropdown(self: *App, surface: *Surface, picker: *Picker) !void {
+    const box = dropdownBox(self, picker) orelse return;
+    const in = surface_frame.inner(box);
+    if (in.height < 2) return;
+
+    var count_buf: [48]u8 = undefined;
+    const count = if (picker.items.items.len == 0)
+        ""
+    else
+        surface_frame.count(&count_buf, picker.matched, picker.items.items.len);
+    try self.drawFrame(surface, box, "sessions", count);
+
+    const line: Rect = .{ .x = in.x, .y = in.y, .width = in.width, .height = 1 };
+    try self.drawInput(surface, line, picker.query.items, "type to filter");
+    const n = picker.shown.items.len;
+    if (n == 0) {
+        var dim = self.chrome.text(self.chrome.theme.roles.fg_dim);
+        dim.bg = styles.floatGround(self.chrome).bg;
+        try surface.text(
+            .{ .x = in.x + 1, .y = in.y + 1, .width = in.width -| 1, .height = 1 },
+            if (picker.items.items.len == 0) "no other sessions" else "no match",
+            dim,
+        );
+        return;
+    }
+
+    const rows: u16 = @intCast(@min(n, in.height - 1));
+    picker.top = scroll.scrollTop(
+        .{ .top = picker.top, .selected = picker.selected, .count = n, .room = rows },
+        {},
+        scroll.oneLine,
+    );
+    const sc: SessionColumns = .of(picker.items.items);
+    for (0..rows) |r| {
+        const at = picker.top + r;
+        const row: Rect = .{
+            .x = in.x,
+            .y = in.y + 1 + @as(u16, @intCast(r)),
+            .width = in.width,
+            .height = 1,
+        };
+        _ = try surface_rows.row(
+            surface,
+            row.region(),
+            styles.rowLook(self.chrome),
+            at == picker.selected,
+        );
+        try drawSessionRow(
+            self,
+            surface,
+            row,
+            picker.items.items[picker.shown.items[at]],
+            sc,
+            at == picker.selected,
+            at < picker.matched,
+        );
+    }
+}
+
+/// The mouse while the dropdown is open: a click on a session switches
+/// every screen of this session to it, as `⏎` does; a click outside the
+/// box closes it (a click on the session block too, so the block opens
+/// and closes it); the wheel moves the selection.
+pub fn dropdownMouse(self: *App, m: term.Input.Mouse) !void {
+    const picker = &self.picker.?;
+    switch (m.button) {
+        .wheel_up, .wheel_down => {
+            picker.move(m.button == .wheel_down);
+            self.dirty = true;
+            return;
+        },
+        .left => if (m.action != .press) return,
+        else => return,
+    }
+
+    const box = dropdownBox(self, picker) orelse return close(self);
+    if (!box.contains(m.x, m.y)) return close(self);
+    const in = surface_frame.inner(box);
+    const list: Rect = .{ .x = in.x, .y = in.y + 1, .width = in.width, .height = in.height -| 1 };
+    if (!list.contains(m.x, m.y)) return;
+    const at = picker.top + @as(usize, @intCast(@as(i32, m.y) - list.y));
+    if (at >= picker.shown.items.len) return;
+
+    const id = try self.a.dupe(u8, picker.items.items[picker.shown.items[at]].id);
+    defer self.a.free(id);
+    close(self);
+    return self.switchSessionAll(id);
 }
 
 /// The workspace picker, an M box titled with the count: the query

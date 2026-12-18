@@ -17,7 +17,7 @@ battery level.
   "position": "top",
   "left": ["venomx.drawer-left", "venomx.session", "venomx.nested", "venomx.mode", "venomx.workspaces", "venomx.panes", "venomx.pane"],
   "center": [],
-  "right": ["venomx.message", "venomx.notify", "venomx.tray", "venomx.sessions", "venomx.floats", "venomx.clock", "venomx.drawer-right"],
+  "right": ["venomx.message", "venomx.notify", "venomx.tray", "venomx.floats", "venomx.clock", "venomx.drawer-right"],
   "unlisted": "show"
 }
 ```
@@ -25,10 +25,12 @@ battery level.
 These are the defaults. `position` is `top` or `bottom`. The lists set the
 drawing order on each side. A segment someone else publishes and you did not
 list goes on the side it asks for, unless `"unlisted": "hide"`, which draws
-only the segments listed. `venomx.panes` and `venomx.attention` are drawn
-only when listed (or given `"show": true` in `segments`): a `left` list of
-your own without `venomx.panes` leaves the panes out, and `venomx.attention`
-is off by default, since a workspace with a pane that needs you is marked.
+only the segments listed. `venomx.panes`, `venomx.attention` and
+`venomx.sessions` are drawn only when listed (or given `"show": true` in
+`segments`): a `left` list of your own without `venomx.panes` leaves the
+panes out, `venomx.attention` is off by default, since a workspace with a
+pane that needs you is marked, and `venomx.sessions` is off by default,
+since the session block lists the other sessions.
 
 ## Zones
 
@@ -39,6 +41,10 @@ step down:
   `◤` cut. In a special mode (`LOCKED`, `RESIZE`, `COPY`, `LEADER` or another
   kept-open map) the mode chip sits in this zone, a cell after the name, and
   the cut closes the zone after the chip. At the root map there is no chip.
+  When another session has a pane that needs you, the name is followed by
+  the glyph of its highest attention level and how many panes need you over
+  all the other sessions (`home ▲2`). Click the name to switch session (see
+  [below](#switching-session-from-the-top-line)).
 - **Workspaces.** The workspace list on a lighter ground (`ash`), closed by
   a quieter `◤` in that colour.
 - **Panes.** The panes of the workspace on the line's own ground, the
@@ -49,10 +55,24 @@ the panes, and the line keeps showing the pane the popup took the focus
 from.
 
 When the line is too short, it gives way in this order: the panes fold to
-the focused pane and `+n`; then the clock goes; then the other sessions fold
-and become one count; then the panes go; then the workspace names are cut
+the focused pane and `+n`; then the clock goes; then, with `venomx.sessions`
+listed, the other sessions fold and become one count; then the panes go; then the workspace names are cut
 with `…`; last, the mode chip shrinks to one letter. The session block and
 every `▲` never drop.
+
+## Switching session from the top line
+
+A click on the session name drops a list of the other sessions under it
+(above it with the status line at the bottom): each with the glyph of its
+attention, its name, its `kind` and `root` tags and how many of its panes
+need you. Click a session, or select it with the arrows and press `enter`,
+to switch to it: as with the session picker (`alt+s s`), every screen of
+this session moves there, and `alt+enter` moves this screen only. Typing
+filters the list; `ctrl+r` renames the selected session, `ctrl+x` closes it
+and `ctrl+n` makes a new one. `esc`, a click outside the list or another
+click on the name closes it. With no other session the list says so, and
+`ctrl+n` still makes one. A `click` of your own on `venomx.session` replaces
+the list.
 
 ## Key line
 
@@ -118,11 +138,11 @@ the pane area (all of it under 100 columns); confirms and the rename and new-ses
 
 | Segment | Shows |
 |---|---|
-| `venomx.session` | The session name |
+| `venomx.session` | The session name, and the other sessions' attention (`home ▲2`). Click it for a list of the other sessions to switch to |
 | `venomx.nested` | A mark when this screen runs inside another venomx pane |
 | `venomx.mode` | The key state when it is not the root map: `LEADER` while keys are pending, `RESIZE`, `LOCKED`, `NORMAL`, `COPY` or another kept-open map's name, in the session zone when `venomx.session` is on the same side. At the root map there is no chip |
 | `venomx.workspaces` | The workspace list, `1 shell  2 logs ▲`, on its own ground: the current one bold, `▲` on a workspace with a pane that needs you (the current one then filled). Click a workspace to show it on this screen, as its `mod+<n>` key does |
-| `venomx.sessions` | Every session, only with more than one: `home · scratch ▲2 · on-call ✕1`, the current one bold, each with the glyph of its highest attention level and how many of its panes need you. Click a session to switch to it |
+| `venomx.sessions` | Off unless listed. Every session, only with more than one: `home · scratch ▲2 · on-call ✕1`, the current one bold, each with the glyph of its highest attention level and how many of its panes need you. Click a session to switch to it. While it is drawn, the session block leaves the other sessions' attention to it |
 | `venomx.panes` | The panes of the workspace, like a taskbar: each pane's border title, tiles then floats, the focused one bold; a float hidden on this screen is dimmed and marked `⊘`. Popups never show here. Click a pane to focus it. On a narrow line the panes fold to the focused one and `+n` first, then the clock and the other sessions give way, then the title is cut with `…`, then the panes go before the workspace names are cut. `"format": "{pane.label}"` shows `cwd › process` instead |
 | `venomx.pane` | Notes on the focused pane: zoomed, floating, watching only, an archive, its attention reason |
 | `venomx.message` | Messages from this screen, such as a binding that failed |

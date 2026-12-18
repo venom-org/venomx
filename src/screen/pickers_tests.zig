@@ -237,6 +237,86 @@ test "leader s s: the session picker lists sessions, typing filters, enter re-at
     try expect(one.app.quit != null);
 }
 
+/// A left click (press and release) at 0-based column `x`, row `y`.
+fn clickAt(c: *Screen, x: u16, y: u16) !void {
+    var seq: [40]u8 = undefined;
+    _ = try c.app.feedInput(
+        try std.fmt.bufPrint(&seq, "\x1b[<0;{d};{d}M\x1b[<0;{d};{d}m", .{ x + 1, y + 1, x + 1, y + 1 }),
+    );
+}
+
+/// The 0-based row of the drawn screen that holds `text`, if any.
+fn rowOf(c: *Screen, text: []const u8) !?usize {
+    const all = try c.drawn();
+    defer a.free(all);
+    var rows = std.mem.splitScalar(u8, all, '\n');
+    var y: usize = 0;
+    while (rows.next()) |row| : (y += 1)
+        if (std.mem.indexOf(u8, row, text) != null) return y;
+    return null;
+}
+
+test "a click on the session block drops the other sessions under it; a click on one switches to it" {
+    var scene = try harness.Scene.init(80, 24);
+    defer scene.deinit();
+    const one = &scene.screen;
+    one.app.home = "/home/u";
+    // The session block starts the top line; the list is asked for.
+    try clickAt(one, 1, 0);
+    try expect(one.app.picker == null);
+    try answerSessions(one);
+    const picker = &one.app.picker.?;
+    try expect(picker.kind == .session);
+    try expectEqual(@as(?u16, 0), picker.anchor);
+    // Only the other session, selected, in a box hung from the top line:
+    // its border, the query line, then the row.
+    try expectEqual(@as(usize, 1), picker.items.items.len);
+    try expectEqualStrings("s1", picker.items.items[0].id);
+    try expectEqual(@as(?usize, 1), try rowOf(one, "sessions"));
+    try expectEqual(@as(?usize, 3), try rowOf(one, "play"));
+    // A click on the border does nothing; one on the row switches every
+    // screen of the session, as enter does.
+    try clickAt(one, 3, 1);
+    try expect(one.app.picker != null and one.app.switch_to == null);
+    try clickAt(one, 3, 3);
+    try expect(one.app.picker == null);
+    try expectEqualStrings("s1", one.app.switch_to.?);
+}
+
+test "the session dropdown closes on esc, a click outside it or on the block; alone it says so" {
+    var scene = try harness.Scene.init(80, 24);
+    defer scene.deinit();
+    const one = &scene.screen;
+    for ([_]enum { escape, outside, block }{ .escape, .outside, .block }) |how| {
+        try clickAt(one, 1, 0);
+        try answerSessions(one);
+        try expect(one.app.picker != null);
+        const asked = one.app.pending.items.len;
+        switch (how) {
+            .escape => try one.app.flushEscape(),
+            .outside => try clickAt(one, 60, 20),
+            .block => try clickAt(one, 1, 0),
+        }
+        try expect(one.app.picker == null and one.app.switch_to == null);
+        // The closing click asks for nothing: the block opens it again only
+        // on the next click.
+        try expectEqual(asked, one.app.pending.items.len);
+    }
+
+    // With no other session the dropdown opens and says so.
+    try clickAt(one, 1, 0);
+    const last = one.app.pending.items[one.app.pending.items.len - 1];
+    const line = try std.fmt.allocPrint(
+        a,
+        "{{\"id\":{d},\"ok\":{{\"sessions\":[{{\"session\":\"s0\",\"name\":\"work\"}}]}}}}",
+        .{last.id},
+    );
+    defer a.free(line);
+    try one.app.control(line);
+    try expectEqual(@as(usize, 0), one.app.picker.?.items.items.len);
+    try expectEqual(@as(?usize, 3), try rowOf(one, "no other sessions"));
+}
+
 /// Whether the screen has a queued request for `verb` whose params hold `part`.
 fn queued(c: *Screen, verb: []const u8, part: []const u8) bool {
     for (c.app.requests.items) |r| if (std.mem.eql(u8, r.verb, verb) and

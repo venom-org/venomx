@@ -122,6 +122,25 @@ pub fn text(a: std.mem.Allocator, ps: []const Part) ![]const u8 {
     return out.items;
 }
 
+/// The session block's mark for the other sessions than `here`: the
+/// glyph of their highest attention level and their count over all levels
+/// (`▲3`), or empty when none of them needs you. Allocates in `a`.
+pub fn elsewhere(
+    a: std.mem.Allocator,
+    sessions: []const ac.SessionInfo,
+    here: []const u8,
+) ![]const u8 {
+    var top: Level = .none;
+    var total: u32 = 0;
+    for (sessions) |s| {
+        if (eq(u8, s.id, here)) continue;
+        if (@backingInt(s.level()) > @backingInt(top)) top = s.level();
+        total += s.total();
+    }
+    if (top == .none) return "";
+    return std.fmt.allocPrint(a, "{s}{d}", .{ cs.glyph(cs.levelStyle(top)), total });
+}
+
 /// The part drawn at `col` cells into the segment, if any.
 pub fn at(ps: []const Part, col: usize) ?usize {
     var x: usize = 0;
@@ -231,4 +250,23 @@ test "pick orders most urgent first, this session first, and cycles past the foc
     try testing.expectEqualStrings("p1", spots[2].pane);
     try testing.expectEqual(@as(?usize, 1), pick(&spots, "s0", "p3"));
     try testing.expectEqual(@as(?usize, 0), pick(&spots, "s0", "p9"));
+}
+
+test "the session block's mark counts the other sessions only, by their highest level" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var ss = [_]ac.SessionInfo{
+        .{ .id = @constCast("s0"), .name = @constCast("home"), .urgent = 4 },
+        .{ .id = @constCast("s1"), .name = @constCast("scratch"), .warn = 1, .info = 1 },
+        .{ .id = @constCast("s2"), .name = @constCast("on-call"), .info = 1 },
+    };
+    const cases = [_]struct { []const ac.SessionInfo, []const u8, []const u8 }{
+        .{ &ss, "s0", "▲3" },
+        .{ &ss, "s1", "✕5" },
+        .{ ss[0..1], "s0", "" },
+        .{ ss[2..], "s0", "◆1" },
+        .{ &.{}, "s0", "" },
+    };
+    for (cases) |c| try testing.expectEqualStrings(c[2], try elsewhere(a, c[0], c[1]));
 }

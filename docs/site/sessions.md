@@ -84,6 +84,10 @@ one, and `alt+enter` this screen only. `ctrl+r` renames the selected session,
 [Switching session](screens.md#switching-session) for how the other screens
 follow.
 
+A click on the session name at the left of the status line opens the same
+list under it, with the other sessions only: click one to switch to it. See
+[Status line](status-line.md#switching-session-from-the-top-line).
+
 `alt+s N` opens a box with two lines: the session's name, and the working
 directory of its shell. The directory starts as the focused pane's, and `~`
 starts at your home. `tab` (or `up` / `down`) moves between the two lines,

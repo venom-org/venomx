@@ -8,8 +8,8 @@ const ct = @import("term_chrome");
 
 /// venomx's default top line: the left drawer's marker, the session block,
 /// the mode chip, the workspaces and their panes on the left; the unread
-/// notifications, the sessions, the float count, the clock and the right
-/// drawer's marker on the right. `venomx.pane` (the focused pane's notes) is
+/// notifications, the float count, the clock and the right drawer's marker
+/// on the right. The other sessions are a click on the session block away. `venomx.pane` (the focused pane's notes) is
 /// empty most of the time, and a drawer marker is there only while its slot
 /// holds a drawer.
 pub const default_left = [_][]const u8{
@@ -26,17 +26,17 @@ pub const default_right = [_][]const u8{
     "venomx.message",
     "venomx.notify",
     "venomx.tray",
-    "venomx.sessions",
     "venomx.floats",
     "venomx.clock",
     "venomx.drawer-right",
 };
 
-/// `venomx.panes` and `venomx.attention` are drawn only when listed (or
-/// shown by a `.segments` entry): a list of one's own that leaves out the
-/// panes leaves them out, and a workspace with attention is marked, so the
-/// count is off by default.
-pub const opt_in = [_][]const u8{ "venomx.panes", "venomx.attention" };
+/// `venomx.panes`, `venomx.attention` and `venomx.sessions` are drawn only
+/// when listed (or shown by a `.segments` entry): a list of one's own that
+/// leaves out the panes leaves them out, a workspace with attention is
+/// marked, so the count is off by default, and the session block lists the
+/// other sessions and marks their attention.
+pub const opt_in = [_][]const u8{ "venomx.panes", "venomx.attention", "venomx.sessions" };
 
 /// Status line configuration, read by every presentation
 /// screen: venom-term's `chrome.status.Config` (position, the `.left`,

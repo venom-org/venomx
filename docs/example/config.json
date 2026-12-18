@@ -42,7 +42,7 @@
   "status": {
     "position": "top",
     "left": ["venomx.session", "venomx.mode", "venomx.workspaces", "venomx.panes", "venomx.pane"],
-    "right": ["venomx.message", "venomx.notify", "venomx.tray", "venomx.sessions", "venomx.floats", "venomx.clock"],
+    "right": ["venomx.message", "venomx.notify", "venomx.tray", "venomx.floats", "venomx.clock"],
     "unlisted": "show",
     "segments": [
       { "id": "venomx.clock", "format": "{clock:%a %H:%M}" },

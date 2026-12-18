@@ -270,6 +270,8 @@ pub const Reply = union(enum) {
     config: Config,
     /// `session.list` for `session-next` / `-prev`, every screen or this one.
     cycle: Cycle,
+    /// `session.list` for the session dropdown; its left edge's column.
+    dropdown: u16,
     /// `pane.list` for a tagged command.
     tagged: keys.Tagged,
     /// `screen.list` for a screen move (`screenMove`).
@@ -2113,7 +2115,8 @@ pub const App = struct {
                 };
                 return switch (p.reply) {
                     .cycle => |c| self.cycleSession(ok, c.forward, c.here),
-                    else => pickers.openSessions(self, ok),
+                    .dropdown => |x| pickers.openSessions(self, ok, x),
+                    else => pickers.openSessions(self, ok, null),
                 };
             }
             if (p.reply == .screens) {
@@ -2778,6 +2781,8 @@ pub const App = struct {
                     self.dirty = true;
                     return;
                 };
+                if (self.modal() == .picker and self.picker.?.anchor != null)
+                    return pickers.dropdownMouse(self, m);
                 // With any box but the prompt open, the mouse does nothing.
                 if (self.modal()) |box| if (box != .prompt) return;
                 if (self.belowFloor()) return;
