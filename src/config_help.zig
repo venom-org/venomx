@@ -55,7 +55,8 @@ pub const descriptions = [_]cfg.FieldPolicy{
     },
     .{
         .key = "pane_stream.max_history_rows",
-        .description = "The scrollback each new pane keeps, in rows.",
+        .description = "The scrollback each new pane keeps at least, in rows; a full " ++
+            "pane holds up to about a tenth plus two pages more.",
     },
 
     .{ .key = "log.level", .description = "The lowest level any log sink records." },
