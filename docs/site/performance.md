@@ -12,35 +12,43 @@ replaces by driving each one's real client on a PTY, the way a person would.
 
 200×50 pane, 16 MiB flood, 5 trials, medians, venomx built with
 ReleaseFast. AMD Ryzen 7 9800X3D (performance governor), Linux 7.3; tmux
-3.8, zellij 0.46.1, tuios 0.13.3, each with its default config.
+3.8a, zellij 0.46.1, tuios 0.13.3, each with its default config.
 
 **Text with heavy styling** (256-colour foreground plus bold or dim on every
 word):
 
 | Metric | Better | venomx | tmux | zellij | tuios |
 |---|---|---|---|---|---|
-| Flood throughput (MiB/s) | higher | 106.7 | 25.3 | **113.0** | 87.5 |
-| Flood CPU (s) | lower | 0.24 | 0.45 | **0.18** | 0.46 |
-| Startup (ms) | lower | **15.8** | 21.0 | 105.1 | 68.4 |
-| Echo latency p50 / p90 (ms) | lower | 0.59 / 0.63 | **0.32 / 0.40** | 0.63 / 0.70 | 1.62 / 1.70 |
-| Idle memory, PSS (MiB) | lower | 15.1 | **4.4** | 57.8 | 83.5 |
-| Memory after flood (MiB) | lower | 22.8 | **6.6** | 96.2 | 124.6 |
+| Flood throughput (MiB/s) | higher | **133.0** | 25.2 | 109.2 | 87.7 |
+| Flood CPU (s) | lower | 0.24 | 0.46 | **0.18** | 0.45 |
+| Startup (ms) | lower | **16.3** | 19.2 | 104.2 | 68.5 |
+| Echo latency p50 / p90 (ms) | lower | 0.59 / 0.68 | **0.31 / 0.39** | 0.62 / 0.72 | 1.59 / 1.66 |
+| Idle memory, PSS (MiB) | lower | 16.6 | **4.4** | 57.8 | 83.5 |
+| Memory after flood (MiB) | lower | 34.6 | **6.6** | 95.0 | 124.5 |
 
 **Plain ASCII:**
 
 | Metric | Better | venomx | tmux | zellij | tuios |
 |---|---|---|---|---|---|
-| Flood throughput (MiB/s) | higher | 216.5 | 77.9 | **509.7** | 197.7 |
-| Flood CPU (s) | lower | 0.11 | 0.19 | **0.06** | 0.21 |
-| Startup (ms) | lower | **15.7** | 19.4 | 104.7 | 69.0 |
-| Echo latency p50 / p90 (ms) | lower | 0.60 / 0.65 | **0.35 / 0.40** | 0.64 / 0.72 | 1.62 / 1.68 |
-| Idle memory, PSS (MiB) | lower | 15.1 | **4.5** | 58.3 | 85.0 |
-| Memory after flood (MiB) | lower | 22.4 | **5.9** | 78.6 | 109.8 |
+| Flood throughput (MiB/s) | higher | **896.5** | 77.9 | 502.5 | 197.5 |
+| Flood CPU (s) | lower | **0.04** | 0.19 | 0.06 | 0.21 |
+| Startup (ms) | lower | **16.4** | 19.8 | 104.2 | 69.6 |
+| Echo latency p50 / p90 (ms) | lower | 0.62 / 0.68 | **0.30 / 0.39** | 0.63 / 0.71 | 1.60 / 1.67 |
+| Idle memory, PSS (MiB) | lower | 16.6 | **4.4** | 57.9 | 81.4 |
+| Memory after flood (MiB) | lower | 26.4 | **5.8** | 78.3 | 109.9 |
 
-tmux and venomx keep 2000 lines of history by default, zellij 10000.
+tmux keeps 2000 lines of history by default and zellij 10000; venomx keeps
+at least 2000.
 
-venomx starts fastest. zellij floods fastest and with the least CPU, and tmux
-has the lowest echo latency and memory. venomx comes second on each of those.
+venomx starts fastest and floods fastest, and on plain ASCII it also uses
+the least CPU. zellij uses the least CPU on styled text, and tmux has the
+lowest echo latency and memory. venomx comes second on each of those.
+
+Styled text is the harder case for venomx: the server gets ahead of the
+attached screen, which then skips to the newest screen a few times instead
+of drawing every one in between. Nothing is lost from the pane or its
+history. A flood with those skips leaves more memory in use than one
+without, which is why the styled figure is higher than the plain one.
 
 ## What is measured
 
