@@ -36,6 +36,7 @@ const notify_history = @import("../ui/root.zig").notify_history;
 const surface_frame = @import("surface_frame.zig");
 const styles = @import("style.zig");
 const NewSessionBox = @import("NewSessionBox.zig");
+const LinePaste = @import("LinePaste.zig");
 const surface_rows = @import("../ui/root.zig").surface_rows;
 const fangs = @import("fangs.zig");
 const pane_text = @import("pane_text.zig");
@@ -293,7 +294,10 @@ pub const Archive = struct {
     captured_at_ms: ?i64 = null,
 };
 
+/// A bracketed paste in progress: it goes to the screen's own input line
+/// (`line`) or to the pane it started on (`pane`), else nowhere.
 const Paste = struct {
+    line: ?LinePaste = null,
     pane: ?[]u8 = null,
     stream: u32 = 0,
     bracketed: bool = false,
@@ -2774,7 +2778,7 @@ pub const App = struct {
                 return self.mouse(m);
             },
             .paste_start => {
-                // The paste goes to the pane; the next typed key must too.
+                // The paste goes where typed keys go, and so must the next key.
                 if (self.leaderPending()) self.endLeader();
                 return self.beginPaste();
             },
@@ -3008,11 +3012,11 @@ pub const App = struct {
             self.paste.?.deinit(self.a);
             self.paste = null;
         }
-        // A paste in the local command prompt is consumed but never executed.
-        if (self.prompt.line != null or
-            self.picker != null or
-            self.rename != null or
-            self.new_session_box != null) return;
+        // An open input line takes the text; it never submits it.
+        if (self.inputLine() != null) {
+            self.paste.?.line = .{};
+            return;
+        }
         const p = self.focused() orelse return;
         if (!canInput(p)) return;
         const bracketed = (try p.stream.vt.?.inputModes()).bracketed_paste;
@@ -3024,6 +3028,12 @@ pub const App = struct {
     }
 
     fn pasteBytes(self: *App, bytes: []const u8) !void {
+        if (self.paste.?.line) |*text| {
+            // The line open now: a box that closed mid-paste takes no more.
+            const to = self.inputLine() orelse return;
+            if (try text.feed(self.a, to.text, to.max, bytes)) try self.lineEdited(to.box);
+            return;
+        }
         if (self.paste.?.pane == null) return;
         var rest = bytes;
         const limit = @max(self.input_frame_limit, 1);
@@ -3049,7 +3059,39 @@ pub const App = struct {
         if (self.paste) |*paste| {
             if (paste.pane) |id| self.a.free(id);
             paste.pane = null;
+            paste.line = null;
             paste.bytes.clearRetainingCapacity();
+        }
+    }
+
+    /// An input line of the screen's own: its text and byte limit.
+    const InputLine = struct { text: *std.ArrayList(u8), max: usize, box: Modal };
+
+    /// The input line that typed text goes to: the open box's, in `modal`
+    /// order. Null while keys go to a confirm float or the pane.
+    fn inputLine(self: *App) ?InputLine {
+        const box = self.modal() orelse return null;
+        return switch (box) {
+            .rename => .{ .text = &self.rename.?.text, .max = RenameBox.max, .box = box },
+            .new_session => {
+                const text, const max = self.new_session_box.?.line();
+                return .{ .text = text, .max = max, .box = box };
+            },
+            .picker => .{ .text = &self.picker.?.query, .max = Picker.max_query, .box = box },
+            .prompt => .{ .text = &self.prompt.line.?, .max = command_prompt.max_line, .box = box },
+            .confirm, .session_close => null,
+        };
+    }
+
+    /// After text was added to `box`'s input line: a picker filters again,
+    /// the prompt's completion and the new-session box's cwd note reset.
+    fn lineEdited(self: *App, box: Modal) !void {
+        self.dirty = true;
+        switch (box) {
+            .picker => try self.picker.?.refilter(self.a),
+            .prompt => self.prompt.sel = 0,
+            .new_session => self.new_session_box.?.bad_cwd = false,
+            .rename, .confirm, .session_close => {},
         }
     }
 

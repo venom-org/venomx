@@ -83,5 +83,11 @@ The screen turns on bracketed paste in your terminal. A paste skips the key
 bindings and goes to the pane where it started, wrapped in bracketed-paste
 markers only if that pane asked for them.
 
+While one of the screen's own input lines is open (the `:` command prompt,
+a picker's filter, the rename box or the new-session box), the paste goes
+into that line instead, as text: line breaks and tabs become spaces, so a
+paste never runs or submits anything, control characters are dropped, and
+the line keeps its length limit.
+
 For your terminal's own scrollback and selection on one pane, attach to it
 raw; see [Raw attach](keys.md#raw-attach).

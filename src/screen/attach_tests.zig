@@ -1177,11 +1177,12 @@ test "attach paste stays literal and uses the pane's bracketed-paste mode" {
     try std.testing.expectEqualStrings("\x1b[20", incomplete[used..]);
     _ = try app.feedInput("\x1b[201~");
     try expectEqual(@as(usize, 1), try expectInputs(p, "\x1b[200~hello world\x1b[201~"));
-    // Prompt paste cannot execute a local command or reach the pane.
+    // A paste into the prompt is its text: it never runs or reaches the pane.
     try app.run(.{ .local = .command_prompt });
     _ = try app.feedInput("\x1b[200~detach\r\x1b[201~");
     _ = try expectInputs(p, "");
-    try expect(app.prompt.line != null and app.prompt.line.?.items.len == 0);
+    try std.testing.expectEqualStrings("detach ", app.prompt.line.?.items);
+    try expect(app.quit == null);
 }
 
 test "paste chunks respect max_frame and reconnect discards unfinished paste" {
