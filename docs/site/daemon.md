@@ -33,6 +33,13 @@ want `venomx new` to fail instead of starting a server, for example when a
 supervisor always runs one.
 `venomx doctor` reports how the running server was started.
 
+At start the server raises its soft open-file limit (`ulimit -n`) to the hard
+limit, since each pane holds a few descriptors and the usual default of 1024
+would cap the number of panes early. On macOS it stops at
+`kern.maxfilesperproc`. Panes inherit the raised limit. If the raise fails,
+the server logs a warning and `doctor` warns under `daemon.open_files`;
+`doctor --verbose` shows the limit either way.
+
 ## The socket
 
 The server listens on `$XDG_RUNTIME_DIR/venomx/venomx.sock` (without

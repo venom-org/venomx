@@ -73,6 +73,57 @@ const linux_execvpe = @extern(
 
 extern "c" fn execvp([*:0]const u8, [*:null]const ?[*:0]const u8) c_int;
 
+/// The open-file limit (`RLIMIT_NOFILE`) as the daemon raised it at start.
+pub const OpenFiles = struct {
+    /// The soft limit the daemon was started with.
+    before: u64,
+    /// The soft and hard limits after the raise.
+    soft: u64,
+    hard: u64,
+    /// Why the soft limit could not be read or raised; null when it was.
+    failed: ?anyerror = null,
+};
+
+/// Descriptors a pane holds for its life: the PTY and its reader's wakeup (an
+/// eventfd on Linux, a pipe elsewhere).
+pub const fds_per_pane: u64 = if (builtin.os.tag == .linux) 2 else 3;
+
+/// Raises the soft `RLIMIT_NOFILE` to the hard limit. macOS refuses a soft
+/// limit past `kern.maxfilesperproc`, so there it stops at that. Never lowers.
+pub fn raiseOpenFiles() OpenFiles {
+    const posix = std.posix;
+    const old = posix.getrlimit(.NOFILE) catch |err| {
+        return .{ .before = 0, .soft = 0, .hard = 0, .failed = err };
+    };
+
+    var out: OpenFiles = .{ .before = old.cur, .soft = old.cur, .hard = old.max };
+    const want = openFilesTarget(old.cur, old.max, if (darwin) maxFilesPerProc() else null);
+    if (want == old.cur) return out;
+    posix.setrlimit(.NOFILE, .{ .cur = want, .max = old.max }) catch |err| {
+        out.failed = err;
+        return out;
+    };
+
+    out.soft = want;
+    return out;
+}
+
+/// The soft limit to ask for: the hard limit, no higher than `cap`, never
+/// below `soft`.
+fn openFilesTarget(soft: u64, hard: u64, cap: ?u64) u64 {
+    const top = if (cap) |n| @min(hard, n) else hard;
+    return @max(soft, top);
+}
+
+/// `kern.maxfilesperproc`, or `OPEN_MAX` when it cannot be read.
+fn maxFilesPerProc() u64 {
+    var n: c_int = 0;
+    var len: usize = @sizeOf(c_int);
+    if (c.sysctlbyname("kern.maxfilesperproc", &n, &len, null, 0) != 0 or n <= 0)
+        return c.OPEN_MAX;
+    return @intCast(n);
+}
+
 pub const FileStat = struct { mode: u32, uid: u32, nlink: u64, size: u64 };
 
 /// `fstat` of an open fd; null on error.
@@ -134,4 +185,23 @@ test "os: signalName follows this OS's numbering" {
     try std.testing.expectEqualStrings("SIGUSR1", signalName(@backingInt(std.posix.SIG.USR1)));
     try std.testing.expectEqualStrings("SIGUNKNOWN", signalName(0));
     try std.testing.expectEqualStrings("SIGUNKNOWN", signalName(99));
+}
+
+test "os: openFilesTarget reaches the hard limit under the cap and never lowers" {
+    const cases = [_]struct { soft: u64, hard: u64, cap: ?u64, want: u64 }{
+        .{ .soft = 1024, .hard = 524288, .cap = null, .want = 524288 },
+        .{ .soft = 256, .hard = std.math.maxInt(i64), .cap = 61440, .want = 61440 },
+        .{ .soft = 256, .hard = 4096, .cap = 61440, .want = 4096 },
+        .{ .soft = 1024, .hard = 1024, .cap = null, .want = 1024 },
+        .{ .soft = 90000, .hard = 100000, .cap = 61440, .want = 90000 },
+    };
+    for (cases) |t| try std.testing.expectEqual(t.want, openFilesTarget(t.soft, t.hard, t.cap));
+}
+
+test "os: raiseOpenFiles leaves the soft limit at the hard one or says why" {
+    const got = raiseOpenFiles();
+    if (got.failed != null) return;
+    const now = try std.posix.getrlimit(.NOFILE);
+    try std.testing.expectEqual(got.soft, now.cur);
+    try std.testing.expect(got.soft >= got.before);
 }
