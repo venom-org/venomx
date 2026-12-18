@@ -1039,7 +1039,10 @@ const Loop = struct {
             };
             _ = std.posix.poll(
                 polls.items,
-                if (buffered) 0 else self.product.leaders.timeoutMs(10),
+                if (buffered) 0 else @min(
+                    self.product.leaders.timeoutMs(10),
+                    self.product.streams.holdTimeoutMs() orelse 10,
+                ),
             ) catch |err| if (err != error.Interrupted) return err;
             self.product.streams.woke(
                 wake_fd != null and polls.items[wake_at].revents != 0,
@@ -1367,6 +1370,9 @@ const Daemon = struct {
         }
 
         if (leaders.live() != 0) return error.ShutdownFailed;
+        // What the reader threads still hold goes into the checkpoint, within
+        // the exit drain's bound.
+        try streams.drainReaders(monotonicMs() + stream.exit_drain_ms);
         // A final clean checkpoint only after every group was
         // reaped, with its own 2000 ms budget; the lock is still held.
         try rec.finalize(monotonicMs() + 2000);

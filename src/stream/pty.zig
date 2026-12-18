@@ -272,6 +272,18 @@ pub const Pty = struct {
         return bytes;
     }
 
+    /// Bytes the reader has queued since it started, consumed or not.
+    pub fn queuedTo(self: *const Pty) u64 {
+        const r = self.reader orelse return 0;
+        return r.queue.head.load(.seq_cst);
+    }
+
+    /// Bytes consumed since the reader started.
+    pub fn consumedTo(self: *const Pty) u64 {
+        const r = self.reader orelse return 0;
+        return r.queue.tail.load(.monotonic);
+    }
+
     /// Frees the first `n` bytes of the last `output`.
     pub fn consume(self: *Pty, n: usize) void {
         self.reader.?.release(n);

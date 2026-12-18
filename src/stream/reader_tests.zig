@@ -9,30 +9,30 @@ const Server = @import("server.zig").Server;
 const Vt = @import("vt").Vt;
 const monotonicMs = @import("../core/root.zig").clock.monotonicMs;
 const a = std.testing.allocator;
+const threads = @import("../testing/threads.zig").count;
+const expectThreads = @import("../testing/threads.zig").expect;
 
-/// This process's thread count, as /proc/self/status reports it.
-fn threads() !usize {
-    const fd = c.open("/proc/self/status", .{ .ACCMODE = .RDONLY });
-    if (fd < 0) return error.ProcUnreadable;
-    defer _ = c.close(fd);
-    var buf: [8192]u8 = undefined;
-    const n = c.read(fd, &buf, buf.len);
-    if (n <= 0) return error.ProcUnreadable;
-    const text = buf[0..@intCast(n)];
-    const at = std.mem.indexOf(u8, text, "\nThreads:") orelse return error.ProcUnreadable;
-    var words = std.mem.tokenizeAny(u8, text[at + "\nThreads:".len ..], " \t\n");
-    return std.fmt.parseInt(usize, words.next() orelse return error.ProcUnreadable, 10);
+/// As the product's supervisor does: it, not the pane, reaps the leader.
+fn supervise(p: *s.Pane) void {
+    p.pty.?.supervised = true;
 }
 
-/// Waits for the thread count to come back to `want`: a joined thread
-/// leaves the kernel's list a moment after `join` returns.
-fn expectThreads(want: usize) !void {
-    const deadline = monotonicMs() + 2000;
-    while (try threads() != want) {
-        if (monotonicMs() >= deadline) {
-            std.debug.print("threads: {d}, want {d}\n", .{ try threads(), want });
-            return error.TestUnexpectedResult;
-        }
+/// Reaps the leader if it exited and reports it to the pane, as the
+/// supervisor would. True once reaped.
+fn reapLeader(p: *s.Pane) bool {
+    if (p.reaped != null) return true;
+    var status: c_int = 0;
+    if (c.waitpid(p.pty.?.pid, &status, c.W.NOHANG) != p.pty.?.pid) return false;
+    p.pty.?.reaped = true;
+    p.reaped = .{ .code = 0 };
+    return true;
+}
+
+/// Waits for the reader to have queued `n` bytes, nothing emulated.
+fn awaitQueued(p: *s.Pane, n: u64) !void {
+    const deadline = monotonicMs() + 10_000;
+    while (p.pty.?.queuedTo() < n) {
+        if (monotonicMs() >= deadline) return error.TestTimeout;
         var pause: c.timespec = .{ .sec = 0, .nsec = 1_000_000 };
         _ = c.nanosleep(&pause, null);
     }
@@ -55,22 +55,14 @@ test "a reaped leader's output is all emulated before its exit, though a descend
     try p.spawn(&argv, null);
     const pid = p.pty.?.pid;
     defer _ = c.kill(-pid, .KILL);
-    // As supervisor.Leaders would: the test reaps and reports the leader.
-    p.pty.?.supervised = true;
+    supervise(p);
     const before = try threads();
 
     var reaped_at: ?i64 = null;
     const deadline = monotonicMs() + 10_000;
     while (p.status == null) {
         if (monotonicMs() >= deadline) return error.TestTimeout;
-        if (reaped_at == null) {
-            var status: c_int = 0;
-            if (c.waitpid(pid, &status, c.W.NOHANG) == pid) {
-                p.pty.?.reaped = true;
-                p.reaped = .{ .code = 0 };
-                reaped_at = monotonicMs();
-            }
-        }
+        if (reaped_at == null and reapLeader(p)) reaped_at = monotonicMs();
         try p.service(monotonicMs());
     }
 
@@ -260,18 +252,11 @@ test "pacing: a stuck screen holds a pane for its credit only, a slow one still 
         };
         try p.spawn(&argv, null);
         var resyncs: usize = 0;
-        // Time spent in turns that held, and whether the last turn held.
-        var held_us: i64 = 0;
-        var turn = s.nowUs();
         var taken = monotonicMs();
         const deadline = monotonicMs() + 20_000;
         while (p.status == null) {
             if (monotonicMs() >= deadline) return error.TestTimeout;
-            const was_holding = p.pace.holding;
             try p.service(monotonicMs());
-            const now = s.nowUs();
-            if (was_holding) held_us += now - turn;
-            turn = now;
             if (kind != .slow or monotonicMs() == taken) continue;
             taken = monotonicMs();
             const frame = try screen.?.next(4096, taken) orelse continue;
@@ -280,10 +265,112 @@ test "pacing: a stuck screen holds a pane for its credit only, a slow one still 
         }
         try std.testing.expectEqual(@as(u64, total), p.ring.head);
         switch (kind) {
-            .detached => try std.testing.expectEqual(@as(i64, 0), held_us),
-            // The credit once, plus one turn's overshoot.
-            .stuck => try std.testing.expect(held_us <= s.Pace.credit_us + 5000),
+            .detached => try std.testing.expectEqual(@as(i64, 0), p.pace.held_us),
+            // The credit once, plus one turn's overshoot and what it earned
+            // meanwhile.
+            .stuck => try std.testing.expect(p.pace.held_us <= s.Pace.credit_us + 2000),
             .slow => try std.testing.expect(resyncs > 0),
         }
     }
+}
+
+test "a reactor that sleeps while a pane holds for a stuck screen holds it for the credit only" {
+    var app = Server.init(a, "venomx/test");
+    defer app.deinit();
+    const p = try app.createPane(.{ .cols = 80, .rows = 24 });
+    const screen = try s.Stream.create(p, "venomx/test", .{}, .{ .write = true }, 0);
+    defer screen.destroy();
+    while (screen.phase != .live) (try screen.next(4096, 0)).?.deinit(a);
+    const argv = [_:null]?[*:0]const u8{
+        "/bin/sh",
+        "-c",
+        "head -c 4194304 /dev/zero | tr '\\000' x",
+    };
+    try p.spawn(&argv, try app.readerWake());
+
+    // The reactor's loop, as the daemon runs it, with a screen that never
+    // takes a frame.
+    const deadline = monotonicMs() + 20_000;
+    while (p.status == null) {
+        if (monotonicMs() >= deadline) return error.TestTimeout;
+        try app.pump(monotonicMs());
+        if (!app.sleeping()) continue;
+        var wake = [1]c.pollfd{.{ .fd = app.wakeFd().?, .events = c.POLL.IN, .revents = 0 }};
+        const n = c.poll(&wake, 1, app.holdTimeoutMs() orelse 10);
+        app.woke(n > 0);
+    }
+    try std.testing.expectEqual(@as(u64, 4 << 20), p.ring.head);
+    // The credit, plus at most one turn capped at a millisecond and what
+    // the credit earned meanwhile.
+    try std.testing.expect(p.pace.held_us > 0);
+    try std.testing.expect(p.pace.held_us <= s.Pace.credit_us + 2000);
+}
+
+test "a resize applies after every byte queued before it, and a second one before that replaces it" {
+    const p = try s.Pane.create(a, "p0", .{ .cols = 80, .rows = 24 }, .{ .resize_coalesce_ms = 0 });
+    defer p.destroy();
+    const writer = try s.Stream.create(p, "venomx/test", .{ .size = .{ .cols = 80, .rows = 24 } }, .{ .write = true }, 0);
+    defer writer.destroy();
+    const total = 300_000;
+    const argv = [_:null]?[*:0]const u8{
+        "/bin/sh",
+        "-c",
+        "head -c 300000 /dev/zero | tr '\\000' x; exec sleep 30",
+    };
+    try p.spawn(&argv, null);
+    defer _ = c.kill(p.pty.?.pid, .KILL);
+
+    // Fill the queue without emulating, so it holds output for the old size.
+    try awaitQueued(p, @import("reader.zig").queue_bytes);
+    const at = p.pty.?.queuedTo();
+    try writer.viewport(.{ .cols = 100, .rows = 30 }, monotonicMs());
+    try writer.viewport(.{ .cols = 60, .rows = 20 }, monotonicMs());
+    try std.testing.expectEqual(@as(usize, 0), p.markers.items.len);
+    try std.testing.expectEqual(@as(u16, 80), p.vt.size().cols);
+
+    const deadline = monotonicMs() + 10_000;
+    while (p.ring.head < total) {
+        if (monotonicMs() >= deadline) return error.TestTimeout;
+        try p.service(monotonicMs());
+        // Until the queued bytes are emulated, the emulator keeps the old size.
+        if (p.ring.head < at) try std.testing.expectEqual(@as(u16, 80), p.vt.size().cols);
+    }
+    try std.testing.expectEqual(@as(usize, 1), p.markers.items.len);
+    try std.testing.expectEqual(at, p.markers.items[0].offset);
+    try std.testing.expectEqual(@as(u16, 60), p.markers.items[0].size.cols);
+    try std.testing.expectEqual(@as(u16, 60), p.vt.size().cols);
+}
+
+test "an exit past its drain deadline still waits for every byte queued before the reap" {
+    const total = 200_000;
+    const p = try s.Pane.create(a, "p0", .{ .cols = 80, .rows = 24 }, .{});
+    defer p.destroy();
+    // The background sleep keeps the terminal open: no EOF.
+    const argv = [_:null]?[*:0]const u8{
+        "/bin/sh",
+        "-c",
+        "sleep 30 & head -c 200000 /dev/zero | tr '\\000' x",
+    };
+    try p.spawn(&argv, null);
+    defer _ = c.kill(-p.pty.?.pid, .KILL);
+    supervise(p);
+    try awaitQueued(p, total);
+    const deadline = monotonicMs() + 10_000;
+    while (!reapLeader(p)) {
+        if (monotonicMs() >= deadline) return error.TestTimeout;
+        var pause: c.timespec = .{ .sec = 0, .nsec = 1_000_000 };
+        _ = c.nanosleep(&pause, null);
+    }
+
+    // The reap is seen, then every later turn is past the deadline; each
+    // emulates at most one burst.
+    const t0 = monotonicMs();
+    try p.service(t0);
+    var turns: usize = 1;
+    while (p.status == null) : (turns += 1) {
+        if (monotonicMs() >= deadline) return error.TestTimeout;
+        try p.service(t0 + s.exit_drain_ms + 1);
+    }
+    try std.testing.expectEqual(@as(u64, total), p.ring.head);
+    try std.testing.expect(turns > total / s.read_burst);
 }

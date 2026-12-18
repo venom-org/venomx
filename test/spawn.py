@@ -34,6 +34,12 @@ import time
 time.sleep(1000)'''
 
 
+def daemon_threads(pid):
+    for line in open(f'/proc/{pid}/status'):
+        if line.startswith('Threads:'):
+            return int(line.split()[1])
+
+
 class Daemon(vxtest.Case):
     """One headless daemon in its own runtime directory. Its variables named
     VENOMX_* or *_TOKEN reach the daemon only, not the CLI calls."""
@@ -453,10 +459,13 @@ with tempfile.TemporaryDirectory(prefix='vx-spawn-') as tmp:
             f = Daemon(root, f'fail-{step}', {'VENOMX_TEST_SPAWN_FAIL': step}); daemons.append(f)
             fs = f.cli('session', 'create')['session']
             before = f.snapshot()
+            threads = daemon_threads(f.daemon.pid)
             reason = 'resource' if step in ('prepare', 'adopt') else 'other'
             f.error('cli', 'workspace.create', {'session': fs, 'argv': argv_sh, 'cwd': str(T), 'env': e1('NEW', CANARY)}, 'unavailable.spawn', {'reason': reason})
             f.unchanged(before)
             assert f.realpaths() == 1
+            # Steps after the PTY's reader started join it again.
+            assert daemon_threads(f.daemon.pid) == threads, step
             assert heap_hits(f.daemon.pid, [CANARY]) == [], step
 
         # No canary, request token, or explicit name anywhere observable.

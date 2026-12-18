@@ -250,6 +250,9 @@ pub const Reader = struct {
             .{ .fd = self.fd, .events = c.POLL.IN, .revents = 0 },
             .{ .fd = self.signal.rx, .events = c.POLL.IN, .revents = 0 },
         };
+        // An empty read answers a drain ask only after a second one: the
+        // kernel may still be moving bytes the program wrote just before.
+        var probed = false;
         while (!self.stop.load(.seq_cst)) {
             const room = self.queue.writable();
             if (room.len == 0) {
@@ -261,6 +264,7 @@ pub const Reader = struct {
             const asked = self.drain_asked.load(.seq_cst);
             const n = c.read(self.fd, room.ptr, @min(room.len, read_max));
             if (n > 0) {
+                probed = false;
                 self.queue.commit(@intCast(n));
                 self.wakeReactor();
                 continue;
@@ -272,7 +276,16 @@ pub const Reader = struct {
             switch (c.errno(n)) {
                 .INTR => continue,
                 .AGAIN => {
-                    self.answerDrain(asked);
+                    if (asked != self.drain_seen.load(.monotonic)) {
+                        if (!probed) {
+                            probed = true;
+                            var master = [1]c.pollfd{.{ .fd = self.fd, .events = c.POLL.IN, .revents = 0 }};
+                            _ = c.poll(&master, 1, 1);
+                            continue;
+                        }
+                        self.answerDrain(asked);
+                    }
+                    probed = false;
                     self.sleep(&polls);
                 },
                 .IO => return self.finish(.eof),

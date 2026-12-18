@@ -38,8 +38,11 @@ installed daemon embeds it alongside the schema dispatcher.
 - `removePane` joins the reader, closes the master, queues CLOSE after any
   in-flight frame drains, refuses new attaches and releases the pane after
   its final attachment closes. Process exit is reported only after every byte
-  the program wrote before it is emulated (within 500 ms of the reap), then
-  the reader stops; the pane stays for snapshots until explicit removal.
+  the program wrote before it is emulated. A descendant that keeps the
+  terminal open delays it at most 500 ms after the reap, and never past the
+  bytes read before the reap. Then the reader stops; the pane stays for
+  snapshots until explicit removal. Before its final checkpoint, a daemon
+  shutting down emulates what the readers still hold, for up to 500 ms.
 - `pane.observers` forwards validated OSC 7501 and OSC 133 observations from
   the authoritative parser. Strings are borrowed during the callback;
   observers must not reenter the same Vt. The product owns event publication.
@@ -57,12 +60,21 @@ The reactor can emulate a flood faster than a client takes it for a moment,
 while the client draws. When a pane's fastest live stream is more than half
 its backlog limit behind, the pane may skip emulating while that stream
 catches up, from a small time credit: at most 4 ms, earned back at 5% of
-elapsed time. A stream that spends the credit, or overflows, is slower than
-the program. For it a resync is the fast path, so the pane stops waiting
-until the stream has kept up for 150 ms. Meanwhile it overflows and resyncs
-as without the credit. A stuck client costs a pane the credit once. A pane
-with no client never waits. A slow watcher next to a faster stream holds
-nothing.
+elapsed time. While a pane waits, the reactor sleeps no longer than its
+credit left, rounded up to a millisecond, so a wait lasts at most the credit
+plus one such turn. A stream that spends the credit, or overflows while it
+is the fastest, is slower than the program. For it a resync is the fast
+path, so the pane stops waiting until no live stream has been more than
+half its backlog behind for 150 ms. Meanwhile it overflows and resyncs as without the
+credit. A stuck client costs a pane the credit once. A pane with no client
+never waits. A slow watcher next to a faster stream holds nothing.
+
+A resize reaches the PTY at once. Output the reader had queued by then was
+written for the old size, so the emulator and the `RESIZE` marker take the
+new size once that output is emulated: only output still in the kernel's
+buffer lands after the marker, at the new size. A second resize before then
+replaces the first at the first one's position.
+
 A `vt` snapshot uses a ground-state offset and waits if its unfinished
 sequence is older than the retained ring.
 
@@ -95,6 +107,15 @@ resume with resize replay, stale resume fallback, ghostty prefix/history
 restoration, epoch aborts, VT continuations, input grants and ordering, size
 policies, host colors, config validation/reload, and two real Unix socket
 clients sharing a shell PTY through exit. All use `std.testing.allocator`.
+The reader tests run real PTYs: the reader's queue across two threads, every
+byte emulated before an exit though a descendant holds the terminal, the
+exit deadline cutting off only output read after the reap, destroy while
+flooding with a full queue or not, panes created and destroyed in a loop
+and shutdown with sleeping readers leaving no thread behind, resizes in a
+flood landing where the client applies them, the resize marker after every
+byte queued before it, and pacing (a stuck client holds a pane for its
+credit only, also through the reactor's sleep; a slow one still resyncs; a
+pane with no client never waits).
 
 `zig build test` also runs the screen against the real stream server in memory
 (backfill, pending rows, gap and resize resync, resume, removal, topology,

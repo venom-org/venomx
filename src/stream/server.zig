@@ -66,6 +66,31 @@ pub const Server = struct {
         return false;
     }
 
+    /// Emulates what the panes' readers still hold, until `deadline` (ms):
+    /// before a final checkpoint, so it has each pane's last output.
+    pub fn drainReaders(self: *Server, deadline: i64) !void {
+        while (monotonicMs() < deadline) {
+            const pending = for (self.panes.items) |p| {
+                const pty = p.pty orelse continue;
+                const r = pty.reader orelse continue;
+                if (p.status == null and r.readable().len > 0) break true;
+            } else false;
+            if (!pending) return;
+            try self.pump(monotonicMs());
+        }
+    }
+
+    /// The longest the reactor may sleep while a pane holds for a stream
+    /// (see `Pace`): the least credit left, rounded up to a millisecond.
+    pub fn holdTimeoutMs(self: *const Server) ?i32 {
+        var least: ?i64 = null;
+        for (self.panes.items) |p| if (p.pace.sleepUs()) |us| {
+            least = @min(least orelse us, us);
+        };
+        const us = least orelse return null;
+        return @intCast(@max(1, @divTrunc(us + 999, 1000)));
+    }
+
     /// Call just before the reactor sleeps on `wakeFd`: true when it may.
     /// Readers raise the wake only from here to `woke`, so while the reactor
     /// is busy they make no syscall for it.
