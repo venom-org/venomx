@@ -94,6 +94,15 @@ with the directory, as the launchpad's
 [folder sessions](launchpad.md#folders) are. An empty name or directory keeps
 the `alt+s n` defaults.
 
+Typing a directory that starts with `/` or `~` lists the directories that
+complete it under the line: type `~/` to see your home's. While the list is
+open, `up` / `down` (or `ctrl+p` / `ctrl+n`) pick one and `tab` takes it,
+or first fills in what all of them start with. A taken directory ends in `/`
+and lists its own directories, so `tab` steps down the tree. `esc` closes the
+list and a second `esc` the box; with the list closed, `tab` moves between the
+lines again. `enter` makes the session with the line as typed, list open or
+not.
+
 A session can also be made for you when the server starts: see
 [Autostart](configuration.md#autostart).
 

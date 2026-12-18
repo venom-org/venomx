@@ -94,6 +94,19 @@ pub fn rowLook(c: Chrome) surface_rows.RowLook {
     return .{ .ground = ground, .selected = selectedRow(c), .bar = bar };
 }
 
+/// The drawing theme of a list venom-term draws over a floating surface
+/// (the new-session box's directories): rows as `rowLook`'s, the typed
+/// part of each in the signal.
+pub fn listTheme(c: Chrome) term.widgets.Theme {
+    const rows = rowLook(c);
+    var t = term.widgets.Theme.default;
+    t.normal = rows.ground;
+    t.selection = rows.selected;
+    t.accent = c.text(c.signalSwatch());
+    t.accent.bg = rows.ground.bg;
+    return t;
+}
+
 /// The input row of a floating surface: `›` in the signal, the text in
 /// `fg`, the placeholder in `faint`, on the raised ground.
 pub fn inputLook(c: Chrome) surface_rows.InputLook {

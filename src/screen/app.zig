@@ -832,6 +832,10 @@ pub const App = struct {
     /// reported cwd. Borrowed; empty means none.
     home: []const u8 = "",
     local_host: []const u8 = "",
+    /// Lists directories for the new-session box's cwd line: the disk once
+    /// attached (over `disk`), a fake tree in tests; null lists none.
+    dir_fs: ?term.widgets.dir_source.Fs = null,
+    disk: ?term.widgets.dir_source.Disk = null,
     fixed_now: ?i64 = null,
     /// Floats of this session, this screen's popups and the global popups
     /// to show again (`overlays.zig`).
@@ -3090,7 +3094,10 @@ pub const App = struct {
         switch (box) {
             .picker => try self.picker.?.refilter(self.a),
             .prompt => self.prompt.sel = 0,
-            .new_session => self.new_session_box.?.bad_cwd = false,
+            .new_session => {
+                self.new_session_box.?.bad_cwd = false;
+                try self.new_session_box.?.edited();
+            },
             .rename, .confirm, .session_close => {},
         }
     }
@@ -4721,7 +4728,7 @@ pub const App = struct {
         else
             try self.a.dupe(u8, "");
         defer self.a.free(shown);
-        var box = try NewSessionBox.init(self.a, shown);
+        var box = try NewSessionBox.init(self.a, shown, self.dir_fs, self.home);
         errdefer box.deinit(self.a);
         pickers.close(self);
         if (self.new_session_box) |*old| old.deinit(self.a);
@@ -4737,28 +4744,42 @@ pub const App = struct {
 
     /// The new-session box's keys (`surface_keys.new_session`): `enter`
     /// makes the session, `esc` cancels, `tab` moves to the other line,
-    /// the rest edit the line with the cursor.
+    /// the rest edit the line with the cursor. While the cwd line's
+    /// directory list is open, its keys (`surface_keys.cwd_list`) go to it
+    /// first: `tab` accepts, `esc` closes the list and not the box.
     pub fn newSessionKey(self: *App, k: term.Input.Key) !void {
         const box = &self.new_session_box.?;
         const line, const max = box.line();
         self.dirty = true;
         // The refused directory's note stays until the next key.
         box.bad_cwd = false;
+        if (try box.listKey(k)) return;
         const act = attach_keys.surfaceAct(
             surface_keys.NewSession,
             &surface_keys.new_session,
             k,
-        ) orelse return self.typeInto(line, max, k);
+        ) orelse {
+            const before = line.items.len;
+            try self.typeInto(line, max, k);
+            if (line.items.len != before) try box.edited();
+            return;
+        };
 
         switch (act) {
             .cancel => self.closeNewSessionBox(),
             .switch_field => box.switchField(),
-            .delete => pick_list.backspace(line),
-            .clear => line.clearRetainingCapacity(),
+            .delete => {
+                pick_list.backspace(line);
+                try box.edited();
+            },
+            .clear => {
+                line.clearRetainingCapacity();
+                try box.edited();
+            },
             .create => {
                 const cwd = NewSessionBox.resolveCwd(
                     self.a,
-                    box.cwd.items,
+                    box.cwd.value(),
                     self.home,
                 ) catch |err| switch (err) {
                     error.NotAbsolute => {
@@ -4807,11 +4828,14 @@ pub const App = struct {
         // The line with the cursor is drawn last: its cursor stays.
         const rows = [2]struct { Rect, []const u8, []const u8 }{
             .{ name_row, box.name.items, "unnamed" },
-            .{ cwd_row, box.cwd.items, "the server's working directory" },
+            .{ cwd_row, box.cwd.value(), "the server's working directory" },
         };
         const first: usize = if (box.at == .name) 1 else 0;
         for ([2]usize{ first, 1 - first }) |i|
             try self.drawInput(surface, rows[i][0], rows[i][1], rows[i][2]);
+
+        // The directory list hangs under the cwd line, on the box's ground.
+        try box.drawList(surface, cwd_row.region(), &styles.listTheme(self.chrome));
     }
 
     fn showWorkspace(self: *App, id: []const u8) !void {

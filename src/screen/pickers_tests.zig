@@ -293,7 +293,7 @@ test "a paste lands in the open input line, cleaned and within its limit, else i
     _ = try one.app.feedInput("\x02sN\x1b[200~my\napi\x1b[201~\t\x1b[200~/tmp\r\n\x1b[201~");
     const box = &one.app.new_session_box.?;
     try expectEqualStrings("my api", box.name.items);
-    try expectEqualStrings("/tmp ", box.cwd.items);
+    try expectEqualStrings("/tmp ", box.cwd.value());
     _ = try one.app.feedInput("\x1b");
     try one.app.flushEscape();
 
@@ -339,14 +339,14 @@ test "leader s N: the cwd line starts at the focused pane's directory, never ano
 
     try p0.stream.vt.?.feed("\x1b]7;file://box/home/u/src\x07");
     _ = try one.app.feedInput("\x02sN");
-    try expectEqualStrings("~/src", one.app.new_session_box.?.cwd.items);
+    try expectEqualStrings("~/src", one.app.new_session_box.?.cwd.value());
     _ = try one.app.feedInput("\x1b");
     try one.app.flushEscape();
     try expect(one.app.new_session_box == null);
 
     try p0.stream.vt.?.feed("\x1b]7;file://other/srv\x07");
     _ = try one.app.feedInput("\x02sN");
-    try expectEqualStrings("", one.app.new_session_box.?.cwd.items);
+    try expectEqualStrings("", one.app.new_session_box.?.cwd.value());
 }
 
 test "leader s N: a cwd the server cannot enter leaves no session behind" {
@@ -364,6 +364,56 @@ test "leader s N: a cwd the server cannot enter leaves no session behind" {
     defer list.deinit();
     const sessions = list.value.object.get("ok").?.object.get("sessions").?.array.items;
     try expectEqual(@as(usize, 1), sessions.len);
+}
+
+test "leader s N: the cwd line lists directories; tab picks, esc closes the list, then the box" {
+    var scene = try harness.Scene.init(80, 24);
+    defer scene.deinit();
+    const d = scene.d;
+    const one = &scene.screen;
+    const tree: @import("venom-term").widgets.testing.FakeTree = .{ .dirs = &.{
+        .{ .path = "/", .children = &.{ "data", "tmp" } },
+        .{ .path = "/tmp", .children = &.{ "scratch-one", "scratch-two" } },
+    } };
+    one.app.home = "/";
+    one.app.dir_fs = tree.fs();
+
+    // `~/` lists the home's directories under the line.
+    _ = try one.app.feedInput("\x02sNapi\t\x15~/");
+    const box = &one.app.new_session_box.?;
+    try expect(box.listOpen());
+    try expect(try screenHas(one, "data/"));
+
+    // down, then tab picks `tmp`: the line ends in `/` and lists its children.
+    _ = try one.app.feedInput("\x1b[B\t");
+    try expectEqualStrings("~/tmp/", box.cwd.value());
+    try expect(try screenHas(one, "scratch-two/"));
+
+    // esc closes the list and not the box; tab moves to the name line again.
+    _ = try one.app.feedInput("\x1b");
+    try one.app.flushEscape();
+    try expect(one.app.new_session_box != null);
+    try expect(!box.listOpen());
+    try expect(!try screenHas(one, "scratch-two/"));
+    _ = try one.app.feedInput("\t");
+    try expect(box.at == .name);
+
+    // enter makes the session in the typed directory.
+    _ = try one.app.feedInput("\r");
+    try expect(one.app.new_session_box == null);
+    try expect(queued(one, "session.create", "\"name\":\"api\""));
+    try harness.answerFirst(d, &scene.conn, &one.app);
+    try expect(queued(one, "workspace.create", "\"cwd\":\"/tmp/\""));
+
+    // With the list open, the first esc closes it and the second the box.
+    _ = try one.app.feedInput("\x02sN\t\x15~/");
+    try expect(one.app.new_session_box.?.listOpen());
+    _ = try one.app.feedInput("\x1b");
+    try one.app.flushEscape();
+    try expect(one.app.new_session_box != null);
+    _ = try one.app.feedInput("\x1b");
+    try one.app.flushEscape();
+    try expect(one.app.new_session_box == null);
 }
 
 test "the quit confirm counts the panes that end: one pane ends, three panes end" {
