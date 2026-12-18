@@ -426,7 +426,7 @@ test "real PTY and two negotiated Unix socket clients share the stream" {
         "printf initial; read line; printf 'RESULT:%s' \"$line\"",
     };
 
-    try pane.spawn(&argv);
+    try pane.spawn(&argv, try app.readerWake());
     const Auth = struct {
         fn grant(_: ?*anyopaque, _: *const proto.Connection, _: []const u8) s.Grants {
             return .{ .write = true };
@@ -978,7 +978,7 @@ test "a pane's PTY is drained with no client and with a client that never reads"
             "-c",
             "head -c 1048576 /dev/zero | tr '\\000' x",
         };
-        try pane.spawn(&argv);
+        try pane.spawn(&argv, try app.readerWake());
         const deadline = monotonicMs() + 10_000;
         // The client's socket never drains: its output stays queued.
         while (pane.status == null) {

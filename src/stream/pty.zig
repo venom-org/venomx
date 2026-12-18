@@ -1,7 +1,9 @@
-//! Nonblocking PTY ownership. Only the pane reactor writes the master.
+//! Nonblocking PTY ownership. Only the pane reactor writes the master; its
+//! reader thread (reader.zig) reads it.
 
 const std = @import("std");
 const c = std.c;
+const reader = @import("reader.zig");
 const monotonicMs = @import("../core/clock.zig").monotonicMs;
 const Vt = @import("vt").Vt;
 const Size = Vt.Size;
@@ -106,9 +108,12 @@ pub const Pty = struct {
     fd: c_int,
     pid: c.pid_t,
     reaped: bool = false,
+    /// Every byte the master gave before it hung up has been consumed.
     eof: bool = false,
     /// Adopted by supervisor.Leaders, the only code that may wait on it.
     supervised: bool = false,
+    /// Reads the master from `startReader` until `stopReading`.
+    reader: ?*reader.Reader = null,
 
     pub fn spawn(argv: [*:null]const ?[*:0]const u8, size: Size) !Pty {
         const ws: std.posix.winsize = .{
@@ -197,7 +202,10 @@ pub const Pty = struct {
         return .{ .pty = pty, .gate = gate[1], .status = status[0] };
     }
 
+    /// The master is closed only after its reader thread is joined, so no
+    /// read ever reaches a closed or reused fd.
     pub fn deinit(self: *Pty) void {
+        self.stopReading();
         _ = c.close(self.fd);
         if (!self.reaped and !self.supervised) {
             _ = c.kill(-self.pid, .KILL);
@@ -235,17 +243,59 @@ pub const Pty = struct {
             return error.SystemResources;
     }
 
-    pub fn read(self: *Pty, buf: []u8) !usize {
-        if (self.eof) return 0;
-        const n = c.read(self.fd, buf.ptr, buf.len);
-        if (n > 0) return @intCast(n);
-        if (n < 0) switch (c.errno(n)) {
-            .AGAIN, .INTR => return 0,
-            .IO => {}, // Linux masters report EIO after the slave closes.
-            else => return error.PtyRead,
-        };
+    /// Starts the thread that reads the master; `wake` is raised when it
+    /// has news for the reactor.
+    pub fn startReader(self: *Pty, a: std.mem.Allocator, wake: ?*reader.Wake) !void {
+        std.debug.assert(self.reader == null);
+        self.reader = try reader.Reader.create(a, self.fd, reader.queue_bytes, wake);
+    }
+
+    /// Joins the reader thread; output it read and nobody consumed is
+    /// dropped. Safe to call again.
+    pub fn stopReading(self: *Pty) void {
+        if (self.reader) |r| r.destroy();
+        self.reader = null;
+    }
+
+    /// Output read from the master and not yet consumed, oldest first, as
+    /// one contiguous run (the rest follows in the next call); empty when
+    /// there is none. Sets `eof` once the master hung up and all of its
+    /// output was consumed.
+    pub fn output(self: *Pty) ![]const u8 {
+        const r = self.reader orelse return &.{};
+        // The end is published after the last byte: load it first.
+        const end = r.ended();
+        const bytes = r.readable();
+        if (bytes.len > 0 or end == .reading) return bytes;
+        if (end == .failed) return error.PtyRead;
         self.eof = true;
-        return 0;
+        return bytes;
+    }
+
+    /// Frees the first `n` bytes of the last `output`.
+    pub fn consume(self: *Pty, n: usize) void {
+        self.reader.?.release(n);
+    }
+
+    /// Asks for proof that the master holds nothing more: `drained` holds
+    /// once the reader read it empty after this call and every byte before
+    /// that read was consumed.
+    pub fn askDrain(self: *Pty) void {
+        if (self.reader) |r| r.askDrain();
+    }
+
+    pub fn drained(self: *const Pty) bool {
+        const r = self.reader orelse return false;
+        return r.drained();
+    }
+
+    /// The reader has something for the reactor: output, the end of
+    /// output not yet seen, or an answered drain ask.
+    pub fn news(self: *const Pty) bool {
+        const r = self.reader orelse return false;
+        if (r.readable().len > 0) return true;
+        if (r.ended() != .reading) return !self.eof;
+        return r.drained();
     }
 
     pub fn write(self: Pty, bytes: []const u8) !usize {

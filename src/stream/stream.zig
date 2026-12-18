@@ -6,6 +6,7 @@ const std = @import("std");
 const omitNull = @import("proto").json.omitNull;
 const Vt = @import("vt").Vt;
 const Pty = @import("pty.zig").Pty;
+const Wake = @import("reader.zig").Wake;
 const cwd_report = @import("../core/cwd_report.zig");
 const signalName = @import("../core/os.zig").signalName;
 pub const Size = Vt.Size;
@@ -49,14 +50,14 @@ pub const Config = struct {
 };
 
 pub const Mode = enum { emulate, raw };
-/// Reactor fairness. PTY bytes are read in one coalesced burst of
-/// at most `read_burst` bytes, then emulated in slices that start at
-/// `feed_chunk_min` and double up to `feed_chunk_max`, until the pane's
-/// per-turn time budget is spent; the rest waits in the pane's backlog for
-/// the next turn. Doubling keeps the overshoot near the budget when bytes
-/// are slow and the call count low when they are fast. Emulation cost per
-/// byte varies by orders of magnitude (short lines, controls, Debug builds),
-/// so only a time bound guarantees sockets a turn while `yes` floods.
+/// Reactor fairness. A pane's reader thread reads its PTY; each turn the
+/// reactor emulates at most `read_burst` bytes of what it read, in slices
+/// that start at `feed_chunk_min` and double up to `feed_chunk_max`, until
+/// the pane's per-turn time budget is spent; the rest waits in the reader's
+/// queue for the next turn. Doubling keeps the overshoot near the budget
+/// when bytes are slow and the call count low when they are fast. Emulation
+/// cost per byte varies by orders of magnitude (short lines, controls, Debug
+/// builds), so only a time bound guarantees sockets a turn while `yes` floods.
 pub const read_burst = 65536;
 pub const feed_chunk_min = 64;
 pub const feed_chunk_max = 16384;
@@ -71,6 +72,96 @@ pub const pty_frame_max = 262144;
 /// long before the exit is published (a kill's time is bounded). It
 /// also bounds an escaped descendant that keeps the terminal flooded.
 pub const exit_drain_ms = 500;
+
+/// Pacing. The reactor can emulate a flood faster than an attached screen
+/// takes it for a moment, while the screen draws: a screen more than
+/// `client_backlog_bytes` behind is dropped to a resync, which costs it a
+/// snapshot and its scrollback. So when the fastest live stream of a pane
+/// is more than half that behind, the pane may skip emulating while the
+/// stream catches up, spending a small credit of time: at most `credit_us`,
+/// earned back at `earn_percent` of the time that passes. A screen that
+/// spends it all, or overflows, is slower than the program: for it the
+/// resync is the fast path, so the pane stops holding until the stream has
+/// kept within half its backlog for `calm_us`, and it overflows and resyncs
+/// as it would without pacing. A stuck screen costs a pane its credit once;
+/// a pane with no screen never waits. Only the fastest stream counts: a slow
+/// watcher next to a fast writer holds nothing.
+pub const Pace = struct {
+    pub const credit_us = 4000;
+    pub const earn_percent = 5;
+    pub const calm_us = 150_000;
+
+    credit: i64 = credit_us,
+    /// When `credit` was last brought up to date.
+    at: i64 = 0,
+    /// Whether the last turn held.
+    holding: bool = false,
+    /// The credit ran out or a stream overflowed: no holding until the
+    /// fastest stream has not been behind since `calm_since` for `calm_us`.
+    resting: bool = false,
+    calm_since: ?i64 = null,
+
+    /// Whether to skip emulating this turn. `behind` is whether the fastest
+    /// live stream is more than half its backlog behind.
+    pub fn hold(self: *Pace, behind: bool, now: i64) bool {
+        const elapsed = now - self.at;
+        self.at = now;
+        if (self.holding) self.credit -= elapsed;
+        self.credit = @min(credit_us, self.credit + @divTrunc(elapsed * earn_percent, 100));
+        self.holding = false;
+
+        if (!behind) {
+            const since = self.calm_since orelse now;
+            self.calm_since = since;
+            if (now - since >= calm_us) self.resting = false;
+            return false;
+        }
+        self.calm_since = null;
+        if (self.resting) return false;
+        if (self.credit <= 0) {
+            self.resting = true;
+            return false;
+        }
+        self.holding = true;
+        return true;
+    }
+
+    /// A stream overflowed: rest, as when the credit runs out.
+    pub fn overflowed(self: *Pace) void {
+        self.resting = true;
+        self.holding = false;
+    }
+};
+
+test "Pace spends its credit, rests until the stream keeps up, and earns it back" {
+    var pace: Pace = .{};
+    // Behind and staying behind (a slow or stuck screen): holds while the
+    // credit lasts, then rests however long it stays behind.
+    var now: i64 = 0;
+    var held: i64 = 0;
+    while (now < 1_000_000) : (now += 500) {
+        if (pace.hold(true, now)) held += 500;
+    }
+    try std.testing.expect(held >= Pace.credit_us and held <= Pace.credit_us + 1000);
+
+    // Keeps up for less than `calm_us`: still resting.
+    try std.testing.expect(!pace.hold(false, now));
+    try std.testing.expect(!pace.hold(true, now + Pace.calm_us / 2));
+    // Keeps up for `calm_us`, which also earns the credit back.
+    now += Pace.calm_us;
+    try std.testing.expect(!pace.hold(false, now));
+    try std.testing.expect(!pace.hold(false, now + Pace.calm_us));
+    now += Pace.calm_us;
+    try std.testing.expectEqual(@as(i64, Pace.credit_us), pace.credit);
+    try std.testing.expect(pace.hold(true, now));
+
+    // An overflow rests it the same way, credit or not.
+    pace.overflowed();
+    try std.testing.expect(!pace.hold(true, now + 1));
+    try std.testing.expect(!pace.hold(false, now + 2));
+    try std.testing.expect(!pace.hold(false, now + 2 + Pace.calm_us));
+    try std.testing.expect(pace.hold(true, now + 3 + Pace.calm_us));
+}
 
 /// The rate limit on one stream's overflow snapshots: a token bucket. A
 /// stream may take `burst` of them back to back and earns one more every
@@ -316,15 +407,9 @@ pub const Pane = struct {
     pending_size: ?Size = null,
     resync_count: u64 = 0,
     removed: bool = false,
-    /// PTY bytes read but not yet emulated (see `service_budget_us`).
-    backlog: []u8,
-    backlog_start: usize = 0,
-    backlog_end: usize = 0,
-    /// The last PTY read returned less than a full burst (since the reap,
-    /// once `reaped_at` is set).
-    drained: bool = false,
     /// When `service` first saw `reaped` (see `exit_drain_ms`).
     reaped_at: ?i64 = null,
+    pace: Pace = .{},
 
     /// Heap allocation keeps the Vt's callback context stable.
     pub fn create(a: std.mem.Allocator, id: []const u8, size: Size, config: Config) !*Pane {
@@ -335,15 +420,12 @@ pub const Pane = struct {
         errdefer a.free(owned_id);
         const ring = try a.alloc(u8, config.ring_bytes);
         errdefer a.free(ring);
-        const backlog = try a.alloc(u8, read_burst);
-        errdefer a.free(backlog);
         p.* = .{
             .allocator = a,
             .id = owned_id,
             .vt = undefined,
             .ring = .{ .bytes = ring },
             .config = config,
-            .backlog = backlog,
         };
 
         const initial = if (config.size_policy == .fixed) config.fixed_size else size;
@@ -386,7 +468,6 @@ pub const Pane = struct {
         self.vt.deinit();
         self.allocator.free(self.id);
         self.allocator.free(self.ring.bytes);
-        self.allocator.free(self.backlog);
         self.markers.deinit(self.allocator);
         self.streams.deinit(self.allocator);
         self.input.deinit(self.allocator);
@@ -409,9 +490,13 @@ pub const Pane = struct {
         self.config = config;
     }
 
-    pub fn spawn(self: *Pane, argv: [*:null]const ?[*:0]const u8) !void {
+    /// Runs `argv` on a new PTY; `wake` is raised when its reader has news.
+    pub fn spawn(self: *Pane, argv: [*:null]const ?[*:0]const u8, wake: ?*Wake) !void {
         if (self.pty != null or self.status != null) return error.AlreadySpawned;
-        self.pty = try Pty.spawn(argv, self.vt.size());
+        var pty = try Pty.spawn(argv, self.vt.size());
+        errdefer pty.deinit();
+        try pty.startReader(self.allocator, wake);
+        self.pty = pty;
     }
 
     fn programStatus(ctx: ?*anyopaque, value: Vt.ProgramStatus) void {
@@ -581,8 +666,7 @@ pub const Pane = struct {
         self.pending_size = null;
         self.input.clearRetainingCapacity();
         self.input_sent = 0;
-        self.backlog_start = 0;
-        self.backlog_end = 0;
+        if (self.pty) |*p| p.stopReading();
     }
 
     pub fn feed(self: *Pane, bytes: []const u8) !void {
@@ -630,79 +714,89 @@ pub const Pane = struct {
         if (self.vt.rows().epoch != epoch) reset(self.observers.context);
     }
 
-    /// PTY output read but not yet emulated: the reactor must not sleep.
+    /// The pane's reader has news, PTY output above all: the reactor must
+    /// not sleep.
+    /// Not while it holds for a stream: the screen's socket wakes it.
     pub fn backlogged(self: *const Pane) bool {
-        return self.backlog_start < self.backlog_end and self.pty != null and self.status == null;
+        const p = self.pty orelse return false;
+        return self.status == null and !self.pace.holding and p.news();
+    }
+
+    /// Whether the live stream nearest the head is more than half
+    /// `client_backlog_bytes` behind (see `Pace`).
+    fn fastestBehind(self: *const Pane) bool {
+        var best: ?u64 = null;
+        for (self.streams.items) |st| if (!st.closed and st.phase == .live) {
+            best = @max(best orelse 0, st.send_offset);
+        };
+        const offset = best orelse return false;
+        return self.ring.head - offset > self.config.client_backlog_bytes / 2;
     }
 
     /// Fair bounded PTY work; call even if no clients can write their sockets.
     pub fn service(self: *Pane, now: i64) !void {
         try self.tick(now);
-        if (self.pty) |*p| {
-            // An exited pane's master is no longer read: an escaped
-            // descendant may still hold the terminal open.
-            if (self.status != null) return;
-            if (self.reaped != null and self.reaped_at == null) {
-                self.reaped_at = now;
-                // Only a read after the reap shows the PTY drained.
-                self.drained = false;
-            }
-            if (self.backlog_start == self.backlog_end) {
-                // A PTY read often returns only 4 KiB even when cat has
-                // more ready. Coalesce a bounded burst before emulating.
-                self.backlog_start = 0;
-                self.backlog_end = 0;
-                while (self.backlog_end < self.backlog.len) {
-                    const got = try p.read(self.backlog[self.backlog_end..]);
-                    if (got == 0) break;
-                    self.backlog_end += got;
-                }
-                self.drained = self.backlog_end < self.backlog.len;
-            }
-            // Emulate within this pane's time budget, at least one slice
-            // per turn, so every pane and socket gets a turn.
-            const deadline = nowUs() + service_budget_us;
-            var slice: usize = feed_chunk_min;
-            while (self.backlog_start < self.backlog_end) {
-                const end = @min(self.backlog_end, self.backlog_start + slice);
-                const chunk = self.backlog[self.backlog_start..end];
-                self.backlog_start = end;
-                try self.feed(chunk);
-                if (nowUs() >= deadline) break;
-                slice = @min(slice * 2, feed_chunk_max);
-            }
-            if (!p.eof and self.input_sent < self.input.items.len) {
-                self.input_sent += try p.write(self.input.items[self.input_sent..]);
-                if (self.input_sent == self.input.items.len) {
-                    self.input.clearRetainingCapacity();
-                    self.input_sent = 0;
-                }
-            }
-            const idle = self.backlog_start == self.backlog_end;
-            if (p.supervised) {
-                // Reaped: publish once the readable backlog is drained (EOF,
-                // or a short read), without waiting on escaped holders, and
-                // within exit_drain_ms however slow emulation is.
-                if (self.reaped) |status| if ((idle and (p.eof or self.drained)) or
-                    now - self.reaped_at.? >= exit_drain_ms)
-                {
-                    self.status = status;
-                    self.terminating = false;
-                    self.input.clearRetainingCapacity();
-                    self.input_sent = 0;
-                    self.backlog_start = 0;
-                    self.backlog_end = 0;
-                };
-            } else if (idle) if (try p.exited()) |status| {
-                const signal = status & 0x7f;
-                self.status = if (signal == 0)
-                    .{ .code = @intCast((status >> 8) & 255) }
-                else
-                    .{ .signal = signalName(signal) };
+        const p = if (self.pty) |*p| p else return;
+        // An exited pane's master is no longer read: an escaped
+        // descendant may still hold the terminal open.
+        if (self.status != null) return p.stopReading();
+        if (self.reaped != null and self.reaped_at == null) {
+            self.reaped_at = now;
+            // Only a read after the reap shows the PTY drained.
+            p.askDrain();
+        }
+
+        // Emulate within this pane's time budget, at least one slice per
+        // turn, so every pane and socket gets a turn.
+        const start = nowUs();
+        const held = self.pace.hold(self.fastestBehind(), start);
+        const deadline = start + service_budget_us;
+        var left: usize = if (held) 0 else read_burst;
+        var slice: usize = feed_chunk_min;
+        while (left > 0) {
+            const ready = try p.output();
+            if (ready.len == 0) break;
+            const chunk = ready[0..@min(ready.len, slice, left)];
+            try self.feed(chunk);
+            p.consume(chunk.len);
+            left -= chunk.len;
+            if (nowUs() >= deadline) break;
+            slice = @min(slice * 2, feed_chunk_max);
+        }
+
+        if (!p.eof and self.input_sent < self.input.items.len) {
+            self.input_sent += try p.write(self.input.items[self.input_sent..]);
+            if (self.input_sent == self.input.items.len) {
                 self.input.clearRetainingCapacity();
                 self.input_sent = 0;
-            };
+            }
         }
+
+        if (p.supervised) {
+            // Reaped: publish once every byte the PTY held at the reap is
+            // emulated (EOF, or an empty read since), without waiting on
+            // escaped holders, and within exit_drain_ms however slow
+            // emulation is.
+            if (self.reaped) |status| if (p.eof or
+                p.drained() or
+                now - self.reaped_at.? >= exit_drain_ms)
+            {
+                self.status = status;
+                self.terminating = false;
+                self.input.clearRetainingCapacity();
+                self.input_sent = 0;
+                p.stopReading();
+            };
+        } else if (p.eof) if (try p.exited()) |status| {
+            const signal = status & 0x7f;
+            self.status = if (signal == 0)
+                .{ .code = @intCast((status >> 8) & 255) }
+            else
+                .{ .signal = signalName(signal) };
+            self.input.clearRetainingCapacity();
+            self.input_sent = 0;
+            p.stopReading();
+        };
     }
 
     pub fn tick(self: *Pane, now: i64) !void {
@@ -714,6 +808,10 @@ pub const Pane = struct {
             now - self.last_resize.? >= self.config.resize_coalesce_ms) try self.applySize(sz, now);
     }
 
+    /// The marker sits after the last byte emulated. Output the program
+    /// wrote earlier that still waits in the reader's queue (at most
+    /// `reader.queue_bytes`) or the kernel's buffer lands after it, at the new
+    /// size: a program that redraws on SIGWINCH repaints over it.
     fn applySize(self: *Pane, sz: Size, now: i64) !void {
         self.pending_size = null;
         if (std.meta.eql(self.vt.size(), sz)) return;
@@ -1115,6 +1213,7 @@ pub const Stream = struct {
         {
             self.reason = "overflow";
             self.phase = .resync;
+            p.pace.overflowed();
             return self.next(max_frame, now);
         }
 

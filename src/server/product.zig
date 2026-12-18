@@ -2976,6 +2976,13 @@ pub const Product = struct {
 
         var started = false;
         defer if (!started) prepared.abort();
+        // The reader thread reads the master from here on; abort joins it.
+        const wake = self.streams.readerWake() catch return self.spawnUnavailable(c, "resource");
+        prepared.pty.startReader(self.a, wake) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            return self.spawnUnavailable(c, "resource");
+        };
+
         // Adopt while the child waits at its start barrier: from here only
         // Leaders waits on it, and a failed spawn hands it to discardLeader.
         if (seam.fails("adopt")) return self.spawnUnavailable(c, "resource");
