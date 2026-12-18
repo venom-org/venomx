@@ -228,6 +228,20 @@ pub const new_session = [_]Entry(NewSession){
     .{ .key = "ctrl+u", .act = .clear, .label = "clear" },
 };
 
+/// The new-session box's directory list, while it is open under the cwd
+/// line. venom-term's completion dropdown handles these keys; the table
+/// names them for the key line and the every-key list.
+pub const CwdList = enum { accept, next, prev, close };
+
+pub const cwd_list = [_]Entry(CwdList){
+    .{ .key = "tab", .act = .accept, .label = "accept", .hint = true },
+    .{ .key = "down", .act = .next, .label = "next", .hint = true },
+    .{ .key = "up", .act = .prev, .label = "previous", .hint = true },
+    .{ .key = "ctrl+n", .act = .next, .label = "next" },
+    .{ .key = "ctrl+p", .act = .prev, .label = "previous" },
+    .{ .key = "escape", .act = .close, .label = "close list", .hint = true },
+};
+
 /// The quit and session close confirms: other keys are swallowed.
 pub const Confirm = enum { yes, keep };
 
@@ -285,6 +299,7 @@ pub const surfaces = [_]Surface{
     .{ .name = "sessions", .keys = listed(Picker, &session_picker) },
     .{ .name = "rename", .keys = listed(Rename, &rename) },
     .{ .name = "new session", .keys = listed(NewSession, &new_session) },
+    .{ .name = "new session cwd list", .keys = listed(CwdList, &cwd_list) },
     .{ .name = "quit", .keys = listed(Confirm, &quit_confirm) },
     .{ .name = "close session", .keys = listed(Confirm, &session_close_confirm) },
     .{ .name = "close pane", .keys = listed(ClosePane, &close_pane) },
@@ -322,6 +337,7 @@ test "surface keys: every key parses, and the first entry for a key wins" {
         .{ Picker, &session_picker },
         .{ Rename, &rename },
         .{ NewSession, &new_session },
+        .{ CwdList, &cwd_list },
         .{ Confirm, &quit_confirm },
         .{ Confirm, &session_close_confirm },
         .{ ClosePane, &close_pane },

@@ -1295,8 +1295,9 @@ fn configureApp(
     app.raw = args.raw;
     app.floor = app_mod.floor_size;
     app.home = ctx.environ.getPosix("HOME") orelse "";
-    var host_buf: [std.posix.HOST_NAME_MAX]u8 = undefined;
-    app.local_host = std.posix.gethostname(&host_buf) catch "";
+    app.readLocalHost();
+    app.disk = .{ .io = ctx.io };
+    app.dir_fs = app.disk.?.fs();
     if (hi) |h| {
         app.screen_id = try app.a.dupe(u8, h.id);
         if (h.name) |n| app.screen_name = try app.a.dupe(u8, n);

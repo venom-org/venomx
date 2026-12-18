@@ -830,10 +830,14 @@ pub fn keyLine(self: *App, a: std.mem.Allocator) !key_line.Line {
         .name = r.title(),
         .hints = try key_line.surfaceHints(a, surface_keys.surface("rename").?.keys, false),
     };
-    if (self.new_session_box != null) return .{
-        .name = "new session",
-        .hints = try key_line.surfaceHints(a, surface_keys.surface("new session").?.keys, false),
-    };
+    if (self.new_session_box) |*box| {
+        // While the cwd line's directory list is open, its keys come first.
+        const name = if (box.listOpen()) "new session cwd list" else "new session";
+        return .{
+            .name = "new session",
+            .hints = try key_line.surfaceHints(a, surface_keys.surface(name).?.keys, false),
+        };
+    }
 
     var state: key_line.State = .{
         .mode = if (normalMode(self)) .normal else .insert,

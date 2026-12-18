@@ -332,8 +332,8 @@ popup lists its keys this way instead of in its box: the key line then shows
 the popup's title, or the pane's `mode` tag when set, and only those keys. `keys list --pane`
 lists a pane's hints, and every `keys list` the `keys.app` entries and the
 fixed keys of venomx's own surfaces (copy mode and its search line, the
-command prompt, the pickers, the rename and new-session boxes and the confirms), which the
-every-key menu lists too.
+command prompt, the pickers, the rename and new-session boxes, the new-session box's directory
+list and the confirms), which the every-key menu lists too.
 
 A popup that asks for a key to record (the settings popup rebinding one)
 adds `--capture`: while it has the screen's focus, the next key goes to it
