@@ -1376,7 +1376,7 @@ fn loop(
     var escape_deadline: ?i64 = null;
     var frame: std.Io.Writer.Allocating = .init(ctx.gpa);
     defer frame.deinit();
-    var next_frame: i64 = 0;
+    var pace: RenderPace = .{};
     var emulating_started = !args.raw;
     var children: exec.Children = .{};
     defer children.deinit(ctx.gpa);
@@ -1425,7 +1425,8 @@ fn loop(
                 .message = if (app.exit_status != 0) reason else null,
             };
         }
-        const now = monotonicMs();
+        const now_us = monotonicUs();
+        const now = @divTrunc(now_us, std.time.us_per_ms);
         app.tick();
         try app.reportFocus();
         try runExecs(ctx, app, &children);
@@ -1435,7 +1436,7 @@ fn loop(
             app.dirty = false;
             app.pane_damage = false;
         }
-        if (!passthrough and app.needsRender() and now >= next_frame) {
+        if (!passthrough and app.needsRender() and pace.wait(now_us) == 0) {
             if (!emulating_started) {
                 // The raw program may have left modes or margins active.
                 // Start the presentation renderer on a clean alternate screen.
@@ -1453,7 +1454,7 @@ fn loop(
                 app.host.clearRetainingCapacity();
             }
             try out.flush();
-            next_frame = now + 8;
+            pace.drew(now_us);
         }
         const conn = link.conn();
         var fds = [_]posix.pollfd{
@@ -1473,7 +1474,10 @@ fn loop(
             },
             .{ .fd = winch_pipe[0], .events = posix.POLL.IN, .revents = 0 },
         };
-        var timeout: i32 = if (app.needsRender()) @intCast(@max(1, next_frame - now)) else 250;
+        var timeout: i32 = if (app.needsRender())
+            @intCast(@max(1, std.math.divCeil(i64, pace.wait(now_us), std.time.us_per_ms) catch 1))
+        else
+            250;
         if (escape_deadline) |deadline| timeout = @intCast(@min(timeout, @max(0, deadline - now)));
         // The popup's delay and `keys.timeout_ms`; neither wakes an idle screen.
         if (app.nextWake()) |wake| timeout = @intCast(@min(timeout, @max(0, wake - now)));
@@ -1499,6 +1503,7 @@ fn loop(
                 error.OutOfMemory => return err,
                 else => false,
             };
+            if (fds[1].revents & posix.POLL.IN != 0) pace.received(monotonicUs());
             // A stopping on-demand server closes the connection right after
             // the final session.removed: that is the end.
             // So does a server stopped by server.stop, which said so first.
@@ -1839,6 +1844,8 @@ fn runExecs(ctx: Context, app: *App, children: *exec.Children) !void {
 }
 
 const monotonicMs = @import("../core/root.zig").clock.monotonicMs;
+const monotonicUs = @import("../core/root.zig").clock.monotonicUs;
+const RenderPace = @import("RenderPace.zig");
 
 /// Test builds only: when set, `connect` returns this client instead of dialing
 /// the socket, and `reconnect` asks no `screen.hello`, so the reconnect lifecycle
