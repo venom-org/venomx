@@ -33,8 +33,9 @@ pub const Config = struct {
     fixed_size: Size = .{ .cols = 120, .rows = 40 },
     latest_hold_ms: u32 = 1000,
     resize_coalesce_ms: u32 = 30,
-    /// Each pane's scrollback, set when the pane is made; also caps the
-    /// history sent to a client.
+    /// The scrollback each new pane keeps at least, set when the pane is
+    /// made. Once full, a pane holds up to about a tenth plus two pages
+    /// more: the emulator trims whole pages.
     max_history_rows: u64 = 2000,
 
     pub fn check(self: Config) !void {
@@ -959,7 +960,11 @@ pub const Stream = struct {
         self.prefix_at = 0;
         self.history_done = false;
         self.exit_sent = false;
-        self.history_left = @min(self.options.history, p.config.max_history_rows);
+        // Backfill brings what the client asked for, up to every row the
+        // pane holds, so its oldest row matches the server's. The pane's
+        // scrollback bounds the work, not `max_history_rows`: the pane
+        // keeps more than that, and the config may have changed since.
+        self.history_left = self.options.history;
         if (self.options.format == .ghostty) {
             self.snapshot = try p.vt.streamSnapshot(p.allocator);
             self.ready = self.snapshot.?.ready;

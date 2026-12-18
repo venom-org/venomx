@@ -9,8 +9,8 @@
             .hash = "venom_std-0.0.0-sfz3usQTFQCvaq9rgufkVN2dG6p_KB2V_6QUmtcTcawI",
         },
         .venom_term = .{
-            .url = "git+https://github.com/venom-org/venom-term#f4c5a436af2c4e1b732041f37aa14bfba6eb8b95",
-            .hash = "venom_term-0.0.0-UGsCygexDwCHQqQduRrE_3WyWHty39C4Wbm2OwqIDjVH",
+            .url = "git+https://github.com/venom-org/venom-term#aba1e7bfbf00067c4d1083b4c69e885309579b41",
+            .hash = "venom_term-0.0.0-UGsCyg5NEAC5La_E6KEdS1gEy2NX1p1Mx2AwSpUDtHAp",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "README.md", ".zigversion", "conformance", "test" },

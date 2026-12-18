@@ -299,7 +299,8 @@ test "capture_rows: parameter rules, epochs, eviction and future rows" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    var vt = try seqVt(20, 4, 2500, 5);
+    // A tiny limit keeps two pages, under 1200 rows at 80 columns.
+    var vt = try seqVt(80, 4, 2500, 5);
     defer vt.deinit();
     const b = vt.rows();
     try testing.expect(b.oldest > 0);
@@ -359,7 +360,9 @@ test "capture_rows: parameter rules, epochs, eviction and future rows" {
 
     try testing.expect(empty.done and empty.lines.len == 0 and empty.start == b.end - 2);
     // Tail larger than retention is the retained rows, not an error.
-    const all = try expectPage(try read(a, vt, "p", 0, .{ .tail = 1_000_000 }, 1 << 20));
+    const all = try expectPage(
+        try read(a, vt, "p", 0, .{ .tail = 1_000_000, .max_rows = 10_000 }, 1 << 20),
+    );
     try testing.expectEqual(b.oldest, all.start);
     try testing.expectEqual(b.end - b.oldest, all.lines.len);
     // History is immutable within an epoch.

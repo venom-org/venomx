@@ -182,8 +182,10 @@ how much output (`retain_bytes`).
 
 **`pane_stream`** sizes each pane's output: the ring (`ring_bytes`), the
 backlog a slow client may fall behind (`client_backlog_bytes`), and the
-scrollback each new pane keeps (`max_history_rows`, 2000 rows; panes that
-exist keep theirs). `size_policy` decides the size of a pane shown at several
+scrollback each new pane keeps at least (`max_history_rows`, 2000 rows; panes
+that exist keep theirs). History is dropped in whole pages, so a full pane
+holds up to about a tenth more, plus two pages (a few hundred rows each, more
+in narrow panes), and a screen that attaches gets all of it. `size_policy` decides the size of a pane shown at several
 sizes: `"latest"` (the screen that last typed in it), `"smallest"` or
 `"fixed"` (`fixed_size`, 120x40). Under `"latest"`, a screen that typed keeps
 its size for `latest_hold_ms` (1000) before another's takes over. Resizes

@@ -295,7 +295,13 @@ test "transport enforces capability and read grant and generates lazy frames" {
 
 test "snapshots restore a live client and epoch changes abort history" {
     const Vt = @import("vt").Vt;
-    const p = try s.Pane.create(a, "p0", .{ .cols = 30, .rows = 4 }, .{});
+    // The pane keeps more than its limit; backfill brings every held row.
+    const p = try s.Pane.create(
+        a,
+        "p0",
+        .{ .cols = 30, .rows = 4 },
+        .{ .max_history_rows = 100 },
+    );
     defer p.destroy();
     for (0..2000) |_| try p.feed("history line\r\n");
     const client = try s.Stream.create(p, "test", .{}, .{}, 0);
@@ -342,7 +348,8 @@ test "snapshots restore a live client and epoch changes abort history" {
     }
 
     try std.testing.expect(count > 0);
-    try std.testing.expect(history_rows > 0);
+    try std.testing.expect(history_rows > 100);
+    try std.testing.expectEqual(client.ready.top - client.ready.oldest, history_rows);
     const r = p.vt.rows();
     const expected = try p.vt.exportRows(a, r.epoch, r.active, r.end);
     defer a.free(expected);
@@ -1005,8 +1012,10 @@ test "query replies a program never reads are dropped, not fatal" {
 }
 
 test "a new pane's scrollback follows max_history_rows" {
-    // The terminal drops whole pages of history: it keeps at most the limit,
-    // and at most one page (a few hundred rows) less.
+    // The limit is a floor: the terminal trims whole pages, only while the
+    // rest still hold the limit, so plain text keeps at least that many rows
+    // and at most about a tenth plus two pages more. A page holds under 600
+    // rows at 80 columns.
     try std.testing.expectEqual(@as(u64, 2000), (s.Config{}).max_history_rows);
     for ([_]u64{ (s.Config{}).max_history_rows, 5000 }) |limit| {
         const p = try s.Pane.create(a, "p0", .{ .cols = 80, .rows = 24 }, .{
@@ -1018,7 +1027,8 @@ test "a new pane's scrollback follows max_history_rows" {
             try p.feed(try std.fmt.bufPrint(&buf, "{d}\r\n", .{i}));
         }
         const rows = p.vt.rows();
-        try std.testing.expect(rows.active - rows.oldest <= limit);
-        try std.testing.expect(rows.active - rows.oldest > limit / 2);
+        const history = rows.active - rows.oldest;
+        try std.testing.expect(history >= limit);
+        try std.testing.expect(history <= (limit + 24) * 10 / 9 + 2 * 600);
     }
 }
