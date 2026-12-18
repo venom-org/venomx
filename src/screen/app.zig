@@ -836,8 +836,8 @@ pub const App = struct {
     local_host_buf: [std.posix.HOST_NAME_MAX]u8 = undefined,
     /// Lists directories for the new-session box's cwd line: the disk once
     /// attached (over `disk`), a fake tree in tests; null lists none.
-    dir_fs: ?term.widgets.dir_source.Fs = null,
-    disk: ?term.widgets.dir_source.Disk = null,
+    dir_fs: ?term.widgets.path_source.Fs = null,
+    disk: ?term.widgets.path_source.Disk = null,
     fixed_now: ?i64 = null,
     /// Floats of this session, this screen's popups and the global popups
     /// to show again (`overlays.zig`).
