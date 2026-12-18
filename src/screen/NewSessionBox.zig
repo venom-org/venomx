@@ -6,16 +6,17 @@
 //! it and sends the verbs.
 //!
 //! Typing on the cwd line lists the directories that complete what is
-//! typed (venom-term's completion dropdown over its directory source),
-//! once it starts with `/` or `~`: only such a path is accepted. Nothing is
-//! read before the line's second key (`list_from_key`). While the
-//! list is open it takes its keys first (`listKey`): `tab` accepts the
-//! selection, `up` / `down` move it, `esc` closes the list. Every other key,
-//! and every key while it is closed, is the box's.
+//! typed (venom-term's completion dropdown over its path source, which
+//! lists directories by default), once it starts with `/` or `~`: only
+//! such a path is accepted. Nothing is read before the line's second key
+//! (`list_from_key`). While the list is open it takes its keys first
+//! (`listKey`): `tab` accepts the selection, `up` / `down` move it, `esc`
+//! closes the list. Every other key, and every key while it is closed, is
+//! the box's.
 
 const std = @import("std");
 const term = @import("venom-term");
-const dir_source = term.widgets.dir_source;
+const path_source = term.widgets.path_source;
 const completion = term.widgets.completion;
 const Dropdown = term.widgets.CompletionDropdown;
 
@@ -50,7 +51,7 @@ pub const list_from_key = 2;
 
 /// The cwd line's dropdown and the directories it lists.
 const List = struct {
-    dirs: dir_source.DirSource,
+    dirs: path_source.PathSource,
     dropdown: Dropdown,
 
     fn source(self: *const List) completion.Source {
@@ -77,7 +78,7 @@ const List = struct {
 pub fn init(
     a: std.mem.Allocator,
     cwd: []const u8,
-    fs: ?dir_source.Fs,
+    fs: ?path_source.Fs,
     home: []const u8,
 ) !NewSessionBox {
     var box: NewSessionBox = .{ .cwd = .init(a, .{}) };
