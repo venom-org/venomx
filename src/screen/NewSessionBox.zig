@@ -7,7 +7,8 @@
 //!
 //! Typing on the cwd line lists the directories that complete what is
 //! typed (venom-term's completion dropdown over its directory source),
-//! once it starts with `/` or `~`: only such a path is accepted. While the
+//! once it starts with `/` or `~`: only such a path is accepted. Nothing is
+//! read before the line's second key (`list_from_key`). While the
 //! list is open it takes its keys first (`listKey`): `tab` accepts the
 //! selection, `up` / `down` move it, `esc` closes the list. Every other key,
 //! and every key while it is closed, is the box's.
@@ -34,11 +35,18 @@ cwd: term.widgets.TextInput,
 /// The cwd line's directory list; null when there is no filesystem to list.
 /// On the heap: the dropdown keeps a pointer to its source.
 list: ?*List = null,
+/// Keys that changed the cwd line since the box opened, counted up to
+/// `list_from_key`.
+cwd_keys: u8 = 0,
 /// The line that takes the keys.
 at: Field = .name,
 /// Set when `enter` found a working directory that is not absolute; it is
 /// shown in place of the cwd label until the next key.
 bad_cwd: bool = false,
+
+/// The cwd line's directories are read from its second key on: one key
+/// alone (`/`, `~`, a first backspace on the prefilled line) lists nothing.
+pub const list_from_key = 2;
 
 /// The cwd line's dropdown and the directories it lists.
 const List = struct {
@@ -106,12 +114,15 @@ pub fn line(self: *NewSessionBox) struct { *std.ArrayList(u8), usize } {
     };
 }
 
-/// After the line that takes the keys changed: on the cwd line the cursor
-/// goes back to its end and the directory list follows the text, opening
-/// when there is something to list.
+/// After a key (or a paste) changed the line that takes the keys: on the
+/// cwd line the cursor goes back to its end and, from the line's second
+/// key, the directory list follows the text, opening when there is
+/// something to list.
 pub fn edited(self: *NewSessionBox) !void {
     if (self.at != .cwd) return;
     self.cwd.cursor = self.cwd.buf.items.len;
+    if (self.cwd_keys < list_from_key) self.cwd_keys += 1;
+    if (self.cwd_keys < list_from_key) return;
     if (self.list) |l| try l.dropdown.refresh(&self.cwd);
 }
 
@@ -239,13 +250,16 @@ const tree: term.widgets.testing.FakeTree = .{ .dirs = &.{
     .{ .path = "/home/u/src", .children = &.{ "demo-api", "demo" } },
     .{ .path = "/home/u/src/demo-api" },
     .{ .path = "/work", .children = &.{"a"} },
+    .{ .path = "/", .children = &.{ "home", "work" } },
 } };
 
-/// Types `str` at the end of the line with the keys, as the screen does.
+/// Types `str` at the end of the line one key per byte, as the screen does.
 fn typeText(box: *NewSessionBox, str: []const u8) !void {
-    const text, _ = box.line();
-    try text.appendSlice(testing.allocator, str);
-    try box.edited();
+    for (str) |c| {
+        const text, _ = box.line();
+        try text.append(testing.allocator, c);
+        try box.edited();
+    }
 }
 
 /// The open list's candidates joined by spaces; empty while it is closed.
@@ -318,6 +332,10 @@ test "the cwd line's list: which keys it takes, and what they do to the line" {
         .{ .typed = "~/src/demo-api/", .keys = &.{tab}, .line = "~/src/demo-api/", .list = "" },
         // Only paths the box accepts list: absolute or from `~`.
         .{ .typed = "/work/", .line = "/work/", .list = "a/" },
+        // One key reads nothing; the second lists.
+        .{ .typed = "/", .line = "/", .list = "" },
+        .{ .typed = "~", .keys = &.{tab}, .line = "~", .list = "" },
+        .{ .typed = "/w", .line = "/w", .list = "work/" },
         .{ .typed = "src/", .line = "src/", .list = "" },
         .{ .typed = "", .line = "", .list = "" },
     };
@@ -340,11 +358,15 @@ test "the cwd line's list: which keys it takes, and what they do to the line" {
 test "the cwd line's list: closed until typed, on the name line, after a switch, with no fs" {
     var box = try NewSessionBox.init(testing.allocator, "~/", tree.fs(), "/home/u");
     defer box.deinit(testing.allocator);
-    // Prefilled: nothing listed until the line is edited.
+    // Prefilled: nothing listed until the line's second key.
     box.switchField();
     try testing.expect(!box.listOpen());
     try testing.expect(!try box.listKey(keys.testNamed(.tab)));
     try typeText(&box, "s");
+    try testing.expect(!box.listOpen());
+    const text, _ = box.line();
+    text.items.len -= 1;
+    try box.edited();
     try testing.expect(box.listOpen());
     // Moving to the name line closes it; the name line lists nothing.
     box.switchField();

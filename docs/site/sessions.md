@@ -95,7 +95,8 @@ with the directory, as the launchpad's
 the `alt+s n` defaults.
 
 Typing a directory that starts with `/` or `~` lists the directories that
-complete it under the line: type `~/` to see your home's. While the list is
+complete it under the line, from the second key you type on it: type `~/`
+to see your home's. While the list is
 open, `up` / `down` (or `ctrl+p` / `ctrl+n`) pick one and `tab` takes it,
 or first fills in what all of them start with. A taken directory ends in `/`
 and lists its own directories, so `tab` steps down the tree. `esc` closes the
