@@ -829,9 +829,11 @@ pub const App = struct {
     /// Tests pin the clock and the millisecond time.
     fixed_clock: ?[]const u8 = null,
     /// `$HOME` and the local hostname, for the `~` shortening of a pane's
-    /// reported cwd. Borrowed; empty means none.
+    /// reported cwd. Empty means none. `home` is borrowed; `local_host`
+    /// points into `local_host_buf` once read (`readLocalHost`).
     home: []const u8 = "",
     local_host: []const u8 = "",
+    local_host_buf: [std.posix.HOST_NAME_MAX]u8 = undefined,
     /// Lists directories for the new-session box's cwd line: the disk once
     /// attached (over `disk`), a fake tree in tests; null lists none.
     dir_fs: ?term.widgets.dir_source.Fs = null,
@@ -4734,6 +4736,12 @@ pub const App = struct {
         if (self.new_session_box) |*old| old.deinit(self.a);
         self.new_session_box = box;
         self.dirty = true;
+    }
+
+    /// Reads this machine's hostname into `local_host`, held in the App's
+    /// own buffer so it lives as long as the App; empty when unreadable.
+    pub fn readLocalHost(self: *App) void {
+        self.local_host = std.posix.gethostname(&self.local_host_buf) catch "";
     }
 
     fn closeNewSessionBox(self: *App) void {
