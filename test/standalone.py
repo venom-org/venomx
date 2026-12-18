@@ -200,6 +200,9 @@ def main():
     assert checks['daemon.interactive_start']['message'] == 'active true; persisted true'
     win = c.cli('session', 'get', '--session', s[0]['session'])['workspaces']
     assert len(win) == 1
+    # Tagged root with the shell's directory, which the session list shows.
+    tags = {t['key']: t['value'] for t in c.sessions()[0].get('tags', [])}
+    assert tags.get('root') == str(c.cwd), tags
     # A following stream outlives the calls below, so it is no Case call.
     events = subprocess.Popen([EXE, 'events', '--types=["pane.removed","workspace.removed","session.removed"]', '--json'],
                               stdin=subprocess.DEVNULL, env=c.env, stdout=subprocess.PIPE, text=True)
@@ -221,7 +224,7 @@ def main():
     kinds = [(e['type'], e['data'].get('reason')) for e in map(json.loads, out.splitlines()) if e.get('type', '').endswith('.removed')]
     assert kinds[:1] == [('pane.removed', 'on_exit')] and ('session.removed', 'empty') not in kinds, kinds
     assert c.cli('ping', token=None, code=6)['error']['code'] == 'unavailable.not_running'
-    ok('venomx starts an on-demand daemon, a login shell and attaches; exit keeps the session; alt+Q stops the daemon')
+    ok('venomx starts an on-demand daemon, a login shell and attaches, tagging the session root with the cwd; exit keeps the session; alt+Q stops the daemon')
     ok('doctor reports lifetime on-demand and origin interactive')
 
     # A second bare venomx joins the running session as another screen, on a

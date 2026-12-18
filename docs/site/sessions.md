@@ -11,7 +11,8 @@ layer of [floats](floats.md). A screen shows one workspace at a time, and the
 session outlives every screen: detach, and it keeps running in the server.
 
 `venomx` with no arguments makes a session named after the current
-directory. From the shell, `venomx new` makes others (see
+directory, tagged `root` with it, so the session list shows where it
+started. From the shell, `venomx new` makes others (see
 [Getting started](getting-started.md#detach-and-come-back)); from the
 keyboard, `alt+s` does.
 
@@ -77,6 +78,10 @@ workspace 3 (`--follow` or `--follow=false` in place of `args.follow`).
 | `alt+s r` | Rename this session |
 | `alt+s x` | Close this session (one with panes asks first: `y` closes, `esc` keeps) |
 | `alt+s d`, `alt+D` | Detach this screen |
+
+The picker lists each session's name, its `kind` and `root` tags (the
+directory it started in) and its attention. A long name keeps up to 32
+cells; in a narrow box the directory is cut first.
 
 In the picker, `enter` switches every screen of this session to the picked
 one, and `alt+enter` this screen only. `ctrl+r` renames the selected session,

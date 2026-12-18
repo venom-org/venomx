@@ -14,7 +14,6 @@ const top_line = @import("top_line.zig");
 const geometry = @import("layout.zig");
 const edges = @import("pane_border.zig");
 const cs = @import("term_chrome").status;
-const sessions_seg = @import("sessions_segment.zig");
 const styles = @import("style.zig");
 const surface_frame = @import("surface_frame.zig");
 const keys = @import("../core/root.zig").keys;
@@ -674,7 +673,6 @@ pub fn draw(self: *App, surface: *Surface, picker: *Picker) !void {
 
     key_col = @min(key_col, 16);
     const label_at: usize = if (keys_list) key_col + 2 else 0;
-    const sc: SessionColumns = if (sessions) .of(picker.items.items) else .{};
     const n = picker.shown.items.len;
     // An M box: its height does not follow the filter.
     const outer = surface_frame.place(.m, area, 0);
@@ -682,6 +680,10 @@ pub fn draw(self: *App, surface: *Surface, picker: *Picker) !void {
     const height = outer.height;
     if (width < 6 or height < 3 + head) return;
     const in = surface_frame.inner(outer);
+    const sc: SessionColumns = if (sessions)
+        SessionColumns.of(picker.items.items).fit(in.width)
+    else
+        .{};
     const rows: u16 = @min(
         height - 2 - head,
         @as(u16, @intCast(@min(n, std.math.maxInt(u16)))),
@@ -891,7 +893,7 @@ fn drawDropdown(self: *App, surface: *Surface, picker: *Picker) !void {
         {},
         scroll.oneLine,
     );
-    const sc: SessionColumns = .of(picker.items.items);
+    const sc = SessionColumns.of(picker.items.items).fit(in.width);
     for (0..rows) |r| {
         const at = picker.top + r;
         const row: Rect = .{
@@ -1265,6 +1267,13 @@ const SessionColumns = struct {
     root: usize = 0,
     roll: usize = 0,
 
+    /// The widest the name and root columns grow, and the least `fit`
+    /// cuts them to.
+    const name_most = 32;
+    const name_least = 12;
+    const root_most = 28;
+    const root_least = 12;
+
     fn of(items: []const Picker.Item) SessionColumns {
         var c: SessionColumns = .{};
         for (items) |i| {
@@ -1274,10 +1283,24 @@ const SessionColumns = struct {
             var buf: [16]u8 = undefined;
             c.roll = @max(c.roll, text_width.width(rollText(&buf, i)));
         }
-        c.name = @min(c.name, sessions_seg.name_cells);
+        c.name = @min(c.name, name_most);
         c.kind = @min(c.kind, 10);
-        c.root = @min(c.root, 28);
+        c.root = @min(c.root, root_most);
         return c;
+    }
+
+    /// The columns cut to fit a row of `room` cells: the root first, then
+    /// the name, each no further than its least.
+    fn fit(c: SessionColumns, room: usize) SessionColumns {
+        var out = c;
+        var over = c.total() -| room;
+
+        const root_cut = @min(over, out.root -| root_least);
+        out.root -= root_cut;
+        over -= root_cut;
+
+        out.name -= @min(over, out.name -| name_least);
+        return out;
     }
 
     /// Mark, glyph and gap, then the columns two cells apart.
@@ -1410,4 +1433,31 @@ test "preview tail covers the pane's own screen when it is taller" {
     try p.set(a, "p1", &.{}, 5000);
     try std.testing.expectEqual(@as(u64, Preview.max_tail), p.tail("p1", 47));
     try std.testing.expectEqual(@as(u64, 1), p.tail("p3", 0));
+}
+
+test "session columns take long names and give way to a narrow box, root first" {
+    var name = "a-long-session-name-for-the-api-work".*;
+    var root = "~/src/venom-org/venomx-some-worktree".*;
+    var items = [_]Picker.Item{.{ .id = @constCast("s0"), .label = &name, .root = &root }};
+    const c = SessionColumns.of(&items);
+    try std.testing.expectEqual(@as(usize, 32), c.name);
+    try std.testing.expectEqual(@as(usize, 28), c.root);
+
+    // Room for all of it: nothing is cut.
+    try std.testing.expectEqual(c, c.fit(c.total()));
+
+    // Ten cells short: the root gives them.
+    const r = c.fit(c.total() - 10);
+    try std.testing.expectEqual(@as(usize, 32), r.name);
+    try std.testing.expectEqual(@as(usize, 18), r.root);
+
+    // Thirty short: the root stops at its least, the name gives the rest.
+    const n = c.fit(c.total() - 30);
+    try std.testing.expectEqual(@as(usize, 12), n.root);
+    try std.testing.expectEqual(@as(usize, 18), n.name);
+
+    // No room at all: both stop at their least.
+    const z = c.fit(0);
+    try std.testing.expectEqual(@as(usize, 12), z.root);
+    try std.testing.expectEqual(@as(usize, 12), z.name);
 }
