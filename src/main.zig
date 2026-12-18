@@ -32,6 +32,7 @@ const standalone_mod = @import("cli/root.zig").standalone;
 const status_config = @import("status/root.zig").config;
 const terminal_glyphs = @import("core/root.zig").glyphs;
 const keys = @import("core/root.zig").keys;
+const os = @import("core/root.zig").os;
 const display_name = @import("core/root.zig").display_name;
 const state_file = @import("core/root.zig").state_file;
 const keys_registry = @import("server/root.zig").keys_registry;
@@ -303,10 +304,44 @@ fn glyphsCheck(r: *cli.doctor.Report, sup: terminal_glyphs.Support) !void {
     );
 }
 
+/// Raises the soft open-file limit to the hard one, so the pane ceiling is not
+/// the login default (often 1024); logs when it cannot.
+fn raiseOpenFiles(logger: *log.Logger) os.OpenFiles {
+    const got = os.raiseOpenFiles();
+    if (got.failed) |err| logger.warn(
+        "could not raise the open-file limit",
+        .{ .soft = got.soft, .hard = got.hard, .why = @errorName(err) },
+    );
+    return got;
+}
+
+/// Doctor check: the open-file limit and the rough pane ceiling it sets.
+fn openFilesCheck(r: *cli.doctor.Report, of: os.OpenFiles, fix: []const u8) !void {
+    const message = try r.print(
+        "soft limit {d} of hard {d} (started with {d}); each pane holds {d} descriptors",
+        .{ of.soft, of.hard, of.before, os.fds_per_pane },
+    );
+
+    const err = of.failed orelse return r.add("daemon.open_files", .ok, message, fix);
+    try r.addWhy(
+        "daemon.open_files",
+        .warn,
+        message,
+        try r.print(
+            "could not raise the soft limit to the hard one ({s}); opening panes fails once the " ++
+                "server runs out of descriptors. Start the server from a shell with a higher " ++
+                "ulimit -n",
+            .{@errorName(err)},
+        ),
+        fix,
+    );
+}
+
 const Checks = struct {
     config: *Store,
     product: *Product,
     recovery: *recovery.Recovery,
+    open_files: os.OpenFiles,
 
     pub fn run(self: *Checks, r: *cli.doctor.Report) anyerror!void {
         const fix = try r.command("{s} config check --json", r.tool);
@@ -449,6 +484,7 @@ const Checks = struct {
             config_fix,
         );
 
+        try openFilesCheck(r, self.open_files, fix);
         try lastSessionCheck(r, p, fix);
         if (try @import("screen/root.zig").log.path(r.arena, p.environ)) |log_path| {
             try r.add(
@@ -1121,6 +1157,7 @@ const Daemon = struct {
         const origin = lifecycle.Origin.parse(json.str(params, "origin").?);
         var logger = log.Logger.init(.{ .source = "venomx", .stderr = self.stderr });
         defer logger.deinit();
+        const open_files = raiseOpenFiles(&logger);
         var events = try proto.events.Log.init(self.a, "venomx", .{}, null);
         defer events.deinit();
         events.catalog = &manifest.catalog;
@@ -1201,7 +1238,13 @@ const Daemon = struct {
         rec.settings = config.current().recovery;
         var snapshot: Snapshot = .{ .config = &config, .product = &product };
         events.snapshot = proto.events.Snapshot.init(&snapshot);
-        var checks: Checks = .{ .config = &config, .product = &product, .recovery = &rec };
+        var checks: Checks = .{
+            .config = &config,
+            .product = &product,
+            .recovery = &rec,
+            .open_files = open_files,
+        };
+
         var server_check: cli.doctor.ServerCheck = .{ .server = undefined };
         const all_checks = [_]cli.doctor.Check{
             .init("product", &checks),
@@ -1792,6 +1835,28 @@ test "a human shell init prints the bare script" {
     try std.testing.expect(!isHumanShellInit(&.{ "shell", "init", "--shell=zsh", "--json" }));
     try std.testing.expect(!isHumanShellInit(&.{ "shell", "init", "--help" }));
     try std.testing.expect(!isHumanShellInit(&.{ "attach", "shell", "init" }));
+}
+
+test "daemon.open_files reports the limit, and warns when it could not be raised" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var report: cli.doctor.Report = .{ .arena = arena.allocator(), .tool = "venomx" };
+    try openFilesCheck(&report, .{ .before = 1024, .soft = 524288, .hard = 524288 }, "fix");
+    try openFilesCheck(&report, .{
+        .before = 256,
+        .soft = 256,
+        .hard = 4096,
+        .failed = error.PermissionDenied,
+    }, "fix");
+
+    const raised = report.results.items[0];
+    try std.testing.expectEqualStrings("daemon.open_files", raised.id);
+    try std.testing.expectEqual(cli.doctor.Status.ok, raised.status);
+    try std.testing.expect(std.mem.indexOf(u8, raised.message, "soft limit 524288") != null);
+
+    const stuck = report.results.items[1];
+    try std.testing.expectEqual(cli.doctor.Status.warn, stuck.status);
+    try std.testing.expect(std.mem.indexOf(u8, stuck.message, "soft limit 256 of hard 4096") != null);
 }
 
 // The test root: the files at src/ and every package root, which lists its
