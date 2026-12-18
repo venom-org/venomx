@@ -683,6 +683,20 @@ fn newSession(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
     );
     if (errorCode(created) != null) return relay(a, created);
     const sid = json.str(okValue(created), "session").?;
+
+    // The session is tagged `root` with its shell's directory, as the
+    // new-session box tags its own, so the session list shows it. A refusal
+    // leaves the session untagged.
+    const Tag = struct { key: []const u8, value: []const u8 };
+    _ = try request(
+        a,
+        &client,
+        14,
+        "session.tag",
+        .{ .session = sid, .set = &[_]Tag{.{ .key = "root", .value = cwd }} },
+        ctx.stopped,
+    );
+
     const size = hostSize();
     var shell: app_mod.ShellPane = .{
         .session = sid,
