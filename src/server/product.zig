@@ -1343,7 +1343,7 @@ pub const Product = struct {
         const p = self.pane(pid) orelse return fail(c, "not_found.pane");
         var host_buf: [std.posix.HOST_NAME_MAX]u8 = undefined;
         var v = try self.paneItem(a, p, hostName(&host_buf));
-        const size = p.pane.vt.size();
+        const size = p.pane.ptySize();
         var viewers: std.ArrayList(*screens_mod.Screen) = .empty;
         try screens_mod.viewersOf(self, a, p, &viewers);
         var screens: std.json.Array = .init(a);
@@ -1394,7 +1394,7 @@ pub const Product = struct {
 
         pub fn extent(ctx: @This(), id: []const u8, on: layout.Axis) u32 {
             const leaf = ctx.product.pane(id) orelse return 1;
-            const size = leaf.pane.vt.size();
+            const size = leaf.pane.ptySize();
             return if (on == .cols) size.cols else size.rows;
         }
     };

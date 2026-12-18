@@ -84,7 +84,7 @@ pub const Server = struct {
     /// (see `Pace`): the least credit left, rounded up to a millisecond.
     pub fn holdTimeoutMs(self: *const Server) ?i32 {
         var least: ?i64 = null;
-        for (self.panes.items) |p| if (p.pace.sleepUs()) |us| {
+        for (self.panes.items) |p| if (p.status == null and p.pty != null) if (p.pace.sleepUs()) |us| {
             least = @min(least orelse us, us);
         };
         const us = least orelse return null;

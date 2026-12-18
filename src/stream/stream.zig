@@ -701,6 +701,7 @@ pub const Pane = struct {
         self.terminating = false;
         self.pending_size = null;
         self.resize_to = null;
+        self.pace.holding = false;
         self.input.clearRetainingCapacity();
         self.input_sent = 0;
         if (self.pty) |*p| p.stopReading();
@@ -777,6 +778,7 @@ pub const Pane = struct {
         // An exited pane's master is no longer read: an escaped
         // descendant may still hold the terminal open.
         if (self.status != null) {
+            self.pace.holding = false;
             p.stopReading();
             return self.settleSize();
         }
@@ -828,6 +830,7 @@ pub const Pane = struct {
                 (now - self.reaped_at.? >= exit_drain_ms and p.consumedTo() >= self.reap_mark))
             {
                 self.status = status;
+                self.pace.holding = false;
                 self.terminating = false;
                 self.input.clearRetainingCapacity();
                 self.input_sent = 0;
@@ -840,6 +843,7 @@ pub const Pane = struct {
                 .{ .code = @intCast((status >> 8) & 255) }
             else
                 .{ .signal = signalName(signal) };
+            self.pace.holding = false;
             self.input.clearRetainingCapacity();
             self.input_sent = 0;
             p.stopReading();
@@ -864,13 +868,18 @@ pub const Pane = struct {
     /// replaces the first at the first one's position.
     fn applySize(self: *Pane, sz: Size, now: i64) !void {
         self.pending_size = null;
-        const target = if (self.resize_to) |r| r.size else self.vt.size();
-        if (std.meta.eql(target, sz)) return;
+        if (std.meta.eql(self.ptySize(), sz)) return;
         if (self.pty) |p| if (!p.eof) try p.resize(sz, self.vt.cellSize());
         self.last_resize = now;
         const at = if (self.resize_to) |r| r.at else if (self.pty) |*p| p.queuedTo() else 0;
         self.resize_to = .{ .size = sz, .at = at };
         try self.settleSize();
+    }
+
+    /// The size the program was told: a pending one (see `applySize`) or
+    /// the emulator's.
+    pub fn ptySize(self: *const Pane) Size {
+        return if (self.resize_to) |r| r.size else self.vt.size();
     }
 
     /// Resizes the emulator and records the marker once every byte queued
@@ -900,7 +909,7 @@ pub const Pane = struct {
 
     fn desiredSize(self: *Pane, now: i64, force: bool) !void {
         if (self.status != null) return;
-        var sz = self.vt.size();
+        var sz = self.ptySize();
         switch (self.config.size_policy) {
             .fixed => sz = self.config.fixed_size,
             .latest => if (self.active) |s| {
@@ -960,7 +969,7 @@ pub const Pane = struct {
         };
         if (std.meta.eql(cell, self.vt.cellSize())) return;
         try self.vt.setCellSize(cell);
-        if (self.pty) |p| if (!p.eof) try p.resize(self.vt.size(), cell);
+        if (self.pty) |p| if (!p.eof) try p.resize(self.ptySize(), cell);
     }
 };
 

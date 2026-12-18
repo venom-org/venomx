@@ -54,7 +54,9 @@ Clients have independent cursors into it. Snapshot prefixes and history are
 owned per stream and emitted lazily; live bytes take priority over history.
 History records too large for the negotiated frame limit, or beyond the
 requested row budget, end backfill early with LAST. Epoch changes end it
-with LAST|ABORTED. Repeated overflow encodes at most one snapshot per second.
+with LAST|ABORTED. A stream that keeps overflowing gets at most four
+overflow snapshots back to back, then one per 100 ms; attach and requested
+snapshots do not count.
 
 The reactor can emulate a flood faster than a client takes it for a moment,
 while the client draws. When a pane's fastest live stream is more than half

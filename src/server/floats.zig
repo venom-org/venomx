@@ -1013,7 +1013,7 @@ pub fn nearSourceAs(p: *Product, c: *proto.Call, s: *Session, who: g.Identity) !
 }
 
 pub fn leafOf(pane: *const Pane) layout.Leaf {
-    const size = pane.pane.vt.size();
+    const size = pane.pane.ptySize();
     return .{ .cols = size.cols, .rows = size.rows };
 }
 

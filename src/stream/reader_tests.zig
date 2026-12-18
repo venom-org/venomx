@@ -38,6 +38,14 @@ fn awaitQueued(p: *s.Pane, n: u64) !void {
     }
 }
 
+/// The size the PTY reports to its program.
+fn ptySize(p: *const s.Pane) !s.Size {
+    var ws: std.posix.winsize = undefined;
+    if (c.ioctl(p.pty.?.fd, @import("../core/os.zig").TIOCGWINSZ, @intFromPtr(&ws)) != 0)
+        return error.SystemResources;
+    return .{ .cols = ws.col, .rows = ws.row };
+}
+
 /// What `seq 1 n` writes through a terminal, which turns each \n into \r\n.
 fn seqBytes(n: usize) u64 {
     var total: u64 = 0;
@@ -339,6 +347,64 @@ test "a resize applies after every byte queued before it, and a second one befor
     try std.testing.expectEqual(at, p.markers.items[0].offset);
     try std.testing.expectEqual(@as(u16, 60), p.markers.items[0].size.cols);
     try std.testing.expectEqual(@as(u16, 60), p.vt.size().cols);
+    try std.testing.expectEqual(p.vt.size(), try ptySize(p));
+}
+
+test "a cell size change while a resize is pending keeps the PTY at the new size" {
+    const p = try s.Pane.create(a, "p0", .{ .cols = 80, .rows = 24 }, .{ .resize_coalesce_ms = 0 });
+    defer p.destroy();
+    const writer = try s.Stream.create(p, "venomx/test", .{ .size = .{ .cols = 80, .rows = 24 } }, .{ .write = true }, 0);
+    defer writer.destroy();
+    const argv = [_:null]?[*:0]const u8{
+        "/bin/sh",
+        "-c",
+        "head -c 300000 /dev/zero | tr '\\000' x; exec sleep 30",
+    };
+    try p.spawn(&argv, null);
+    defer _ = c.kill(p.pty.?.pid, .KILL);
+    try awaitQueued(p, @import("reader.zig").queue_bytes);
+
+    // As a VIEWPORT frame with a new size and a new cell size (font zoom).
+    writer.options.cell = .{ .width = 9, .height = 18 };
+    writer.noteCell();
+    try writer.viewport(.{ .cols = 100, .rows = 30 }, monotonicMs());
+    try p.updateCell();
+    try std.testing.expectEqual(s.Size{ .cols = 100, .rows = 30 }, try ptySize(p));
+    try std.testing.expectEqual(s.Size{ .cols = 100, .rows = 30 }, p.ptySize());
+
+    const deadline = monotonicMs() + 10_000;
+    while (p.ring.head < 300_000) {
+        if (monotonicMs() >= deadline) return error.TestTimeout;
+        try p.service(monotonicMs());
+    }
+    try std.testing.expectEqual(s.Size{ .cols = 100, .rows = 30 }, p.vt.size());
+    try std.testing.expectEqual(p.vt.size(), try ptySize(p));
+}
+
+test "a pane that exits while it holds for a stream no longer caps the reactor's sleep" {
+    var app = Server.init(a, "venomx/test");
+    defer app.deinit();
+    const p = try app.createPane(.{ .cols = 80, .rows = 24 });
+    const screen = try s.Stream.create(p, "venomx/test", .{}, .{ .write = true }, 0);
+    defer screen.destroy();
+    while (screen.phase != .live) (try screen.next(4096, 0)).?.deinit(a);
+    const argv = [_:null]?[*:0]const u8{
+        "/bin/sh",
+        "-c",
+        "head -c 2097152 /dev/zero | tr '\\000' x",
+    };
+    try p.spawn(&argv, try app.readerWake());
+
+    // The screen takes nothing, so the pane holds once its output is ahead.
+    const deadline = monotonicMs() + 10_000;
+    while (!p.pace.holding) {
+        if (monotonicMs() >= deadline) return error.TestTimeout;
+        try app.pump(monotonicMs());
+    }
+    try std.testing.expect(app.holdTimeoutMs() != null);
+    p.retire();
+    try std.testing.expectEqual(@as(?i32, null), app.holdTimeoutMs());
+    try std.testing.expect(!p.pace.holding);
 }
 
 test "an exit past its drain deadline still waits for every byte queued before the reap" {
