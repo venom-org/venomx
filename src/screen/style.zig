@@ -134,7 +134,8 @@ pub fn floatEdge(c: Chrome) Style {
 
 /// The frame of a floating surface: `border` (as the theme draws a
 /// rounded one) in the signal while `focused`, else in `rule`; the name
-/// in bone, the count or state in muted, all on `bg_pane`.
+/// in the signal while focused, else in `fg`, the count or state in muted,
+/// all on `bg_pane`.
 pub fn frameLook(
     c: Chrome,
     look: chrome_theme.Look,
@@ -145,6 +146,7 @@ pub fn frameLook(
     var edge = if (has_focus) c.focusedBorder() else c.inactiveBorder();
     edge.bg = bg;
     var name = c.text(c.theme.roles.fg);
+    if (has_focus) name.fg = c.focusedBorder().fg;
     name.bold = true;
     name.bg = bg;
     var right = c.mutedText();

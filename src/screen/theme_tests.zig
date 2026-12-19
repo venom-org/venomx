@@ -2060,6 +2060,40 @@ test "a popup dims what is behind it but not the status line; a float dims nothi
     try expectEqual(status_before.style, with_popup.get(0, 0).?.style);
 }
 
+test "focused float and popup titles use the signal; an unfocused float title uses fg" {
+    var app = try themedApp(.trve, .truecolor);
+    defer app.deinit();
+    var buf: [512]u8 = undefined;
+    try app.control(try overlayCreated(&buf, "float", "center"));
+    try goLive(app.pane("p9").?, 18, 2);
+    try app.pane("p9").?.stream.vt.?.feed("\x1b]2;float title\x07");
+
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    const c = app.chrome;
+
+    var unfocused = try draw(&app);
+    defer unfocused.deinit(&devnull.writer);
+    const outer = app.overlay("p9").?.outer;
+    const title = unfocused.get(outer.x + 3, outer.y).?;
+    try expectEqual(c.color(c.theme.roles.fg), title.style.fg);
+    try expect(title.style.bold);
+
+    try app.setFocus("p9");
+    var focused_float = try draw(&app);
+    defer focused_float.deinit(&devnull.writer);
+    const focused_title = focused_float.get(outer.x + 3, outer.y).?;
+    try expectEqual(c.focusedBorder().fg, focused_title.style.fg);
+    try expect(focused_title.style.bold);
+
+    app.overlay("p9").?.layer = .popup;
+    var focused_popup = try draw(&app);
+    defer focused_popup.deinit(&devnull.writer);
+    const popup_title = focused_popup.get(outer.x + 3, outer.y).?;
+    try expectEqual(c.focusedBorder().fg, popup_title.style.fg);
+    try expect(popup_title.style.bold);
+}
+
 fn toastEdge(app: *App, pane: ?[]const u8) !term.Style {
     var buf: [256]u8 = undefined;
     const subject = if (pane) |p| try std.fmt.bufPrint(&buf, ",\"subject\":\"{s}\"", .{p}) else "";
