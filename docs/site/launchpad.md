@@ -33,7 +33,9 @@ its description the `Comment`, its keywords the `Keywords`, `GenericName` and
 `Categories`, and it starts in `Path` when that is an absolute directory. `Exec`
 is split into arguments with the field codes dropped; it is never run through a
 shell. An entry whose program is not on `PATH`, that is hidden, or whose command
-holds control characters is left out, and text taken from a file has its control
+has an empty argument, one that is not valid UTF-8 or one with a control
+character is left out (any other argument is passed as written, blanks
+included), and text taken from a file has its control
 characters (so any escape sequence) removed before it is drawn. The files are
 read when the launchpad lists, not when you attach. An app with the name of a
 `launchpad.entries` item is not listed twice (your entry wins), and the
