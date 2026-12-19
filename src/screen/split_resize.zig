@@ -1,8 +1,9 @@
 //! Resizing a split from this screen with the mouse: a press on the gap
-//! between two tiles takes hold of that split's divider, and every cell the
-//! pointer then moves is one press of a resize key on a pane whose nearest
-//! split on the axis is that split, so the server and the other screens
-//! follow as they do for the keys. Where the gap is 0 the two frames share one
+//! between two tiles takes hold of that split's divider, and each motion of
+//! the pointer is one `pane.resize` on a pane whose nearest split on the axis
+//! is that split, for the cells that move the divider as far as the pointer
+//! went on this screen, so the server and the other screens follow as they do
+//! for the keys. Where the gap is 0 the two frames share one
 //! line, and that line is the grip. The frame lines of a gap are not: they
 //! belong to the tiles.
 
@@ -77,7 +78,7 @@ pub fn grab(self: *App, m: term.Input.Mouse) !bool {
     return false;
 }
 
-/// While held, each cell the pointer moves along the axis is one press.
+/// While held, a motion along the axis is one press of as many screen cells.
 pub fn dragTo(self: *App, m: term.Input.Mouse) !void {
     var d = self.split_drag orelse return;
     const w = self.activeWorkspace() orelse return drop(self);

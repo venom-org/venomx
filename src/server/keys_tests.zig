@@ -2596,7 +2596,7 @@ fn mouseAt(
     _ = try c.app.feedInput(bytes);
 }
 
-test "dragging the gap between two tiles moves the divider one press per cell" {
+test "dragging the gap between two tiles moves the divider with the pointer" {
     var scene = try harness.Scene.initWith(.{
         .size = .{ .cols = 163, .rows = 26 },
         .topology = resizeTopology,
@@ -2637,6 +2637,33 @@ test "dragging the gap between two tiles moves the divider one press per cell" {
     try harness.answerFirst(d, &d.owner, &c.app);
     try c.sync(d);
     try expectEqual(left.width, c.app.pane("p0").?.rect.width);
+}
+
+test "a drag on a screen narrower than the PTYs lands the divider under the pointer" {
+    // 83 columns for two 80-wide PTYs: a screen cell is about two PTY cells.
+    var scene = try harness.Scene.initWith(.{
+        .size = .{ .cols = 83, .rows = 26 },
+        .topology = resizeTopology,
+    });
+    defer scene.deinit();
+    const d = scene.d;
+    const c = &scene.screen;
+    d.product.gaps = .{};
+    c.app.gaps = .{};
+    try c.app.place();
+    try liveAtDaemonSize(d, &c.app);
+    const left = c.app.pane("p0").?.rect;
+    const y = left.y + left.height / 2;
+    const gap_x = left.x + left.width + 1;
+    try mouseAt(c, "0", 'M', gap_x, y);
+    try expect(c.app.split_drag != null);
+    // Ten cells in one motion are one request.
+    try mouseAt(c, "32", 'M', gap_x + 10, y);
+    try mouseAt(c, "0", 'm', gap_x + 10, y);
+    try expectEqual(@as(usize, 1), c.app.presses.items.len);
+    try harness.answerFirst(d, &d.owner, &c.app);
+    try c.sync(d);
+    try expectEqual(left.width + 10, c.app.pane("p0").?.rect.width);
 }
 
 test "a float over a gap takes the press, and no split is dragged" {

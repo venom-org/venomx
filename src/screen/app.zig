@@ -3824,18 +3824,33 @@ pub const App = struct {
             tree[m.split].ratio = m.ratio;
         }
 
-        const cells = (try geometry.pressCells(
-            self.a,
-            tree,
-            pane_id,
-            axis,
-            sign,
-            self.tiledArea(),
-            sizes,
-        )) *| count;
+        var moved = false;
+        // `count` cells of this viewport, one after the other on the probe tree: the PTY cells
+        // a screen cell takes depend on where the divider is.
+        var cells: u32 = 0;
+        for (0..count) |_| {
+            const n = try geometry.pressCells(
+                self.a,
+                tree,
+                pane_id,
+                axis,
+                sign,
+                self.tiledArea(),
+                sizes,
+            );
+
+            const m = layout.moveDivider(tree, pane_id, axis, sign * @as(i64, n), sizes) orelse {
+                if (cells == 0) cells = n;
+                break;
+            };
+
+            tree[m.split].ratio = m.ratio;
+            cells +|= n;
+            moved = true;
+        }
 
         const delta = sign * @as(i64, cells);
-        if (layout.moveDivider(tree, pane_id, axis, delta, sizes) == null) return cells;
+        if (!moved) return cells;
         const win = try self.a.dupe(u8, w.id);
         errdefer self.a.free(win);
         const pid = try self.a.dupe(u8, pane_id);
