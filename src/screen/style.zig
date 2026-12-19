@@ -13,17 +13,29 @@ const surface_frame = @import("surface_frame.zig");
 const Style = term.Style;
 const Chrome = term.theme.Chrome;
 
+/// The ground inside a frame, in this screen's colour depth: `bg_pane` as is
+/// on truecolor, its nearest palette entry in 256 colours, the host's own
+/// ground otherwise.
+pub fn paneGround(c: Chrome) term.Color {
+    return switch (c.mode) {
+        .truecolor => .{ .rgb = c.theme.roles.pane().rgb },
+        .ansi256 => term.theme.Mode.ansi256.downsample(.{ .rgb = c.theme.roles.pane().rgb }),
+        .ansi16, .none => .default,
+    };
+}
+
 /// What the screen paints `.default` colours in, the ground under panes'
 /// default cells and the inside of every frame: the theme's `fg` and
-/// `bg_pane` on a truecolor screen, the host terminal's own on any other.
+/// `bg_pane` on a truecolor screen, the nearest palette `bg_pane` in 256
+/// colours, and the host terminal's own on a 16-colour or plain screen.
 /// The gaps and margins are cleared in `bg` explicitly (`App.groundStyle`).
-/// A `transparent` ground is the host's background on every screen; text
-/// stays the theme's.
+/// A `transparent` ground is the host's background; text stays the theme's.
 pub fn groundDefaults(c: Chrome, transparent: bool) term.Surface.Defaults {
+    if (c.mode == .ansi256 and !transparent) return .{ .bg = paneGround(c) };
     if (c.mode != .truecolor) return .{};
     return .{
         .fg = .{ .rgb = c.theme.roles.fg.rgb },
-        .bg = if (transparent) .default else .{ .rgb = c.theme.roles.pane().rgb },
+        .bg = if (transparent) .default else paneGround(c),
     };
 }
 
@@ -123,7 +135,7 @@ pub fn inputLook(c: Chrome) surface_rows.InputLook {
 
 /// Floating surfaces are drawn on `bg_pane`, like the inside of a tile.
 pub fn floatGround(c: Chrome) Style {
-    return .{ .bg = c.color(c.theme.roles.pane()) };
+    return .{ .bg = paneGround(c) };
 }
 
 pub fn floatEdge(c: Chrome) Style {
@@ -176,15 +188,21 @@ test "a transparent ground leaves the background to the host, text stays the the
         groundDefaults(truecolor, false),
     );
     try std.testing.expectEqual(term.Surface.Defaults{ .fg = fg }, groundDefaults(truecolor, true));
-    // Without truecolor the host paints the ground either way.
-    for ([_]bool{ false, true }) |transparent|
-        try std.testing.expectEqual(
-            term.Surface.Defaults{},
-            groundDefaults(.{ .theme = t, .mode = .ansi16 }, transparent),
-        );
+    try std.testing.expectEqual(
+        term.Surface.Defaults{ .bg = .{ .index = 232 } },
+        groundDefaults(.{ .theme = t, .mode = .ansi256 }, false),
+    );
+    for ([_]Chrome{ .{ .theme = t, .mode = .ansi16 }, .{ .theme = t, .mode = .none } }) |c|
+        try std.testing.expectEqual(term.Surface.Defaults{}, groundDefaults(c, false));
+    for ([_]Chrome{ .{ .theme = t, .mode = .ansi256 }, .{ .theme = t, .mode = .ansi16 } }) |c|
+        try std.testing.expectEqual(term.Surface.Defaults{}, groundDefaults(c, true));
     // Floating surfaces share the inside of a frame.
     try std.testing.expectEqual(
         term.Color{ .rgb = t.roles.pane().rgb },
         floatGround(truecolor).bg,
+    );
+    try std.testing.expectEqual(
+        term.Color{ .index = 232 },
+        floatGround(.{ .theme = t, .mode = .ansi256 }).bg,
     );
 }

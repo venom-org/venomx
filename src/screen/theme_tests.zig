@@ -2296,6 +2296,17 @@ test "frames are filled with bg_pane and the gaps and margins with bg, in every 
     }
 }
 
+test "a 256-colour pane ground is distinct from the host ground" {
+    var app = try themedAppAt(.trve, .ansi256, 120);
+    defer app.deinit();
+    app.dirty = true;
+    const cells = try groundCells(&app);
+    defer a.free(cells.top);
+    try expectEqual(term.Color{ .index = 232 }, cells.defaults);
+    try expectEqual(term.Color.default, cells.margin.style.bg);
+    try expect(!std.meta.eql(cells.defaults, cells.margin.style.bg));
+}
+
 test "a theme file's bg_pane gives a flat look and the same OSC 11 answer" {
     var t = term.theme.trve;
     t.roles.bg_pane = t.roles.bg;
