@@ -183,6 +183,30 @@ test "focused pane notes do not repeat zoom or float state" {
     }
 }
 
+test "toggling floats leaves no message; hidden floats show on their block and the count" {
+    var c = try Screen.init(80, 6);
+    defer c.deinit();
+    try c.app.control(lone_workspace);
+    try c.app.control(
+        "{\"id\":2,\"item\":{\"type\":\"pane.created\",\"data\":{\"pane\":\"p9\"," ++
+            "\"session\":\"s0\",\"workspace\":\"w0\",\"layer\":\"float\",\"float\":{" ++
+            "\"width\":\"20\",\"height\":\"4\",\"anchor\":\"bottom\",\"border\":\"single\"," ++
+            "\"x\":0,\"y\":0,\"min_cols\":1,\"min_rows\":1,\"z\":1}}}}",
+    );
+    try c.app.run(.{ .local = .toggle_floats });
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    var marked = false;
+    var counted = false;
+    for (try c.app.statusItems(arena.allocator())) |item| {
+        try expect(std.mem.indexOf(u8, item.text, "hidden") == null);
+        if (std.mem.indexOf(u8, item.text, "⊘") != null) marked = true;
+        if (std.mem.indexOf(u8, item.text, "◰") != null) counted = true;
+    }
+    try expect(marked);
+    try expect(counted);
+}
+
 test "a narrow top line drops the clock, folds idle sessions, counts sessions, drops the panes, then cuts workspace names" {
     var c = try Screen.init(120, 6);
     defer c.deinit();

@@ -3495,7 +3495,6 @@ pub const App = struct {
             .focus_attention => try self.focusAttention(),
             .toggle_floats => {
                 self.overlays.floats_hidden = !self.overlays.floats_hidden;
-                self.say("floats {s}", .{if (self.overlays.floats_hidden) "hidden" else "shown"});
                 try self.reconcile();
             },
             .focus_float => try self.focusFloat(),
