@@ -49,7 +49,7 @@ pub fn glyph(mode: Mode, kind: Kind) ?[]const u8 {
             .editor => "✎",
             .files => "▤",
             .monitor => "◔",
-            .game => "♟",
+            .game => "♜",
             .media => "♪",
             .terminal => "❯",
             .develop => "λ",
