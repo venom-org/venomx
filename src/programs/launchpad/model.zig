@@ -242,8 +242,53 @@ pub fn items(
 /// same app twice under another name.
 fn runsProgram(apps: []const desktop.App, program: []const u8) bool {
     const base = std.fs.path.basename(program);
-    for (apps) |x| if (std.mem.eql(u8, std.fs.path.basename(x.argv[0]), base)) return true;
+    for (apps) |x| {
+        const app_program = unwrappedProgram(x.argv) orelse continue;
+        if (std.mem.eql(u8, app_program, base)) return true;
+    }
     return false;
+}
+
+/// The basename of the program an app runs, looking through a leading `env`
+/// with its options and VAR=value words. Null when no program is named (only
+/// options or assignments follow `env`, or `env -S`), and for a generic shell,
+/// which says nothing about the app it starts.
+fn unwrappedProgram(argv: []const []const u8) ?[]const u8 {
+    if (argv.len == 0) return null;
+    var name = std.fs.path.basename(argv[0]);
+    if (std.mem.eql(u8, name, "env")) {
+        var i: usize = 1;
+        name = while (i < argv.len) : (i += 1) {
+            const arg = argv[i];
+            if (std.mem.eql(u8, arg, "--")) {
+                i += 1;
+                break if (i < argv.len) std.fs.path.basename(argv[i]) else return null;
+            }
+            if (std.mem.startsWith(u8, arg, "--")) {
+                if (std.mem.eql(u8, arg, "--split-string") or std.mem.startsWith(u8, arg, "--split-string=")) return null;
+                if (std.mem.eql(u8, arg, "--unset") or std.mem.eql(u8, arg, "--chdir")) i += 1;
+                continue;
+            }
+            if (arg.len > 1 and arg[0] == '-') {
+                // Short options may be bundled; one that takes a value
+                // either ends the word or takes the next word.
+                for (arg[1..], 0..) |c, k| switch (c) {
+                    'S' => return null,
+                    'u', 'C', 'P' => {
+                        if (k + 2 == arg.len) i += 1;
+                        break;
+                    },
+                    else => {},
+                };
+                continue;
+            }
+            if (std.mem.indexOfScalar(u8, arg, '=') != null) continue;
+            break std.fs.path.basename(arg);
+        } else return null;
+    }
+    for ([_][]const u8{ "sh", "bash", "dash", "zsh", "fish", "ksh" }) |shell|
+        if (std.mem.eql(u8, name, shell)) return null;
+    return name;
 }
 
 pub fn find(list: []const Item, id: []const u8) ?*const Item {
@@ -526,15 +571,15 @@ test "desktop apps rank between entries and the catalogue, which skips their pro
     const apps = [_]desktop.App{
         .{
             .name = "Btop++",
-            .argv = &.{"/bin/sh"},
+            .argv = &.{ "/usr/bin/env", "FOO=1", "/bin/ls" },
             .description = "monitor",
-            .entry = .{ .name = "Btop++", .argv = &.{"/bin/sh"} },
+            .entry = .{ .name = "Btop++", .argv = &.{ "/usr/bin/env", "FOO=1", "/bin/ls" } },
         },
-        .{ .name = "mine", .argv = &.{"/bin/sh"}, .entry = .{ .name = "mine" } },
+        .{ .name = "mine", .argv = &.{"/bin/ls"}, .entry = .{ .name = "mine" } },
     };
     const known = [_]catalogue.App{
-        .{ .name = "btop", .argv = &.{"sh"} },
-        .{ .name = "other", .argv = &.{"/bin/sh"} },
+        .{ .name = "btop", .argv = &.{"ls"} },
+        .{ .name = "other", .argv = &.{"/bin/ls"} },
         .{ .name = "Btop++" },
     };
     const mine = [_]Entry{.{ .name = "mine", .cmd = "true" }};
@@ -556,6 +601,48 @@ test "desktop apps rank between entries and the catalogue, which skips their pro
     try testing.expectEqual(@as(usize, 2), without.len);
     try testing.expectEqualStrings("btop", without[0].id);
     try testing.expectEqual(Kind.catalogue, without[0].kind);
+}
+
+test "a desktop app's program is found through env and its options" {
+    const T = testing;
+    const cases = [_]struct { argv: []const []const u8, want: ?[]const u8 }{
+        .{ .argv = &.{ "env", "FOO=1", "htop" }, .want = "htop" },
+        .{ .argv = &.{ "/usr/bin/env", "-i", "htop" }, .want = "htop" },
+        .{ .argv = &.{ "env", "--", "htop" }, .want = "htop" },
+        .{ .argv = &.{ "env", "-u", "NAME", "htop" }, .want = "htop" },
+        .{ .argv = &.{ "env", "--unset", "NAME", "htop" }, .want = "htop" },
+        .{ .argv = &.{ "env", "--unset=NAME", "htop" }, .want = "htop" },
+        .{ .argv = &.{ "env", "-C", "/dir", "/usr/bin/htop" }, .want = "htop" },
+        .{ .argv = &.{ "env", "-S", "x" }, .want = null },
+        .{ .argv = &.{ "env", "--split-string=x" }, .want = null },
+        .{ .argv = &.{ "env", "FOO=1" }, .want = null },
+        .{ .argv = &.{"env"}, .want = null },
+        .{ .argv = &.{"/bin/sh"}, .want = null },
+        .{ .argv = &.{ "env", "sh" }, .want = null },
+        .{ .argv = &.{"/usr/bin/htop"}, .want = "htop" },
+        .{ .argv = &.{}, .want = null },
+    };
+    for (cases) |c| {
+        const got = unwrappedProgram(c.argv);
+        if (c.want) |w| {
+            try T.expect(got != null);
+            try T.expectEqualStrings(w, got.?);
+        } else try T.expect(got == null);
+    }
+}
+
+test "a wrapped or generic desktop app hides only the program it runs" {
+    const wrapped = [_]desktop.App{
+        .{ .name = "Top", .argv = &.{ "env", "FOO=1", "htop" }, .entry = .{ .name = "Top" } },
+    };
+    try testing.expect(runsProgram(&wrapped, "htop"));
+    try testing.expect(!runsProgram(&wrapped, "env"));
+    const bare = [_]desktop.App{
+        .{ .name = "Environment", .argv = &.{"/usr/bin/env"}, .entry = .{ .name = "Environment" } },
+        .{ .name = "Shell", .argv = &.{"/bin/sh"}, .entry = .{ .name = "Shell" } },
+    };
+    try testing.expect(!runsProgram(&bare, "env"));
+    try testing.expect(!runsProgram(&bare, "sh"));
 }
 
 test "an entry needs exactly one of argv and cmd, and a unique name" {
