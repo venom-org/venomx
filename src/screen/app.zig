@@ -1986,7 +1986,7 @@ pub const App = struct {
         defer arena.deinit();
         const a = arena.allocator();
         const area = self.surfaceArea();
-        try self.dimArea(surface, area);
+        try self.dimBehind(surface, area);
         if (area.width < 8 or area.height < 3) return;
         const m = try self.overlayModel(a);
         const lay = try leader_overlay.layout(a, m.groups, m.title, area.width, area.height);
@@ -4762,7 +4762,7 @@ pub const App = struct {
     ) !void {
         if (r.width < 12 or r.height < 3) return;
         surface.setCursor(null);
-        try self.dimArea(surface, self.paneArea());
+        try self.dimBehind(surface, self.paneArea());
         const outer = surface_frame.place(.s, r, 1);
         try self.drawFrame(surface, outer, title, right);
         const inner = surface_frame.inner(outer).width;
@@ -5458,25 +5458,25 @@ pub const App = struct {
         if (self.popup.visible()) try self.drawLeader(surface);
         if (self.picker) |*picker| {
             surface.setCursor(null);
-            try self.dimArea(surface, area);
+            try self.dimBehind(surface, area);
             try pickers.draw(self, surface, picker);
         }
 
         if (self.rename) |*r| {
             surface.setCursor(null);
-            try self.dimArea(surface, area);
+            try self.dimBehind(surface, area);
             try self.drawRenameBox(surface, r);
         }
 
         if (self.new_session_box) |*b| {
             surface.setCursor(null);
-            try self.dimArea(surface, area);
+            try self.dimBehind(surface, area);
             try self.drawNewSessionBox(surface, b);
         }
 
         if (self.prompt.line != null) {
             surface.setCursor(null);
-            try self.dimArea(surface, area);
+            try self.dimBehind(surface, area);
             try prompt_box.drawPrompt(self, surface);
         }
 
@@ -5730,7 +5730,7 @@ pub const App = struct {
             if (r.width == 0 or r.height == 0) continue;
             // A popup is a floating surface: everything behind it is dimmed.
             if (o.layer == .popup and !dimmed) {
-                try self.dimArea(surface, self.paneArea());
+                try self.dimBehind(surface, self.paneArea());
                 dimmed = true;
             }
             if (!o.full and o.geometry.border != .none and r.width >= 3 and r.height >= 3) {
@@ -6329,6 +6329,21 @@ pub const App = struct {
             if (bg) |b| cell.style.bg = b;
             try surface.put(@intCast(x), @intCast(y), cell);
         };
+    }
+
+    /// `dimArea` for a modal surface over `area`, which also dims the
+    /// session drawers that are shown: a pushing drawer sits outside the
+    /// pane area, and an overlay drawer is drawn before the surface.
+    pub fn dimBehind(self: *const App, surface: *Surface, area: Rect) !void {
+        try self.dimArea(surface, area);
+        if (self.target != .session) return;
+        for ([_]float_geometry.Slot{ .left, .right }) |slot| {
+            const o = self.shownDrawer(slot) orelse continue;
+            var r = self.drawerRect(o);
+            r.y = area.y;
+            r.height = area.height;
+            try self.dimArea(surface, r);
+        }
     }
 
     /// Clears the moat of an overlay at `outer`: one row above and below,

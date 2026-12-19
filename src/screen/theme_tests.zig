@@ -2095,6 +2095,62 @@ test "focused float and popup titles use the signal; an unfocused float title us
     try expect(popup_title.style.bold);
 }
 
+/// A left drawer p8 shown in s0, drawn live.
+fn openDrawer(app: *App) !void {
+    try app.control(
+        "{\"id\":2,\"item\":{\"type\":\"pane.created\",\"data\":{\"pane\":\"p8\"," ++
+            "\"session\":\"s0\",\"layer\":\"drawer\",\"drawer\":{\"slot\":\"left\"," ++
+            "\"session\":\"s0\"},\"float\":{\"width\":\"24\",\"height\":\"100%\"," ++
+            "\"anchor\":\"left\",\"border\":\"single\",\"x\":0,\"y\":0," ++
+            "\"min_cols\":1,\"min_rows\":1,\"z\":1}}}}",
+    );
+    app.overlay("p8").?.shown = true;
+    try app.reconcile();
+    try goLive(app.pane("p8").?, 22, 8);
+}
+
+test "a popup dims an open drawer, pushing or overlay, like the tiles" {
+    for ([_]u16{ 120, 60 }) |cols| {
+        var app = try themedAppAt(.trve, .truecolor, cols);
+        defer app.deinit();
+        try fillTile(&app);
+        try openDrawer(&app);
+        const c = app.chrome;
+        const faint = c.color(c.theme.roles.faint);
+        const bg = c.color(c.theme.roles.bg);
+        var devnull: std.Io.Writer.Allocating = .init(a);
+        defer devnull.deinit();
+
+        var before = try draw(&app);
+        defer before.deinit(&devnull.writer);
+        // The drawer's edge line (its inner side) and a cell of its strip.
+        const o = app.overlay("p8").?.outer;
+        var edge_x: u16 = 0;
+        while (!std.mem.eql(u8, before.get(edge_x, o.y + 1).?.text, "│")) edge_x += 1;
+        const edge_before = before.get(edge_x, o.y + 1).?;
+        try expect(!std.meta.eql(edge_before.style.fg, faint));
+
+        try app.control(try overlayPopup());
+        var with_popup = try draw(&app);
+        defer with_popup.deinit(&devnull.writer);
+        for ([_]term.Cell{
+            with_popup.get(edge_x, o.y + 1).?,
+            with_popup.get(o.x + 2, o.y).?,
+            with_popup.get(o.x + 3, o.y + 1).?,
+        }) |cell| {
+            try expectEqual(faint, cell.style.fg);
+            try expectEqual(bg, cell.style.bg);
+        }
+    }
+}
+
+fn overlayPopup() ![]const u8 {
+    return "{\"id\":2,\"item\":{\"type\":\"pane.created\",\"data\":{\"pane\":\"p9\"," ++
+        "\"session\":\"s0\",\"workspace\":\"w0\",\"layer\":\"popup\",\"anchor\":\"p0\"," ++
+        "\"float\":{\"width\":\"20\",\"height\":\"4\",\"anchor\":\"bottom_right\"," ++
+        "\"border\":\"rounded\",\"x\":0,\"y\":0,\"min_cols\":1,\"min_rows\":1,\"z\":1}}}}";
+}
+
 fn toastEdge(app: *App, pane: ?[]const u8) !term.Style {
     var buf: [256]u8 = undefined;
     const subject = if (pane) |p| try std.fmt.bufPrint(&buf, ",\"subject\":\"{s}\"", .{p}) else "";
