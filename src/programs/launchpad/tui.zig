@@ -45,6 +45,8 @@ pub const Action = union(enum) {
     page_up,
     page_down,
     forget,
+    /// Folder mode: pick an app to open on the picked folder.
+    app,
     launch: How,
     /// Switch mode: close the picked row, after a confirm.
     close,
@@ -84,6 +86,7 @@ pub fn action(key: Key) Action {
             .tab;
     if (m.ctrl and !m.alt) switch (key.codepoint) {
         'x' => return .close,
+        'r' => return .app,
         'v' => return .{ .launch = .{ .split = .right } },
         's' => return .{ .launch = .{ .split = .down } },
         'f' => return .{ .launch = .{ .float = true } },
@@ -216,6 +219,9 @@ const State = struct {
     folders: ?[]folders_mod.Folder = null,
     folder_arena: std.heap.ArenaAllocator,
     folder_rows: []usize = &.{},
+    /// The folder the apps list opens its app on (`ctrl+r` in folder mode);
+    /// dropped on leaving the apps list.
+    target: ?folders_mod.Folder = null,
     /// Command mode: every action and verb, read on entering it, and those
     /// matching.
     commands: ?[]commands_mod.Candidate = null,
@@ -231,6 +237,7 @@ const State = struct {
 
     fn rerank(self: *State) !void {
         _ = self.rank_arena.reset(.retain_capacity);
+        if (self.mode() != .apps) self.target = null;
         if (self.mode() == .switch_) {
             if (self.world == null) try self.reload();
             const rows = if (self.world) |x| x.rows else &.{};
@@ -515,6 +522,16 @@ pub fn run(
                     state.err = null;
                     try state.rerank();
                 },
+                .app => if (state.mode() == .folders) {
+                    if (state.pickedFolder()) |folder| {
+                        try state.input.setText("");
+                        state.selected = 0;
+                        state.err = null;
+                        state.info = null;
+                        try state.rerank();
+                        state.target = folder;
+                    } else state.err = "nothing matches";
+                },
                 .launch => |how| switch (state.mode()) {
                     // Only plain enter goes; the launch forms mean nothing here.
                     .switch_ => if (std.meta.eql(how, How{})) if (try goRow(&state)) return .{
@@ -551,6 +568,10 @@ pub fn run(
 /// matches it; true when the menu should close.
 fn launch(state: *State, how: How) !bool {
     const item = state.picked() orelse {
+        if (state.target != null) {
+            state.err = "no app matches";
+            return false;
+        }
         if (launchpad.Command.of(state.query()).text.len > 0)
             return runText(state, state.query(), how);
         state.err = "no app matches";
@@ -586,6 +607,7 @@ fn request(state: *const State, id: []const u8, how: How) menu_cli.Request {
         .stashed = how.stashed,
         .near = state.near,
         .split = how.split,
+        .folder = if (state.target) |f| f.path else null,
     };
 }
 
@@ -756,6 +778,7 @@ const run_hints = [_]Hint{
 
 const folder_hints = [_]Hint{
     .{ .key = "enter", .label = "shell" },
+    .{ .key = "ctrl+r", .label = "app" },
     .{ .key = "tab", .label = "commands" },
     .{ .key = "escape", .label = "close" },
 };
@@ -790,6 +813,7 @@ const folder_launch = [_]Hint{
     .{ .key = "^s", .label = "down" },
     .{ .key = "^f", .label = "float" },
     .{ .key = "^t", .label = "session" },
+    .{ .key = "^r", .label = "app" },
 };
 
 /// The box's bottom line: `where`, then as many of the launch `keys` as fit
@@ -1101,7 +1125,9 @@ fn draw(state: *State, s: *Surface) !void {
             "acts on this screen";
         _ = try w.text.drawText(s, 0, last, cols, where, .muted, theme, .{ .ellipsis = true });
     } else if (!switching) {
-        const where = if (state.beside.len > 0)
+        const where = if (state.target) |f|
+            try std.fmt.allocPrint(a, "opens on {s}", .{f.name})
+        else if (state.beside.len > 0)
             try std.fmt.allocPrint(a, "opens beside {s}", .{state.beside})
         else
             "opens in this workspace";
@@ -1570,4 +1596,8 @@ test "a reload keeps the signal flag and the ids its requests changed" {
     try t.expect(ctx.call.signal);
     try t.expectEqual(@as(i64, 3), ctx.call.next_id);
     try t.expectEqual(long.allocator().ptr, ctx.a.ptr);
+}
+
+test "ctrl+r asks for an app on the picked folder" {
+    try testing.expect(action(w.keys.testKey('r', .{ .ctrl = true })) == .app);
 }

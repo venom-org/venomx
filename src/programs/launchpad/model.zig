@@ -164,6 +164,8 @@ pub const Item = struct {
     /// The config entry, or the one a desktop item runs as; null for a
     /// catalogue item.
     entry: ?*const Entry = null,
+    /// A desktop item's `Exec`, which `desktop.argvIn` expands for a folder.
+    exec: ?[]const u8 = null,
 };
 
 /// The items `config` lists, entries first, in config order, then the
@@ -210,6 +212,7 @@ pub fn items(
                 .description = x.description,
                 .keywords = x.keywords,
                 .entry = &x.entry,
+                .exec = x.exec,
             },
         );
     };

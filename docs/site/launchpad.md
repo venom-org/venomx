@@ -127,6 +127,7 @@ it that has no `root` tag.
 |---|---|
 | `enter` | open your login shell in that folder, beside the pane you came from; the pane goes when the shell exits |
 | `ctrl+v` / `ctrl+s` / `ctrl+f` | the shell to the right, below, or as a float |
+| `ctrl+r` | pick an app for that folder: the apps list opens, its bottom line says `opens on <folder>`, and `enter` (or `ctrl+v`, `ctrl+s`, `ctrl+f`, `ctrl+t`, `ctrl+o`) starts the app there. The app's working directory is the folder; a desktop app whose `Exec` takes a file or URL (`%f`, `%F`, `%u`, `%U`) also gets the folder as its argument (`%u` and `%U` as a `file://` URL), through the same expansion as for any `Exec`, never a shell. An app without such a field code just starts in the folder. Not recorded in the launch history; `tab` or editing the query to a mode prefix leaves it |
 | `ctrl+t` | go to the folder's session: make it when there is none (named after the folder, tagged `root` with it, one workspace with a login shell there), then move your session's screens to it, as switching does |
 | `tab` | on to the command mode |
 
