@@ -79,6 +79,7 @@ pub fn load(
     name: []const u8,
     failure: *Failure,
 ) Error!Loaded {
+    _ = io;
     var files: [max_depth]File = undefined;
     var names: [max_depth][]const u8 = undefined;
     var n: usize = 0;
@@ -119,7 +120,7 @@ pub fn load(
             );
         }
         const path = try pathOf(arena, dir, current);
-        const text = read(arena, io, path) catch |err| {
+        const text = read(arena, path) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             const why = if (err == error.FileNotFound)
                 "no built-in theme and no theme file of that name"
@@ -261,12 +262,11 @@ fn pathOf(arena: Allocator, dir: ?[]const u8, name: []const u8) Error![]const u8
     return std.fmt.allocPrint(arena, "{s}/{s}.json", .{ d, name });
 }
 
-fn read(arena: Allocator, io: std.Io, path: []const u8) ![]u8 {
+fn read(arena: Allocator, path: []const u8) ![]u8 {
     if (path.len == 0) return error.FileNotFound;
-    _ = io;
-    const z = try arena.dupeSentinel(u8, path, 0);
-    defer arena.free(z);
-    return sys.fs.readFileBounded(arena, sys.c.AT.FDCWD, z, max_bytes);
+    const file = try sys.fs.openFile(sys.c.AT.FDCWD, path, .{ .follow_symlinks = true });
+    defer file.close();
+    return file.readAlloc(arena, max_bytes);
 }
 
 /// The themes `dir` holds beside the built-ins: built-ins first, then the
@@ -474,4 +474,32 @@ test "a FIFO theme is not loadable and is listed as an error" {
     try testing.expect(found != null);
     try testing.expect(found.?.kind == null);
     try testing.expectEqualStrings("the theme file cannot be read", found.?.@"error".?);
+}
+
+test "a symlinked theme file loads and lists with its kind; a link to a FIFO does not" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try testDir(&tmp);
+    defer testing.allocator.free(dir);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "real.json", .data = "{\"kind\":\"light\"}" });
+    try tmp.dir.symLink(testing.io, "real.json", "linked.json", .{});
+    try testing.expectEqual(@as(c_int, 0), mkfifoat(tmp.dir.handle, "pipe", 0o600));
+    try tmp.dir.symLink(testing.io, "pipe", "bad.json", .{});
+
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    var failure: Failure = .{};
+    _ = try load(arena.allocator(), testing.io, dir, "linked", &failure);
+    try testing.expectError(
+        error.BadTheme,
+        load(arena.allocator(), testing.io, dir, "bad", &failure),
+    );
+
+    for (try list(arena.allocator(), testing.io, dir)) |entry| {
+        if (std.mem.eql(u8, entry.name, "linked")) {
+            try testing.expectEqual(theme.Kind.light, entry.kind.?);
+            try testing.expect(entry.@"error" == null);
+        }
+        if (std.mem.eql(u8, entry.name, "bad")) try testing.expect(entry.@"error" != null);
+    }
 }
