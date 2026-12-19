@@ -19,8 +19,8 @@ pub fn path(a: std.mem.Allocator, environ: std.process.Environ, name: ?[]const u
         };
 }
 
-/// The bytes of `file`; null when it is missing, a symlink, unreadable or
-/// over `max` bytes. The caller frees.
+/// The bytes of `file`; null when it is missing, a symlink, not a regular file,
+/// unreadable or over `max` bytes. The caller frees.
 pub fn read(a: std.mem.Allocator, file: []const u8, max: usize) error{OutOfMemory}!?[]u8 {
     const z = try a.dupeSentinel(u8, file, 0);
     defer a.free(z);
