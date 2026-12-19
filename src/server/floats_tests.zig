@@ -1448,7 +1448,7 @@ test "a pressed key's ticket reaches only the registrant, with isolation on and 
     }
 }
 
-test "a float is titled with its name, which of how many and the float keys at the right; the top line counts floats, hidden ones too" {
+test "a float is titled with its name, which of how many and no key hints; the top line counts floats, hidden ones too" {
     var scene = try harness.Scene.init(100, 32);
     defer scene.deinit();
     const d = scene.d;
@@ -1469,31 +1469,14 @@ test "a float is titled with its name, which of how many and the float keys at t
     try c.sync(d);
     try expectEqual(@as(usize, 2), c.app.floatCount());
     // The second float, by z, sits over the first one's title start; the
-    // first one's right end, which of how many and its keys, is not.
+    // first one's detail, which of how many, is not.
     try expect(try screenHas(c, " top "));
-    try expect(try screenHas(c, "1 of 2"));
-    try expect(try screenHas(c, "alt+o") and try screenHas(c, "alt+V"));
+    try expect(try screenHas(c, "of 2"));
+    try expect(!try screenHas(c, "alt+o next") and !try screenHas(c, "alt+V hide"));
     try expect(try screenHas(c, "2 floats"));
-    // The keys follow the keymap: rebound, the hint names the new keys.
-    var arena = std.heap.ArenaAllocator.init(a);
-    errdefer arena.deinit();
-    const config = try keys.parseConfig(
-        arena.allocator(),
-        "{ \"root\": { \"mod+o\": \"zoom\", \"mod+V\": \"zoom\", \"mod+f\": \"focus-float\" } }",
-    );
-
-    const all = try keys.collect(arena.allocator(), .{ .config = config }, &.{});
-    c.app.keyboard.map.deinit();
-    c.app.keyboard.map = .{
-        .arena = arena,
-        .settings = all.config.settings(),
-        .keymap = all.keymap,
-    };
-    c.app.dirty = true;
-    try expect(try screenHas(c, "alt+f") and !try screenHas(c, "alt+o"));
     try c.app.run(.{ .local = .toggle_floats });
     try expect(try screenHas(c, "2 floats"));
-    try expect(!try screenHas(c, "1 of 2"));
+    try expect(!try screenHas(c, "of 2"));
 }
 
 test "pane.stash hides a float on its screens and pane.show brings it back on top" {

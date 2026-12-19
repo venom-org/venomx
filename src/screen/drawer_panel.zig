@@ -170,6 +170,17 @@ test "the strip has the slot glyph, the state mark and the name at the left, the
     try expectStrip(testInput(30, false, "files", "right drawer"), "│ ◨ ○ files      right drawer");
 }
 
+test "the strip shows each state mark after the slot glyph: idle, running, needs you, exited" {
+    const marks = [_][]const u8{ "○", "◆", "▲", "✕" };
+    for (marks) |glyph| {
+        var in = testInput(30, true, "files", "left drawer");
+        in.mark = .{ .glyph = glyph, .style = .{} };
+        var want: [64]u8 = undefined;
+        const line = try std.fmt.bufPrint(&want, " ◧ {s} files       left drawer │", .{glyph});
+        try expectStrip(in, line);
+    }
+}
+
 test "a narrow strip drops the side label before it cuts the name" {
     try expectStrip(testInput(20, true, "files", "left drawer"), " ◧ ○ files         │");
     try expectStrip(testInput(12, true, "longname", "left drawer"), " ◧ ○ long… │");

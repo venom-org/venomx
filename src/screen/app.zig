@@ -5265,9 +5265,7 @@ pub const App = struct {
         if (self.resizing() and self.isFocus(p)) return styles.signalFill(self.chrome);
         if (p.copy != null) return null;
         if (self.zoomed() == p) return styles.signalFill(self.chrome);
-        // Only a tile's label says `needs you`; a float's text is its keys.
-        if (self.overlay(p.stream.pane) == null and self.paneNeedsYou(p.stream.pane))
-            return c.text(c.theme.roles.warn);
+        if (self.paneNeedsYou(p.stream.pane)) return c.text(c.theme.roles.warn);
         return null;
     }
 
@@ -5706,9 +5704,9 @@ pub const App = struct {
     }
 
     /// A float: nothing behind it dimmed, its frame in the signal when
-    /// focused, else `rule` (`urgent` recolours it), titled with its name;
-    /// at the right its size in resize mode, copy mode's state or its note,
-    /// else which float of how many it is and the float keys.
+    /// focused, else `rule` (`urgent` recolours it). Its title is a tile's:
+    /// the pane's state mark, its name, then `float <i> of <n>` (`exited
+    /// <code>` once it has exited) in muted; at the right a tile's label.
     fn drawFloat(
         self: *App,
         surface: *Surface,
@@ -5724,12 +5722,24 @@ pub const App = struct {
             var look = styles.frameLook(self.chrome, self.look, o.geometry.border, focused_here);
             if (!focused_here and self.level(o.pane) == .urgent)
                 look.edge.fg = c.color(c.theme.roles.warn);
+            var muted = c.mutedText();
+            muted.bg = look.ground.bg;
             if (self.borderTagStyle(p)) |st| look.right = st;
             var nbuf: [256]u8 = undefined;
             const name = edges.clean(&nbuf, self.frameTitle(o, p));
-            var gbuf: [160]u8 = undefined;
+            var dbuf: [64]u8 = undefined;
+            var tbuf: [160]u8 = undefined;
+            var mark = self.paneMark(p);
+            mark.style.bg = look.ground.bg;
+            const parts = [_]surface_frame.Part{
+                .{ .text = mark.glyph, .style = mark.style },
+                .{ .text = " ", .style = look.name },
+                .{ .text = name, .style = look.name },
+                .{ .text = " · ", .style = muted },
+                .{ .text = self.floatDetail(&dbuf, p, i, n), .style = muted },
+            };
             try self.drawMoat(surface, r);
-            try surface_frame.draw(surface, r, look, name, self.floatTag(&gbuf, p, i, n));
+            try surface_frame.drawParts(surface, r, look, &parts, self.floatTag(&tbuf, p));
             // A changed title or tag needs a full redraw, as a tile's does.
             p.drawn_title = self.lineKey(p);
             p.has_title_line = true;
@@ -5737,35 +5747,25 @@ pub const App = struct {
         try pane_draw.drawPane(self, surface, p);
     }
 
-    /// The right of a float's top border: resize mode's size, copy
-    /// mode's state, its note, else `i of n` (with more than one) and the
-    /// float keys.
-    fn floatTag(self: *const App, buf: []u8, p: *const PaneView, i: usize, n: usize) []const u8 {
-        if (self.resizing())
-            return edges.sizeTag(buf, p.rect.width, p.rect.height, self.isFocus(p));
-        const note = p.copyNote(buf);
-        if (note.len > 0) return note;
-        const tag = self.noteOf(p);
-        if (tag.len > 0) return tag;
-        var hbuf: [96]u8 = undefined;
-        const hint = self.floatHint(&hbuf);
-        if (n < 2) return std.fmt.bufPrint(buf, "{s}", .{hint}) catch "";
-        const sep = if (hint.len > 0) " · " else "";
-        return std.fmt.bufPrint(buf, "{d} of {d}{s}{s}", .{ i, n, sep, hint }) catch "";
+    /// The muted detail of a float's title: `exited <code>` (or `killed
+    /// <signal>`) once its process ended, else `float <i> of <n>`.
+    fn floatDetail(self: *const App, buf: []u8, p: *const PaneView, i: usize, n: usize) []const u8 {
+        if (p.stream.exit != null) return self.detailOf(buf, p);
+        return std.fmt.bufPrint(buf, "float {d} of {d}", .{ i, n }) catch "";
     }
 
-    /// The float keys from the keymap: `alt+o next · alt+V hide`; a part
-    /// whose action no key runs is left out.
-    fn floatHint(self: *const App, buf: []u8) []const u8 {
-        var w = std.Io.Writer.fixed(buf);
-        const parts = [_][2][]const u8{ .{ "focus-float", "next" }, .{ "toggle-floats", "hide" } };
-        var any = false;
-        for (parts) |part| {
-            if (!self.writeActionKeys(&w, part[0], if (any) " · " else "")) continue;
-            w.print(" {s}", .{part[1]}) catch return "";
-            any = true;
-        }
-        return w.buffered();
+    /// The right of a float's top border, as a tile's: resize mode's size,
+    /// copy mode's state, an exited float's close key, `needs you`, its
+    /// note, else the cwd its program reported. No key hints.
+    fn floatTag(self: *const App, buf: []u8, p: *const PaneView) []const u8 {
+        if (self.resizing())
+            return edges.sizeTag(buf, p.rect.width, p.rect.height, self.isFocus(p));
+        const tag = self.borderTag(buf, p);
+        if (tag.len > 0) return tag;
+        var abuf: [256]u8 = undefined;
+        var fba = std.heap.FixedBufferAllocator.init(&abuf);
+        const cwd = self.cwdOf(fba.allocator(), p) catch return "";
+        return edges.clean(buf, cwd);
     }
 
     /// Writes `prefix` and the keys that run action `name` (no args): its

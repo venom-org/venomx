@@ -2286,3 +2286,72 @@ test "an empty workspace's hint and the too-small screen sit on bg, not bg_pane"
         try expect(std.meta.eql(cell.style.bg, bg) or !std.meta.eql(cell.style.bg, term.Color.default));
     }
 }
+
+fn wideFloat(app: *App) !void {
+    try app.control(
+        "{\"id\":2,\"item\":{\"type\":\"pane.created\",\"data\":{\"pane\":\"p9\"," ++
+            "\"session\":\"s0\",\"workspace\":\"w0\",\"layer\":\"float\"," ++
+            "\"float\":{\"width\":\"60\",\"height\":\"4\",\"anchor\":\"center\"," ++
+            "\"border\":\"rounded\",\"x\":0,\"y\":0,\"min_cols\":1,\"min_rows\":1,\"z\":1}}}}",
+    );
+    try goLive(app.pane("p9").?, 58, 2);
+    try setPane(app, "{\"pane\":\"p9\",\"session\":\"s0\",\"argv0\":\"codex\"}");
+}
+
+fn floatTitleRow(app: *App) ![]u8 {
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    var surface = try draw(app);
+    defer surface.deinit(&devnull.writer);
+    return rowString(&surface, app.overlay("p9").?.outer.y);
+}
+
+test "a float's title leads with the pane's state mark, its name and float i of n" {
+    var app = try themedApp(.trve, .truecolor);
+    defer app.deinit();
+    try wideFloat(&app);
+    {
+        // Idle: no report, no cwd; no key hints in the title.
+        const row = try floatTitleRow(&app);
+        defer a.free(row);
+        try expect(std.mem.indexOf(u8, row, "─ ○ codex · float 1 of 1 ") != null);
+        try expect(std.mem.indexOf(u8, row, "alt+") == null);
+    }
+    {
+        // Running.
+        try app.control(
+            "{\"id\":3,\"item\":{\"type\":\"pane.attention_changed\",\"data\":{\"pane\":\"p9\"," ++
+                "\"level\":\"info\",\"reason\":\"\",\"revision\":1}}}",
+        );
+        const row = try floatTitleRow(&app);
+        defer a.free(row);
+        try expect(std.mem.indexOf(u8, row, "─ ◆ codex · float 1 of 1 ") != null);
+    }
+    {
+        // Needs you: ▲, and the label in warn.
+        try app.control(
+            "{\"id\":4,\"item\":{\"type\":\"pane.attention_changed\",\"data\":{\"pane\":\"p9\"," ++
+                "\"level\":\"warn\",\"reason\":\"\",\"revision\":2}}}",
+        );
+        var devnull: std.Io.Writer.Allocating = .init(a);
+        defer devnull.deinit();
+        var surface = try draw(&app);
+        defer surface.deinit(&devnull.writer);
+        const row = try rowString(&surface, app.overlay("p9").?.outer.y);
+        defer a.free(row);
+        try expect(std.mem.indexOf(u8, row, "─ ▲ codex · float 1 of 1 ") != null);
+        try expect(std.mem.indexOf(u8, row, " needs you ─╮") != null);
+        const c = app.chrome;
+        const o = app.overlay("p9").?.outer;
+        const cell = surface.get(o.x + o.width - 5, o.y).?;
+        try expectEqual(c.color(c.theme.roles.warn), cell.style.fg);
+    }
+    // Exited: ✕, the code in the detail, the close key at the right.
+    app.pane("p9").?.stream.exit = .{ .code = 3 };
+    const row = try floatTitleRow(&app);
+    defer a.free(row);
+    try expect(std.mem.indexOf(u8, row, "─ ✕ codex · exited 3 ") != null);
+    try expect(std.mem.indexOf(u8, row, " alt+q close ─╮") != null);
+    try expect(std.mem.indexOf(u8, row, "needs you") == null);
+    try expect(std.mem.indexOf(u8, row, "float") == null);
+}
