@@ -10,6 +10,7 @@ const edges = @import("pane_border.zig");
 const ac = @import("shared_state.zig");
 const styles = @import("style.zig");
 const toast = @import("toast.zig");
+const surface_frame = @import("surface_frame.zig");
 const keys = @import("../core/root.zig").keys;
 const pane_name = @import("../core/root.zig").pane_name;
 const notify_history = @import("../ui/root.zig").notify_history;
@@ -153,8 +154,10 @@ pub fn drawToasts(self: *App, surface: *Surface) !void {
         var glyph_style = styles.roleStyle(self.chrome, lv.style());
         glyph_style.bg = ground.bg;
         var edge = rule;
-        // Only a critical toast's border is in the danger colour.
-        if (n.critical) edge = glyph_style;
+        // A toast that needs you has its border in warn, a critical one in
+        // danger.
+        if (n.critical or lv == .warn) edge = glyph_style;
+        try self.drawMoat(surface, .{ .x = x, .y = y, .width = l.width, .height = l.height });
         try toast.draw(
             surface,
             &l,
@@ -173,7 +176,8 @@ pub fn drawToasts(self: *App, surface: *Surface) !void {
             },
         );
         self.toasts.add(x, y, l, n.id);
-        y += l.height;
+        // The toast's moat leaves one empty row before the next.
+        y += l.height + surface_frame.moat_rows;
         shown += 1;
     }
 
@@ -188,6 +192,7 @@ pub fn drawToasts(self: *App, surface: *Surface) !void {
     var glyph_style = styles.roleStyle(self.chrome, worst.style());
     glyph_style.bg = ground.bg;
     const x = area.x + area.width - w - 1;
+    try self.drawMoat(surface, .{ .x = x, .y = y, .width = w, .height = toast.fold_height });
     try toast.drawFold(
         surface,
         x,

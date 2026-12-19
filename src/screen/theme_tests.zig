@@ -1851,3 +1851,114 @@ test "one invalid byte or an invisible character does not blank the cwd" {
     defer a.free(row);
     try expect(std.mem.indexOf(u8, row, "/dxy") != null);
 }
+
+fn overlayCreated(buf: []u8, layer: []const u8, anchor: []const u8) ![]const u8 {
+    return std.fmt.bufPrint(
+        buf,
+        "{{\"id\":2,\"item\":{{\"type\":\"pane.created\",\"data\":{{\"pane\":\"p9\"," ++
+            "\"session\":\"s0\",\"workspace\":\"w0\",\"layer\":\"{s}\"," ++
+            "\"float\":{{\"width\":\"20\",\"height\":\"4\",\"anchor\":\"{s}\"," ++
+            "\"border\":\"rounded\",\"x\":0,\"y\":0,\"min_cols\":1,\"min_rows\":1,\"z\":1}}}}}}}}",
+        .{ layer, anchor },
+    );
+}
+
+fn fillTile(app: *App) !void {
+    try goLive(app.pane("p0").?, 29, 8);
+    try goLive(app.pane("p1").?, 30, 8);
+    for ([_][]const u8{ "p0", "p1" }) |id| {
+        var row: u16 = 1;
+        while (row <= 8) : (row += 1) {
+            var buf: [48]u8 = undefined;
+            const line = try std.fmt.bufPrint(
+                &buf,
+                "\x1b[{d};1H{s}",
+                .{ row, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxx" },
+            );
+            try app.pane(id).?.stream.vt.?.feed(line);
+        }
+    }
+}
+
+test "a float keeps a moat of one row and two columns that text behind never crosses" {
+    var app = try themedApp(.trve, .truecolor);
+    defer app.deinit();
+    var buf: [512]u8 = undefined;
+    try app.control(try overlayCreated(&buf, "float", "center"));
+    try fillTile(&app);
+    try goLive(app.pane("p9").?, 18, 2);
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    var surface = try draw(&app);
+    defer surface.deinit(&devnull.writer);
+
+    const o = app.overlay("p9").?.outer;
+    const c = app.chrome;
+    const y = o.y + 1;
+    // The frame is drawn; the two columns left of it and the row above are empty.
+    try expectEqualStrings("╭", surface.get(o.x, o.y).?.text);
+    for ([_]u16{ 1, 2 }) |d| {
+        const cell = surface.get(o.x - d, y).?;
+        try expect(!std.mem.eql(u8, "x", cell.text));
+        try expectEqual(c.color(c.theme.roles.bg), cell.style.bg);
+        const right = surface.get(o.x + o.width - 1 + d, y).?;
+        try expect(!std.mem.eql(u8, "x", right.text));
+    }
+    try expect(!std.mem.eql(u8, "x", surface.get(o.x + 2, o.y - 1).?.text));
+    try expect(!std.mem.eql(u8, "x", surface.get(o.x + 2, o.y + o.height).?.text));
+    // Beyond the moat the text is still there.
+    try expectEqualStrings("x", surface.get(o.x - 3, y).?.text);
+}
+
+test "an overlay at the screen edge keeps the moat inside the workspace area only" {
+    var app = try themedApp(.trve, .truecolor);
+    defer app.deinit();
+    var buf: [512]u8 = undefined;
+    try app.control(try overlayCreated(&buf, "float", "top_left"));
+    try fillTile(&app);
+    try goLive(app.pane("p9").?, 18, 2);
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    var surface = try draw(&app);
+    defer surface.deinit(&devnull.writer);
+    const o = app.overlay("p9").?.outer;
+    try expectEqual(@as(u16, 0), o.x);
+    // The status line above the workspace is not part of the moat.
+    try expect(o.y >= 1);
+    const status = try rowString(&surface, 0);
+    defer a.free(status);
+    try expect(std.mem.trim(u8, status, " ").len > 0);
+    try expectEqualStrings("╭", surface.get(o.x, o.y).?.text);
+}
+
+test "a popup dims what is behind it but not the status line; a float dims nothing" {
+    var app = try themedApp(.trve, .truecolor);
+    defer app.deinit();
+    try fillTile(&app);
+    const c = app.chrome;
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+
+    var before = try draw(&app);
+    defer before.deinit(&devnull.writer);
+    const tile_before = before.get(1, 3).?;
+    try expectEqualStrings("x", tile_before.text);
+    const status_before = before.get(0, 0).?;
+
+    var buf: [512]u8 = undefined;
+    try app.control(try overlayCreated(&buf, "float", "bottom_right"));
+    try goLive(app.pane("p9").?, 18, 2);
+    var with_float = try draw(&app);
+    defer with_float.deinit(&devnull.writer);
+    try expectEqual(tile_before.style, with_float.get(1, 3).?.style);
+
+    // The same overlay as a popup.
+    app.overlay("p9").?.layer = .popup;
+    var with_popup = try draw(&app);
+    defer with_popup.deinit(&devnull.writer);
+    const dimmed = with_popup.get(1, 3).?;
+    try expectEqualStrings("x", dimmed.text);
+    try expectEqual(c.color(c.theme.roles.faint), dimmed.style.fg);
+    try expectEqual(c.color(c.theme.roles.bg), dimmed.style.bg);
+    try expectEqual(status_before.style, with_popup.get(0, 0).?.style);
+}

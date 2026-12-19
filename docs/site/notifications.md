@@ -16,7 +16,10 @@ border names the app and the pane it is about, with its age at the right.
 The first row is the level glyph (`✕` error, and every critical one; `▲`
 warn; `●` ok; `◆` info) and the summary; the second is the first line of the
 body, or the action buttons with the key that opens the notification centre
-at the right. Only a critical toast's border takes the danger colour. At
+at the right. A toast that needs you (warn) has its border in the warn colour, and a
+critical one in the danger colour. Each toast sits in a moat of empty space,
+one row and two columns around it, so the toasts never touch each other or
+the text behind them. At
 most two toasts show; the rest fold into one row, `+1 more  ✕1 · alt+n opens
 them`, with the worst glyph among them and how many have it. No toast draws
 over a picker, the command prompt, a confirm, which-key or a popup (the
