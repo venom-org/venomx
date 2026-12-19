@@ -2361,28 +2361,51 @@ pub const App = struct {
         return self.groundStyle();
     }
 
-    /// Gives the inside of every tile's frame (the lines too) the ground
-    /// of a frame, `bg_pane`, which is what default cells are painted in.
+    /// Gives the inside of every tile's frame `bg_pane`, which is what
+    /// default cells are painted in. The frame's line cells stay on the
+    /// gap ground (`onGround` finishes them once they are drawn).
     fn fillFrames(self: *App, surface: *Surface, zoomed_pane: ?*PaneView) !void {
         if (self.target != .session) return;
-        if (zoomed_pane) |z| return self.fillFrame(surface, z);
+        if (zoomed_pane) |z| return fillInside(surface, z);
         const w = self.activeWorkspace() orelse return;
         for (w.nodes) |n| if (n.kind == .pane) if (self.pane(n.pane.?)) |p|
-            try self.fillFrame(surface, p);
+            try fillInside(surface, p);
     }
 
-    fn fillFrame(self: *App, surface: *Surface, p: *const PaneView) !void {
-        _ = self;
+    fn fillInside(surface: *Surface, p: *const PaneView) !void {
         const r = p.shown();
+        if (r.width == 0 or r.height == 0) return;
+        try surface.clear(r.region(), .{});
+    }
+
+    /// Gives the cells of `r` that still have the default background the
+    /// gap ground (`bg`): the text of the title, marks and padding of a
+    /// frame's line and the hints of an empty workspace sit on it, not on
+    /// `bg_pane`. Cells that set their own background keep it.
+    fn onGround(self: *const App, surface: *Surface, r: term.Region) !void {
+        const ground = self.gapStyle().bg;
+        if (std.meta.eql(ground, term.Color.default)) return;
+        const right = @min(@as(u32, r.x) + r.width, surface.width);
+        const bottom = @min(@as(u32, r.y) + r.height, surface.height);
+        for (r.y..bottom) |y| for (r.x..right) |x| {
+            var cell = surface.get(@intCast(x), @intCast(y)) orelse continue;
+            if (!std.meta.eql(cell.style.bg, term.Color.default) or cell.style.reverse) continue;
+            cell.style.bg = ground;
+            try surface.put(@intCast(x), @intCast(y), cell);
+        };
+    }
+
+    /// `onGround` on the ring of cells around a tile's inside.
+    fn ringOnGround(self: *const App, surface: *Surface, r: Rect) !void {
         if (r.width == 0 or r.height == 0) return;
         const x = r.x -| 1;
         const y = r.y -| 1;
-        try surface.clear(.{
-            .x = x,
-            .y = y,
-            .width = r.x + r.width + 1 - x,
-            .height = r.y + r.height + 1 - y,
-        }, .{});
+        const w = r.x + r.width + 1 - x;
+        const h = r.y + r.height + 1 - y;
+        try self.onGround(surface, .{ .x = x, .y = y, .width = w, .height = 1 });
+        try self.onGround(surface, .{ .x = x, .y = y + h - 1, .width = w, .height = 1 });
+        try self.onGround(surface, .{ .x = x, .y = y, .width = 1, .height = h });
+        try self.onGround(surface, .{ .x = x + w - 1, .y = y, .width = 1, .height = h });
     }
 
     /// How many rows a tile's lower frame line is drawn above the bottom of
@@ -5296,6 +5319,7 @@ pub const App = struct {
             .session => |s| {
                 if (!self.topology_ready) {
                     try centered(surface, area.region(), "connecting…", self.chrome.mutedText());
+                    try self.onGround(surface, area.region());
                 } else if (self.activeWorkspace()) |w| {
                     if (w.nodes.len == 0) {
                         var tb: [48]u8 = undefined;
@@ -5385,7 +5409,8 @@ pub const App = struct {
     fn drawFloor(self: *App, surface: *Surface) !void {
         if (surface.width != self.cols or surface.height != self.rows)
             try surface.resize(self.cols, self.rows);
-        try surface.clear(.{ .width = self.cols, .height = self.rows }, .{});
+        try surface.clear(.{ .width = self.cols, .height = self.rows }, self.gapStyle());
+        defer self.onGround(surface, .{ .width = self.cols, .height = self.rows }) catch {};
         surface.setCursor(null);
         self.dirty = false;
         var arena = std.heap.ArenaAllocator.init(self.a);
@@ -5491,6 +5516,7 @@ pub const App = struct {
         message: []const u8,
         with_fangs: bool,
     ) !void {
+        defer self.onGround(surface, r) catch {};
         try centered(surface, r, message, self.chrome.mutedText());
         if (!with_fangs) return;
         const captions = [_][]const u8{ "venomx " ++ fangs.version, fangs.tagline };
@@ -6062,6 +6088,7 @@ pub const App = struct {
             .heavy = self.support.heavy and self.look.focus_border == .heavy,
             .ascii = !self.support.heavy,
         });
+        for (lines.items) |l| try self.ringOnGround(surface, l.rect);
     }
 
     /// The bottom key line (`key_line.zig`): the open surface's name as
