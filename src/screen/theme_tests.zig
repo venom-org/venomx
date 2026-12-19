@@ -1095,8 +1095,13 @@ test "a truecolor screen reports the theme's colours to its panes; any other the
     defer plain.deinit();
     for (plain.panes.items) |p| try expectEqual(@as(?pane_stream.Colors, null), p.stream.colors);
     const host: pane_stream.Colors = .{ .fg = .{ 9, 9, 9 }, .bg = .{ 1, 2, 3 } };
-    try plain.setHostColors(host, .ansi256);
+    try plain.setHostColors(host, .ansi16);
     for (plain.panes.items) |p| try expectEqual(host, p.stream.colors.?);
+    // A 256-colour screen paints the palette entries nearest to the theme,
+    // and keeps the host's cursor and ANSI 16.
+    try plain.setHostColors(host, .ansi256);
+    const entries = chrome_theme.paneColors256(chrome_theme.resolve(.bone), host);
+    for (plain.panes.items) |p| try expectEqual(entries, p.stream.colors.?);
     // The host says it shows 24-bit colour: the screen paints the theme.
     try plain.setHostColors(host, .truecolor);
     for (plain.panes.items) |p| try expectEqual(painted, p.stream.colors.?);
@@ -2296,6 +2301,134 @@ test "frames are filled with bg_pane and the gaps and margins with bg, in every 
     }
 }
 
+/// A cell's background as the terminal shows it: a default one is the
+/// surface's default ground.
+fn shownBg(cell: term.Cell, defaults: term.Surface.Defaults) term.Color {
+    return if (std.meta.eql(cell.style.bg, term.Color.default)) defaults.bg else cell.style.bg;
+}
+
+test "a 256-colour screen paints bg, bg_pane and fg as palette entries" {
+    var app = try themedAppAt(.trve, .ansi256, 120);
+    defer app.deinit();
+    app.dirty = true;
+    const cells = try groundCells(&app);
+    defer a.free(cells.top);
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    var surface = try draw(&app);
+    defer surface.deinit(&devnull.writer);
+    const d = surface.defaults;
+    try expectEqual(term.Color{ .index = 255 }, d.fg);
+    // Inside a frame bg_pane (232); the margin, the cells under the frame
+    // line and the whole top border are bg (16).
+    try expectEqual(term.Color{ .index = 232 }, shownBg(cells.inside, d));
+    try expectEqual(term.Color{ .index = 16 }, shownBg(cells.margin, d));
+    try expectEqual(term.Color{ .index = 16 }, shownBg(cells.line, d));
+    for (cells.top) |cell| try expectEqual(term.Color{ .index = 16 }, shownBg(cell, d));
+    // Every cell of the screen is on one of the two grounds, never the host's.
+    var y: u16 = 0;
+    while (y < surface.height) : (y += 1) {
+        var x: u16 = 0;
+        while (x < surface.width) : (x += 1) {
+            const bg = shownBg(surface.get(x, y).?, d);
+            try expect(std.meta.activeTag(bg) == .index);
+        }
+    }
+}
+
+test "a 256-colour screen tells programs the palette colours it paints" {
+    var app = try themedAppAt(.trve, .ansi256, 120);
+    defer app.deinit();
+    const colors = app.paintedColors().?;
+    try expectEqual([3]u8{ 0xee, 0xee, 0xee }, colors.fg.?);
+    try expectEqual([3]u8{ 0x08, 0x08, 0x08 }, colors.bg.?);
+}
+
+test "a transparent 256-colour screen leaves both grounds and the text to the host" {
+    var app = try themedAppAt(.trve, .ansi256, 120);
+    defer app.deinit();
+    app.look.transparent = true;
+    app.host_colors = .{ .fg = .{ 1, 2, 3 }, .bg = .{ 4, 5, 6 } };
+    app.dirty = true;
+    try expectEqual(@as(?[3]u8, .{ 1, 2, 3 }), app.paintedColors().?.fg);
+    try expectEqual(@as(?[3]u8, .{ 4, 5, 6 }), app.paintedColors().?.bg);
+    const cells = try groundCells(&app);
+    defer a.free(cells.top);
+    try expectEqual(term.Color.default, cells.defaults);
+    try expectEqual(term.Color.default, cells.margin.style.bg);
+    try expectEqual(term.Color.default, cells.line.style.bg);
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    var surface = try draw(&app);
+    defer surface.deinit(&devnull.writer);
+    try expectEqual(term.Color.default, surface.defaults.fg);
+}
+
+test "a transparent 256-colour screen leaves the grounds of floats and toasts to the host" {
+    var app = try themedApp(.trve, .ansi256);
+    defer app.deinit();
+    app.look.transparent = true;
+    var buf: [512]u8 = undefined;
+    try app.control(try overlayCreated(&buf, "float", "center"));
+    try goLive(app.pane("p9").?, 18, 2);
+    try send(
+        &app,
+        "\"notify.posted\",\"data\":{{\"id\":\"n1\",\"summary\":\"hi\",\"toast\":true}}",
+        .{},
+    );
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    var surface = try draw(&app);
+    defer surface.deinit(&devnull.writer);
+    const d = surface.defaults;
+    try expectEqual(term.Color.default, d.bg);
+    // Every cell of the float, its frame and padding among them, and of
+    // the toast is shown on the host's ground (SGR 49).
+    const Rect = @import("../core/root.zig").geometry.Rect;
+    const float: Rect = app.overlay("p9").?.outer;
+    const hit = app.toasts.hits[0];
+    const boxes = [_]Rect{
+        float,
+        .{ .x = hit.x, .y = hit.y, .width = hit.layout.width, .height = hit.layout.height },
+    };
+    for (boxes) |box| {
+        try expect(box.width > 2 and box.height > 2);
+        var y = box.y;
+        while (y < box.y + box.height) : (y += 1) {
+            var x = box.x;
+            while (x < box.x + box.width) : (x += 1)
+                try expectEqual(term.Color.default, shownBg(surface.get(x, y).?, d));
+        }
+    }
+}
+
+test "16 colours leave the grounds to the host" {
+    var app = try themedAppAt(.trve, .ansi16, 120);
+    defer app.deinit();
+    app.dirty = true;
+    const cells = try groundCells(&app);
+    defer a.free(cells.top);
+    try expectEqual(term.Color.default, cells.defaults);
+    try expectEqual(term.Color.default, cells.margin.style.bg);
+}
+
+test "a popup dims a 256-colour screen's grounds to bg's entry" {
+    var app = try themedApp(.trve, .ansi256);
+    defer app.deinit();
+    try fillTile(&app);
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    var buf: [512]u8 = undefined;
+    try app.control(try overlayCreated(&buf, "float", "bottom_right"));
+    try goLive(app.pane("p9").?, 18, 2);
+    app.overlay("p9").?.layer = .popup;
+    var with_popup = try draw(&app);
+    defer with_popup.deinit(&devnull.writer);
+    const dimmed = with_popup.get(1, 3).?;
+    try expectEqualStrings("x", dimmed.text);
+    try expectEqual(term.Color{ .index = 16 }, shownBg(dimmed, with_popup.defaults));
+}
+
 test "a theme file's bg_pane gives a flat look and the same OSC 11 answer" {
     var t = term.theme.trve;
     t.roles.bg_pane = t.roles.bg;
@@ -2325,7 +2458,7 @@ test "a transparent theme leaves both grounds to the terminal" {
 test "a float is drawn on bg_pane" {
     for (term.theme.builtins) |t| {
         const c: term.theme.Chrome = .{ .theme = t, .mode = .truecolor };
-        try expectEqual(term.Color{ .rgb = t.roles.pane().rgb }, styles.floatGround(c).bg);
+        try expectEqual(term.Color{ .rgb = t.roles.pane().rgb }, styles.floatGround(c, false).bg);
     }
 }
 

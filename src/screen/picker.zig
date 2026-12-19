@@ -707,7 +707,7 @@ pub fn draw(self: *App, surface: *Surface, picker: *Picker) !void {
     }, count);
 
     var ground_dim = self.chrome.text(self.chrome.theme.roles.fg_dim);
-    ground_dim.bg = styles.floatGround(self.chrome).bg;
+    ground_dim.bg = styles.floatGround(self.chrome, self.look.transparent).bg;
     {
         const line: Rect = .{ .x = in.x, .y = in.y, .width = in.width, .height = 1 };
         try self.drawInput(surface, line, picker.query.items, "type to filter");
@@ -735,7 +735,7 @@ pub fn draw(self: *App, surface: *Surface, picker: *Picker) !void {
 
     if (keys_list) if (shown_view.thumb) |thumb| {
         var bar = self.chrome.text(self.chrome.signalSwatch());
-        bar.bg = styles.floatGround(self.chrome).bg;
+        bar.bg = styles.floatGround(self.chrome, self.look.transparent).bg;
         for (0..thumb.len) |i| try surface.text(
             .{
                 .x = outer.x + width - 1,
@@ -760,7 +760,7 @@ pub fn draw(self: *App, surface: *Surface, picker: *Picker) !void {
         const style = try surface_rows.row(
             surface,
             row.region(),
-            styles.rowLook(self.chrome),
+            styles.rowLook(self.chrome, self.look.transparent),
             selected,
         );
         if (sessions) {
@@ -879,7 +879,7 @@ fn drawDropdown(self: *App, surface: *Surface, picker: *Picker) !void {
     const n = picker.shown.items.len;
     if (n == 0) {
         var dim = self.chrome.text(self.chrome.theme.roles.fg_dim);
-        dim.bg = styles.floatGround(self.chrome).bg;
+        dim.bg = styles.floatGround(self.chrome, self.look.transparent).bg;
         try surface.text(
             .{ .x = in.x + 1, .y = in.y + 1, .width = in.width -| 1, .height = 1 },
             if (picker.items.items.len == 0) "no other sessions" else "no match",
@@ -906,7 +906,7 @@ fn drawDropdown(self: *App, surface: *Surface, picker: *Picker) !void {
         _ = try surface_rows.row(
             surface,
             row.region(),
-            styles.rowLook(self.chrome),
+            styles.rowLook(self.chrome, self.look.transparent),
             at == picker.selected,
         );
         try drawSessionRow(
@@ -973,7 +973,7 @@ fn drawWorkspaces(self: *App, surface: *Surface, picker: *const Picker) !void {
     );
 
     var ground_dim = self.chrome.text(self.chrome.theme.roles.fg_dim);
-    ground_dim.bg = styles.floatGround(self.chrome).bg;
+    ground_dim.bg = styles.floatGround(self.chrome, self.look.transparent).bg;
     const inner = surface_frame.inner(outer);
     const line: Rect = .{ .x = inner.x, .y = inner.y, .width = inner.width, .height = 1 };
     // The query line, or the close question.
@@ -1029,7 +1029,7 @@ fn drawWorkspaces(self: *App, surface: *Surface, picker: *const Picker) !void {
             _ = try surface_rows.row(
                 surface,
                 row.region(),
-                styles.rowLook(self.chrome),
+                styles.rowLook(self.chrome, self.look.transparent),
                 selected,
             );
             try drawWorkspaceRow(
@@ -1049,7 +1049,7 @@ fn drawWorkspaces(self: *App, surface: *Surface, picker: *const Picker) !void {
     for (0..body.height) |r| try surface.text(
         .{ .x = sep_x, .y = body.y + @as(u16, @intCast(r)), .width = 1, .height = 1 },
         "│",
-        styles.floatEdge(self.chrome),
+        styles.floatEdge(self.chrome, self.look.transparent),
     );
 
     const view: Rect = .{
@@ -1079,13 +1079,13 @@ fn drawPreview(self: *App, surface: *Surface, view: Rect, picker: *const Picker)
             while (x < sep.rect.x + sep.rect.width) : (x += 1) try surface.text(
                 .{ .x = x, .y = y, .width = 1, .height = 1 },
                 glyph,
-                styles.floatEdge(self.chrome),
+                styles.floatEdge(self.chrome, self.look.transparent),
             );
         }
     }
 
     var text = self.chrome.text(self.chrome.theme.roles.fg);
-    text.bg = styles.floatGround(self.chrome).bg;
+    text.bg = styles.floatGround(self.chrome, self.look.transparent).bg;
     for (lay.leaves.items) |leaf| {
         const r = leaf.rect;
         if (r.width == 0 or r.height == 0) continue;
@@ -1153,7 +1153,7 @@ fn drawWorkspaceRow(
     const bg = if (selected)
         styles.selectedRow(self.chrome).bg
     else
-        styles.floatGround(self.chrome).bg;
+        styles.floatGround(self.chrome, self.look.transparent).bg;
     const tint = struct {
         fn f(st: Style, b: @FieldType(Style, "bg")) Style {
             var x = st;
@@ -1332,7 +1332,7 @@ fn drawSessionRow(
     const bg = if (selected)
         styles.selectedRow(self.chrome).bg
     else
-        styles.floatGround(self.chrome).bg;
+        styles.floatGround(self.chrome, self.look.transparent).bg;
     const tint = struct {
         fn f(st: Style, b: @FieldType(Style, "bg")) Style {
             var x = st;
