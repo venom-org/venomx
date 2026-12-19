@@ -32,36 +32,42 @@ and closed, never replaced.
 
 ## How a drawer looks
 
-A drawer is a framed panel at its edge of the screen, square like a tile.
-Its title is in the top border: `◧ name` for the left drawer or `◨ name` for
-the right one at the left, and `left drawer` or `right drawer` at the right.
-Like a tile it shows focus with a heavy frame in the signal colour, and while
-its program needs you the frame and the label are in the warning colour and the
-label reads `needs you`. The top line keeps the drawer's name too (see
-[Status line](status-line.md)): the names stay there on every workspace, as
-the drawers do, and a click on one opens or closes that drawer.
+A drawer is docked at its edge of the screen, so that it reads as the
+session's and not as one more tile: the tiles float in their gaps, the drawer
+is pulled out of the edge. It has no box. Its top row is a header strip on
+the status line's ground: `◧` (left) or `◨` (right), the state mark of its
+program and its name at the left, and `left drawer` or `right drawer` at the
+right. One edge line runs down its inner side, light in the border colour,
+heavy in the signal colour while the drawer has focus (its name too). While
+its program needs you, the edge line and the label are in the warning colour
+and the label reads `needs you`; with focus the edge stays in the signal
+colour. In a narrow strip the side label goes first, then the name is cut
+with `…`; the glyphs and `needs you` stay. The top line keeps the drawer's
+name too (see [Status line](status-line.md)): the names stay there on every
+workspace, as the drawers do, and a click on one opens or closes that drawer.
 
 On a screen 100 columns wide or more, an open drawer pushes the tiles aside.
-It sits inside the outer gap, as tall as the tiles' frames, and the tiles lie
-one inner gap away from it (when the inner gap is 0 the two frames share
-their line). On a narrower screen the drawer is drawn over the panes at its
-edge, in a moat of empty space on its inner side like a popup, and `esc`
-closes it; the panes keep their size.
+It lies flush against the screen edge, from the row of the tiles' top frames
+to the bottom of the workspace area (above the key line while that shows),
+and the tiles lie one inner gap away from its edge line. The status line
+keeps its margins. On a narrower screen the same panel is drawn over the
+panes at its edge, with a moat of empty space on its inner side like a popup,
+and `esc` closes it; the panes keep their size.
 
 ## Width
 
 A drawer opened without a width takes `floats.drawers.left_width` or
 `floats.drawers.right_width` from your [config](configuration.md#floats), as a
-percent of the screen's width (30% by default), the frame counted:
+percent of the screen's width (30% by default), the edge line counted:
 
 ```json
 "floats": { "drawers": { "left_width": "25%", "right_width": "35%" } }
 ```
 
 To change an open drawer's width, focus it and use resize mode (`alt+r`):
-`h` and `l` move its inner frame line, toward the panes to widen it and toward its
+`h` and `l` move its edge line, toward the panes to widen it and toward its
 own side to narrow it (`l` widens the left drawer, `h` the right one). With
-the mouse, drag the drawer's inner frame line. The new width keeps the drawer's unit,
+the mouse, drag the drawer's edge line. The new width keeps the drawer's unit,
 cells or a percent of the screen's width, and goes to every screen of the
 session.
 

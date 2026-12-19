@@ -1950,16 +1950,18 @@ test "focus left opens a session drawer; at 100+ columns it pushes the panes, it
     try wide.app.run(.{ .local = .focus_left });
     try expectEqualStrings(drawer, wide.app.focus.?);
     try expect(wide.app.visibleNow(drawer));
-    // The drawer keeps its 30 columns, its frame counted: 28 inside. It
-    // sits inside the outer gap (2 columns), and the tiles' frame is one
-    // inner gap (2 columns) from its inner frame line.
-    try expectEqual(before.x + 32, wide.app.pane("p0").?.rect.x);
-    try expectEqual(@as(u16, 28), wide.app.pane(drawer).?.rect.width);
+    // The drawer keeps its 30 columns, its edge line counted: 29 inside. It
+    // is docked at the screen edge, below the outer gap's row, and the
+    // tiles' frame is one inner gap (2 columns) from its edge line.
+    try expectEqual(before.x + 30, wide.app.pane("p0").?.rect.x);
+    try expectEqual(@as(u16, 29), wide.app.pane(drawer).?.rect.width);
     const o = wide.app.sessionDrawer(.left).?;
-    try expectEqual(@as(u16, 2), o.outer.x);
+    try expectEqual(@as(u16, 0), o.outer.x);
     try expectEqual(@as(u16, 30), o.outer.width);
-    // Its inner frame line is heavy and in the signal while it has focus,
-    // a hairline in `border` otherwise; its name and slot are in the top border.
+    try expectEqual(before.y - 1, o.outer.y);
+    try expectEqual(@as(u16, 32 - 1 - 1), o.outer.height);
+    // Its edge line is heavy and in the signal while it has focus, a
+    // hairline in `border` otherwise; its name and slot are in the header strip.
     const edge_x = wide.app.drawerGutter(o).?;
     const edge_y = wide.app.pane(drawer).?.rect.y;
     {
@@ -1968,9 +1970,13 @@ test "focus left opens a session drawer; at 100+ columns it pushes the panes, it
         try expectEqualStrings("┃", shot.cell(edge_x, edge_y).text);
         try expectEqual(wide.app.chrome.focusedBorder().fg, shot.cell(edge_x, edge_y).style.fg);
         var buf: [128]u8 = undefined;
-        try expect(std.mem.startsWith(u8, shot.row(&buf, 2, edge_y - 1, 30), "┏━ ◧ sleep "));
-        try expect(std.mem.endsWith(u8, shot.row(&buf, 2, edge_y - 1, 30), " left drawer ━┓"));
-        // The gap between the two frames is the terminal's ground.
+        const strip = shot.row(&buf, 0, edge_y - 1, 30);
+        try expect(std.mem.startsWith(u8, strip, " ◧ "));
+        try expect(std.mem.indexOf(u8, strip, " sleep ") != null);
+        try expect(std.mem.endsWith(u8, strip, " left drawer ┃"));
+        // No frame sides: the pane reaches the screen edge.
+        try expectEqual(@as(u16, 0), wide.app.pane(drawer).?.rect.x);
+        // The gap between the edge line and the tiles' frame is the terminal's ground.
         try expectEqualStrings(" ", shot.cell(edge_x + 1, edge_y).text);
     }
 
@@ -1985,7 +1991,7 @@ test "focus left opens a session drawer; at 100+ columns it pushes the panes, it
     }
 }
 
-test "with no inner gap a pushing drawer shares its line with the tiles' frame, as tall as they are" {
+test "with no inner gap the tiles' frame touches a pushing drawer's edge line, whose strip is level with their top frame line" {
     var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 120, .rows = 32 } });
     defer scene.deinit();
     const d = scene.d;
@@ -1996,10 +2002,9 @@ test "with no inner gap a pushing drawer shares its line with the tiles' frame, 
     try wide.app.run(.{ .local = .focus_left });
     const o = wide.app.sessionDrawer(.left).?;
     const tile = wide.app.pane("p0").?.rect;
-    // Gaps none: the drawer's inner frame line is the tile frame's left line.
-    try expectEqual(o.outer.x + o.outer.width, tile.x);
-    try expectEqual(o.outer.y + 1, tile.y);
-    try expectEqual(o.outer.y + o.outer.height - 1, tile.y + tile.height);
+    // The frame's left line is the cell after the edge line.
+    try expectEqual(o.outer.x + o.outer.width, tile.x - 1);
+    try expectEqual(o.outer.y, tile.y - 1);
     var shot = try Shot.init(wide);
     defer shot.deinit();
     const line_x = wide.app.drawerGutter(o).?;
@@ -2031,33 +2036,35 @@ test "a pushing right drawer sits inside the outer gap, one inner gap from the t
     for (0..8) |_| if (!std.mem.eql(u8, drawer, wide.app.focus.?)) try wide.app.run(.{ .local = .focus_right });
     try expectEqualStrings(drawer, wide.app.focus.?);
     const o = wide.app.sessionDrawer(.right).?;
-    // 120 columns less the 2 of the outer gap less its 30.
-    try expectEqual(@as(u16, 88), o.outer.x);
+    // 120 columns less its 30: flush against the screen edge.
+    try expectEqual(@as(u16, 90), o.outer.x);
     try expectEqual(@as(u16, 30), o.outer.width);
-    // The tile's right frame line, then the 2 columns of inner gap.
+    // The tile's right frame line, then the 2 columns of inner gap and the edge line.
     var right_edge: u16 = 0;
     for (wide.app.panes.items) |p| {
         if (std.mem.eql(u8, p.stream.pane, drawer)) continue;
         right_edge = @max(right_edge, p.rect.x + p.rect.width);
     }
     try expectEqual(o.outer.x - 3, right_edge);
+    try expectEqual(@as(u16, 29), wide.app.pane(drawer).?.rect.width);
+    try expectEqual(@as(u16, 91), wide.app.pane(drawer).?.rect.x);
     {
         var shot = try Shot.init(wide);
         defer shot.deinit();
         var buf: [128]u8 = undefined;
         const top = shot.row(&buf, o.outer.x, o.outer.y, 30);
-        try expect(std.mem.startsWith(u8, top, "┏━ ◨ sleep "));
-        try expect(std.mem.endsWith(u8, top, " right drawer ━┓"));
+        try expect(std.mem.startsWith(u8, top, "┃ ◨ "));
+        try expect(std.mem.endsWith(u8, top, " right drawer "));
         try expectEqualStrings("┃", shot.cell(o.outer.x, o.outer.y + 2).text);
     }
-    // Dragging its inner line (column 88) to column 78 makes it 40 wide.
-    _ = try wide.app.feedInput("\x1b[<0;89;5M\x1b[<32;83;5M\x1b[<32;79;5M\x1b[<0;79;5m");
-    try expectEqual(@as(u16, 38), wide.app.pane(drawer).?.rect.width);
+    // Dragging its edge line (column 90) to column 80 makes it 40 wide.
+    _ = try wide.app.feedInput("\x1b[<0;91;5M\x1b[<32;85;5M\x1b[<32;81;5M\x1b[<0;81;5m");
+    try expectEqual(@as(u16, 39), wide.app.pane(drawer).?.rect.width);
     try wide.flush(d, &scene.conn);
     try expectEqualStrings("40", d.product.pane(drawer).?.float.?.explicit.width.?);
 }
 
-test "a drawer's frame line is on bg and its inside on bg_pane" {
+test "a drawer's strip is on the status line's ground, its edge line on bg and its inside on bg_pane" {
     var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 120, .rows = 32 } });
     defer scene.deinit();
     const d = scene.d;
@@ -2070,11 +2077,14 @@ test "a drawer's frame line is on bg and its inside on bg_pane" {
     const o = wide.app.sessionDrawer(.left).?;
     const inside = wide.app.pane(drawer).?.rect;
     const bg = term.Color{ .rgb = term.theme.trve.roles.bg.rgb };
+    const bar = wide.app.chrome.statusBar().bg;
     var shot = try Shot.init(wide);
     defer shot.deinit();
     try expectEqual(bg, shot.cell(wide.app.drawerGutter(o).?, inside.y).style.bg);
-    // The title's cells too.
-    try expectEqual(bg, shot.cell(o.outer.x + 3, o.outer.y).style.bg);
+    // The strip, its edge line cell and its text, are on the bar's ground.
+    try expectEqual(bar, shot.cell(o.outer.x, o.outer.y).style.bg);
+    try expectEqual(bar, shot.cell(o.outer.x + 4, o.outer.y).style.bg);
+    try expectEqual(bar, shot.cell(wide.app.drawerGutter(o).?, o.outer.y).style.bg);
     try expectEqual(term.Color.default, shot.cell(inside.x, inside.y).style.bg);
     try expectEqual(
         term.Color{ .rgb = term.theme.trve.roles.pane().rgb },
@@ -2087,10 +2097,11 @@ test "a drawer's frame line is on bg and its inside on bg_pane" {
     defer narrow.deinit();
     const at = wide.app.pane(drawer).?.rect;
     try expectEqual(bg, narrow.cell(wide.app.drawerGutter(wide.app.sessionDrawer(.left).?).?, at.y).style.bg);
+    try expectEqual(bar, narrow.cell(0, at.y - 1).style.bg);
     try expectEqual(term.Color.default, narrow.cell(at.x, at.y).style.bg);
 }
 
-test "an unfocused drawer that needs you says so in warn, frame and label" {
+test "an unfocused drawer that needs you says so in warn, edge line and label" {
     var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 120, .rows = 32 } });
     defer scene.deinit();
     const d = scene.d;
@@ -2113,15 +2124,47 @@ test "an unfocused drawer that needs you says so in warn, frame and label" {
     defer shot.deinit();
     var buf: [128]u8 = undefined;
     const top = shot.row(&buf, o.outer.x, o.outer.y, o.outer.width);
-    try expect(std.mem.endsWith(u8, top, " needs you ─┐"));
+    try expect(std.mem.endsWith(u8, top, " needs you │"));
     try expect(std.mem.indexOf(u8, top, "left drawer") == null);
-    // The label starts 12 cells before the corner; the frame is a hairline in warn.
-    const label_x = o.outer.x + o.outer.width - 2 - 1 - 9;
+    // The label ends one cell before the edge line; the line is a hairline in warn.
+    const label_x = o.outer.x + o.outer.width - 1 - 1 - 9;
     try expectEqualStrings("n", shot.cell(label_x, o.outer.y).text);
     try expectEqual(warn, shot.cell(label_x, o.outer.y).style.fg);
     const line_x = wide.app.drawerGutter(o).?;
     try expectEqualStrings("│", shot.cell(line_x, o.outer.y + 2).text);
     try expectEqual(warn, shot.cell(line_x, o.outer.y + 2).style.fg);
+}
+
+test "a right drawer over the panes is docked at the right edge with the moat on its inner side, and a focused one that needs you keeps its signal edge" {
+    var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 80, .rows = 24 } });
+    defer scene.deinit();
+    const d = scene.d;
+    const narrow = &scene.screen;
+    const drawer = try setRightDrawer(d);
+    defer a.free(drawer);
+    try narrow.sync(d);
+    for (0..8) |_| if (!std.mem.eql(u8, drawer, narrow.app.focus.?)) try narrow.app.run(.{ .local = .focus_right });
+    try expectEqualStrings(drawer, narrow.app.focus.?);
+    const params = try std.fmt.allocPrint(a, "{{\"pane\":\"{s}\",\"level\":\"warn\"}}", .{drawer});
+    defer a.free(params);
+    try d.ok(&d.owner, "pane.attention", params);
+    try narrow.sync(d);
+    const o = narrow.app.sessionDrawer(.right).?;
+    try expectEqual(@as(u16, 50), o.outer.x);
+    try expectEqual(@as(u16, 30), o.outer.width);
+    var shot = try Shot.init(narrow);
+    defer shot.deinit();
+    const y = narrow.app.pane(drawer).?.rect.y;
+    // The edge line is on the inner side, heavy in the signal though the drawer needs you.
+    try expectEqualStrings("┃", shot.cell(50, y).text);
+    try expectEqual(narrow.app.chrome.focusedBorder().fg, shot.cell(50, y).style.fg);
+    // Two columns of moat before it, and the pane reaches the screen edge.
+    try expectEqualStrings(" ", shot.cell(49, y).text);
+    try expectEqualStrings(" ", shot.cell(48, y).text);
+    try expectEqual(@as(u16, 51), narrow.app.pane(drawer).?.rect.x);
+    try expectEqual(@as(u16, 29), narrow.app.pane(drawer).?.rect.width);
+    var buf: [128]u8 = undefined;
+    try expect(std.mem.indexOf(u8, shot.row(&buf, 50, y - 1, 30), "needs you") != null);
 }
 
 test "a drawer over the panes ends above the key line" {
@@ -2141,10 +2184,12 @@ test "a drawer over the panes ends above the key line" {
     defer shot.deinit();
     const o = narrow.app.sessionDrawer(.left).?;
     const inner = narrow.app.pane(drawer).?.rect;
-    // The bottom frame line is on the row after the inside, above the key line.
+    // The panel ends above the key line, its edge line on its last row.
     try expect(o.outer.y + o.outer.height <= key);
-    try expectEqual(o.outer.y + o.outer.height, inner.y + inner.height + 1);
-    try expectEqualStrings("┗", shot.cell(o.outer.x, o.outer.y + o.outer.height - 1).text);
+    try expectEqual(o.outer.y + o.outer.height, inner.y + inner.height);
+    const edge_x = narrow.app.drawerGutter(o).?;
+    try expectEqualStrings("┃", shot.cell(edge_x, o.outer.y + o.outer.height - 1).text);
+    try expect(!std.mem.eql(u8, "┃", shot.cell(edge_x, o.outer.y + o.outer.height).text));
 }
 
 test "a drawer's marker leads the top line, dim while closed, and a click on it opens the drawer" {
@@ -2216,12 +2261,12 @@ test "floats.drawers sets a new drawer's width per side; drawer.resize changes i
     );
     try d.ok(&d.owner, "drawer.resize", "{\"session\":\"s0\",\"slot\":\"left\",\"width\":\"50%\"}");
     try screens.sync();
-    // Half of each screen, the frame counted: 60 columns pushing, 40 over
-    // the panes; 2 fewer inside.
+    // Half of each screen, the edge line counted: 60 columns pushing, 40
+    // over the panes; 1 fewer inside.
     try screens.one.app.run(.{ .local = .focus_left });
     try screens.two.app.run(.{ .local = .focus_left });
-    try expectEqual(@as(u16, 58), screens.one.app.pane(drawer).?.rect.width);
-    try expectEqual(@as(u16, 38), screens.two.app.pane(drawer).?.rect.width);
+    try expectEqual(@as(u16, 59), screens.one.app.pane(drawer).?.rect.width);
+    try expectEqual(@as(u16, 39), screens.two.app.pane(drawer).?.rect.width);
 }
 
 test "resize keys grow a focused drawer toward the panes, a gutter drag sets its width, in its own unit" {
@@ -2235,23 +2280,23 @@ test "resize keys grow a focused drawer toward the panes, a gutter drag sets its
     defer a.free(drawer);
     try wide.sync(d);
     try wide.app.run(.{ .local = .focus_left });
-    try expectEqual(@as(u16, 28), wide.app.pane(drawer).?.rect.width);
+    try expectEqual(@as(u16, 29), wide.app.pane(drawer).?.rect.width);
 
     // l grows the left drawer, h shrinks it; up and down leave it.
     try wide.app.run(.{ .verb = .resize_right });
     try wide.app.run(.{ .verb = .resize_right });
     try wide.app.run(.{ .verb = .resize_left });
     try wide.app.run(.{ .verb = .resize_down });
-    try expectEqual(@as(u16, 29), wide.app.pane(drawer).?.rect.width);
+    try expectEqual(@as(u16, 30), wide.app.pane(drawer).?.rect.width);
     try wide.flush(d, &scene.conn);
     try expectEqualStrings("31", d.product.pane(drawer).?.float.?.explicit.width.?);
 
-    // The inner frame line is column 32 (the drawer starts at column 2 and is
-    // 31 wide): dragged to column 46, the drawer is 45 wide, 43 inside.
-    _ = try wide.app.feedInput("\x1b[<0;33;5M\x1b[<32;40;5M\x1b[<32;47;5M\x1b[<0;47;5m");
-    try expectEqual(@as(u16, 43), wide.app.pane(drawer).?.rect.width);
+    // The edge line is column 30 (the drawer starts at column 0 and is 31
+    // wide): dragged to column 46, the drawer is 47 wide, 46 inside.
+    _ = try wide.app.feedInput("\x1b[<0;31;5M\x1b[<32;40;5M\x1b[<32;47;5M\x1b[<0;47;5m");
+    try expectEqual(@as(u16, 46), wide.app.pane(drawer).?.rect.width);
     try wide.flush(d, &scene.conn);
-    try expectEqualStrings("45", d.product.pane(drawer).?.float.?.explicit.width.?);
+    try expectEqualStrings("47", d.product.pane(drawer).?.float.?.explicit.width.?);
     try expect(wide.app.drawer_drag == null);
 }
 
@@ -2276,9 +2321,9 @@ test "below 100 columns a session drawer is drawn over the panes, esc closes it 
     try narrow.app.run(.{ .local = .focus_left });
     try expectEqualStrings(drawer, narrow.app.focus.?);
     try expectEqual(under, narrow.app.pane("p0").?.rect);
-    // A framed panel at the edge, 30 wide with its frame; its inner frame
-    // line is the heavy one in the signal, with the moat beyond it.
-    try expectEqual(@as(u16, 28), narrow.app.pane(drawer).?.rect.width);
+    // A panel docked at the edge, 30 wide with its edge line, which is the
+    // heavy one in the signal, with the moat beyond it.
+    try expectEqual(@as(u16, 29), narrow.app.pane(drawer).?.rect.width);
     {
         const y = narrow.app.pane(drawer).?.rect.y;
         var shot = try Shot.init(narrow);
@@ -2350,10 +2395,10 @@ test "a drawer's min_width and max_width clamp its percent width, pushing and dr
     try narrow.sync(d);
     // 40% of 200 is 80: held to 64 while pushing.
     try wide.app.run(.{ .local = .focus_left });
-    try expectEqual(@as(u16, 62), wide.app.pane(drawer).?.rect.width);
-    // 40% of 80 is 32: raised to 44 over the panes; 42 inside the frame.
+    try expectEqual(@as(u16, 63), wide.app.pane(drawer).?.rect.width);
+    // 40% of 80 is 32: raised to 44 over the panes; 43 beside the edge line.
     try narrow.app.run(.{ .local = .focus_left });
-    try expectEqual(@as(u16, 42), narrow.app.pane(drawer).?.rect.width);
+    try expectEqual(@as(u16, 43), narrow.app.pane(drawer).?.rect.width);
 }
 
 /// The `pane` and `principal` of a spawn result, as an owned pane ID and an ID.
