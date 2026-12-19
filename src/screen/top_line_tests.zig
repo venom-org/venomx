@@ -492,6 +492,25 @@ test "shell-prompt pane titles keep their directory when cut, and a short one is
     try expect(harness.inOrder(screenRow(short, 0), &.{ " alice@web1:~ ", " alice@web2:~ " }));
 }
 
+test "shell-prompt pane titles stay cut from the left when blocks share a crowded line" {
+    var c = try Screen.init(157, 6);
+    defer c.deinit();
+    try withPanes(&c);
+    try c.app.control(
+        events.workspaceCreated(.{ .workspace = "w0", .nodes = events.split("cols", "p0", "p1") }),
+    );
+    const p0 = try paneLive(&c.app, "p0", 78, 5);
+    const p1 = try paneLive(&c.app, "p1", 78, 5);
+    try p0.stream.vt.?.feed("\x1b]2;user@host:/home/user/work/some-long-directory/venomx\x07");
+    try p1.stream.vt.?.feed("\x1b]2;user@host:/home/user/work/some-long-directory/venom-term\x07");
+    c.app.say("a long status message that crowds the line so much that the pane blocks have to share their cells", .{});
+    const all = try c.drawn();
+    defer a.free(all);
+    const row = screenRow(all, 0);
+    try expect(harness.inOrder(row, &.{ "…", "venomx ", "…", "venom-term " }));
+    try expect(std.mem.indexOf(u8, row, "/ve…") == null);
+}
+
 test "{pane.border_title} is the border title: the title tag, else the OSC title" {
     var c = try Screen.init(80, 6);
     defer c.deinit();
