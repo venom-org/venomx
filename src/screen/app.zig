@@ -2456,12 +2456,34 @@ pub const App = struct {
         var r = self.fullArea();
         if (!self.pushes()) return r;
         if (self.shownDrawer(.left)) |o| {
-            const d = self.drawerRect(o);
-            r.x += d.width;
-            r.width -|= d.width;
+            const lost = self.drawerLoss(o);
+            r.x += lost;
+            r.width -|= lost;
         }
-        if (self.shownDrawer(.right)) |o| r.width -|= self.drawerRect(o).width;
+        if (self.shownDrawer(.right)) |o| r.width -|= self.drawerLoss(o);
         return r;
+    }
+
+    /// The columns a pushing drawer takes from the workspace area: its
+    /// frame less the line it shares with the tiles' outer frame, and the
+    /// inner gap between the two frames. The tiles' own outer gap on that
+    /// side is the one the drawer sits in.
+    fn drawerLoss(self: *const App, o: *const Overlay) u16 {
+        return self.drawerCols(o) -| 1 +| self.drawerSeparation();
+    }
+
+    /// The cells between a drawer's inner frame line and the tiles' frame:
+    /// the inner gap and the tile frame's own line, or nothing when the
+    /// inner gap is 0 and the two share a line.
+    fn drawerSeparation(self: *const App) u16 {
+        const gap: u16 = self.liveGaps().inner.cols;
+        return if (gap == 0) 0 else gap + 1;
+    }
+
+    /// The columns between a pushing drawer and its screen edge: the outer
+    /// gap. An overlay drawer is at the edge itself.
+    fn drawerMargin(self: *const App) u16 {
+        return if (self.pushes()) self.liveGaps().outer.cols else 0;
     }
 
     /// Whether session drawers push the tiled area aside (at
@@ -2487,18 +2509,22 @@ pub const App = struct {
         return if (o.shown) o else null;
     }
 
-    /// A drawer's rectangle: full height at its side of the workspace area,
-    /// its width clamped to its min/max columns; pushing, it leaves the
-    /// panes `drawer_min_rest` columns and adds its edge column, so the
-    /// tiled area loses the drawer's width plus one.
+    /// A drawer's frame: at its side of the screen, inside the outer gap when
+    /// it pushes, as tall as the tiles' frames; over the panes it is at the
+    /// edge and as tall as the workspace area. Its width counts the frame.
     fn drawerRect(self: *const App, o: *const Overlay) Rect {
         const full = self.fullArea();
         const push = self.pushes();
-        var w = self.drawerCols(o);
-        if (push and w > 0) w += 1;
-        w = @min(w, full.width);
-        const x = if (o.drawer.?.slot == .left) full.x else full.x + full.width -| w;
-        return .{ .x = x, .y = full.y, .width = w, .height = full.height };
+        const margin = self.drawerMargin();
+        const w = @min(self.drawerCols(o), full.width -| margin);
+        const x = if (o.drawer.?.slot == .left) full.x +| margin else full.x + full.width -| margin -| w;
+        const rows: u16 = if (push) self.liveGaps().outer.rows else 0;
+        return .{
+            .x = x,
+            .y = full.y +| rows,
+            .width = w,
+            .height = full.height -| 2 *| rows,
+        };
     }
 
     /// The columns a drawer's width gives it here: its width clamped to
@@ -2509,29 +2535,31 @@ pub const App = struct {
 
     fn clampDrawer(self: *const App, o: *const Overlay, want: u16) u16 {
         const full = self.fullArea();
-        const most = if (self.pushes()) full.width -| drawer_min_rest -| 1 else full.width;
+        const most = if (self.pushes())
+            full.width +| 1 -| drawer_min_rest -| self.drawerSeparation()
+        else
+            full.width;
         const d = o.drawer.?;
         return float_geometry.drawerCols(want, d.min_width, d.max_width, most);
     }
 
-    /// The columns that put drawer `o`'s gutter under column `x`, clamped
-    /// as `drawerCols` clamps.
+    /// The columns that put drawer `o`'s inner frame line under column `x`,
+    /// clamped as `drawerCols` clamps.
     pub fn drawerColsAt(self: *const App, o: *const Overlay, x: i16) u16 {
         const full = self.fullArea();
         const at: i32 = x;
-        const left: i32 = full.x;
-        const right: i32 = @as(i32, full.x) + full.width - 1;
-        // Pushing, the gutter is a column of its own; over the panes it is
-        // the drawer's last.
-        const base = (if (o.drawer.?.slot == .left) at - left else right - at) +
-            @intFromBool(!self.pushes());
+        const margin: i32 = self.drawerMargin();
+        const left: i32 = @as(i32, full.x) + margin;
+        const right: i32 = @as(i32, full.x) + full.width - 1 - margin;
+        const base = (if (o.drawer.?.slot == .left) at - left else right - at) + 1;
         return self.clampDrawer(o, @intCast(std.math.clamp(base, 1, std.math.maxInt(u16))));
     }
 
-    /// The column of drawer `o`'s gutter, or null when it is too narrow to
-    /// have one.
+    /// The column of drawer `o`'s inner frame line, the one a drag takes
+    /// hold of, or null when it is too narrow to have a frame.
     pub fn drawerGutter(self: *const App, o: *const Overlay) ?u16 {
-        if (o.outer.width == 0 or self.drawerInner(o).width >= o.outer.width) return null;
+        _ = self;
+        if (o.outer.width < 3) return null;
         return if (o.drawer.?.slot == .left) o.outer.x + o.outer.width - 1 else o.outer.x;
     }
 
@@ -2540,15 +2568,15 @@ pub const App = struct {
         return self.fullArea().width;
     }
 
-    /// A drawer's pane area: its rectangle less the edge column on its
-    /// inner side (pushing, that column was added; drawn over the
-    /// panes, it comes out of the drawer).
+    /// A drawer's pane area: the inside of its frame.
     fn drawerInner(self: *const App, o: *const Overlay) Rect {
-        var r = self.drawerRect(o);
-        if (r.width < 2) return r;
-        if (o.drawer.?.slot == .right) r.x += 1;
-        r.width -= 1;
-        return r;
+        return frameInside(self.drawerRect(o));
+    }
+
+    /// The inside of a frame drawn on `r`; `r` itself when too small for one.
+    fn frameInside(r: Rect) Rect {
+        if (r.width < 3 or r.height < 3) return r;
+        return .{ .x = r.x + 1, .y = r.y + 1, .width = r.width - 2, .height = r.height - 2 };
     }
 
     /// The terminal less the status line. The key line is drawn over it.
@@ -2632,14 +2660,20 @@ pub const App = struct {
         try self.reportSize();
     }
 
-    /// Sets each tiled pane's lifted rows (`frameLift`); no other pane has
-    /// any: floats, popups and drawers end above the key line instead.
+    /// Sets each tiled pane's lifted rows (`frameLift`), and a pushing
+    /// drawer's, whose frame is as tall as the tiles'; no other pane has
+    /// any: floats, popups and overlay drawers end above the key line instead.
     fn liftFrames(self: *App, leaves: []const geometry.Leaf, z: ?*PaneView) void {
         for (self.panes.items) |p| {
             const tiled = for (leaves) |leaf| {
                 if (std.mem.eql(u8, leaf.pane, p.stream.pane)) break z == null or z.? == p;
             } else false;
-            p.setLift(if (tiled and self.overlay(p.stream.pane) == null) self.frameLift(p.rect) else 0);
+            const pushed = if (self.overlay(p.stream.pane)) |o| o.layer == .drawer and o.shown and
+                self.pushes() else false;
+            p.setLift(if ((tiled and self.overlay(p.stream.pane) == null) or pushed)
+                self.frameLift(p.rect)
+            else
+                0);
         }
     }
 
@@ -2655,7 +2689,10 @@ pub const App = struct {
             float_geometry.rect(float_place.shownGeometry(self, o), self.overlayArea(o));
         const y = line orelse return r;
         if (drawer and self.pushes()) return r;
-        return float_geometry.clearOfLine(r, y, self.paneArea().y, drawer);
+        var out = float_geometry.clearOfLine(r, y, self.paneArea().y, drawer);
+        // A drawer cut above the line keeps its frame's inside one cell in.
+        if (drawer) out.inner = frameInside(out.outer);
+        return out;
     }
 
     /// The area overlay `o` is resolved against: the workspace area, or for
@@ -5309,7 +5346,8 @@ pub const App = struct {
 
         if (surface.width != self.cols or surface.height != self.rows)
             try surface.resize(self.cols, self.rows);
-        try surface.clear(self.paneArea().region(), self.gapStyle());
+        // The whole workspace area: a pushing drawer's margins and gap are in it.
+        try surface.clear(self.fullArea().region(), self.gapStyle());
         for (self.panes.items) |p| p.has_title_line = false;
         surface.setCursor(null);
         const area = self.paneArea();
@@ -5351,6 +5389,7 @@ pub const App = struct {
                     }
                     try self.drawOverlays(surface);
                 } else if (self.overlays.list.items.len > 0) {
+                    try self.drawBorders(surface, null);
                     try self.drawOverlays(surface);
                 } else {
                     var buf: [128]u8 = undefined;
@@ -5566,8 +5605,11 @@ pub const App = struct {
                 for (try self.overlayOrder(al)) |o| if (self.pane(o.pane)) |p| {
                     // An overlay with a moat covers it too: a tile damaged
                     // under the ring must not patch text into it.
-                    const moated = o.layer != .drawer and !o.full and
-                        o.geometry.border != .none and o.outer.width >= 3 and o.outer.height >= 3;
+                    const moated = if (o.layer == .drawer)
+                        !self.pushes()
+                    else
+                        !o.full and o.geometry.border != .none and
+                            o.outer.width >= 3 and o.outer.height >= 3;
                     const covers = if (moated)
                         surface_frame.moatRect(o.outer, self.fullArea())
                     else
@@ -5623,20 +5665,25 @@ pub const App = struct {
         const float_total = self.floatCount();
         var float_i: usize = 0;
         for (order) |o| {
-            // A drawer: no border, nothing behind it dimmed; a gutter
-            // cell on its inner side (`styles.drawerGutter`), so it never
-            // reads as a split between tiles. Its name is in the top line.
+            // A drawer: a framed panel at its screen edge, nothing behind it
+            // dimmed. Pushing, its frame is drawn with the tiles' (`drawBorders`);
+            // over the panes it has the overlay moat on its inner side.
             if (o.layer == .drawer) {
                 const p = self.pane(o.pane) orelse continue;
                 if (o.outer.width == 0 or o.outer.height == 0) continue;
-                try surface.clear(o.outer.region(), styles.floatGround(self.chrome));
-                if (self.drawerGutter(o)) |x| {
-                    const has_focus = self.focus != null and std.mem.eql(u8, self.focus.?, o.pane);
-                    try surface.clear(
-                        .{ .x = x, .y = o.outer.y, .width = 1, .height = o.outer.height },
-                        styles.drawerGutter(self.chrome, has_focus),
-                    );
-                }
+                const pushing = self.pushes();
+                if (!pushing) {
+                    try self.drawMoat(surface, o.outer);
+                    try surface.clear(o.outer.region(), .{});
+                    const lines = [_]edges.Line{try self.drawerLine(arena.allocator(), o, p)};
+                    try edges.draw(surface, .{
+                        .lines = &lines,
+                        .styles = self.borderStyles(),
+                        .heavy = self.support.heavy and self.look.focus_border == .heavy,
+                        .ascii = !self.support.heavy,
+                    });
+                    try self.ringOnGround(surface, p.shown());
+                } else try fillInside(surface, p);
                 try pane_draw.drawPane(self, surface, p);
                 continue;
             }
@@ -6046,6 +6093,27 @@ pub const App = struct {
         };
     }
 
+    /// A drawer's frame and title line: its slot's glyph as the mark, its
+    /// name, and at the right `left drawer` or `right drawer`, or `needs you`
+    /// in `warn` while its pane needs you. Focus shows as a tile's does.
+    fn drawerLine(self: *const App, al: std.mem.Allocator, o: *const Overlay, p: *PaneView) !edges.Line {
+        p.drawn_title = self.lineKey(p);
+        p.has_title_line = true;
+        const left = o.drawer.?.slot == .left;
+        const needs = self.paneNeedsYou(p.stream.pane);
+        const own = if (o.geometry.title.len > 0) o.geometry.title else self.serverName(o.pane);
+        var mark = self.paneMark(p);
+        mark.glyph = if (left) "◧" else "◨";
+        return .{
+            .rect = p.shown(),
+            .title = try al.dupe(u8, own),
+            .tag = if (needs) "needs you" else if (left) "left drawer" else "right drawer",
+            .mark = mark,
+            .look = if (self.isFocus(p)) .focus else if (needs) .needs else .rule,
+            .tag_style = if (needs) self.chrome.text(self.chrome.theme.roles.warn) else null,
+        };
+    }
+
     /// Hairlines in `border`; the focused pane's border and name in the
     /// session's signal, a tile that needs you in `warn`.
     fn borderStyles(self: *const App) edges.Styles {
@@ -6079,6 +6147,14 @@ pub const App = struct {
         )) |p| {
             if (p.rect.width > 0 and p.rect.height > 0)
                 try lines.append(arena.allocator(), try self.borderLine(arena.allocator(), p));
+        };
+        // A pushing drawer's frame is drawn with the tiles', so they meet in
+        // junctions where the inner gap is 0.
+        if (self.pushes()) for ([_]float_geometry.Slot{ .left, .right }) |slot| {
+            const o = self.shownDrawer(slot) orelse continue;
+            const p = self.pane(o.pane) orelse continue;
+            if (p.rect.width > 0 and p.rect.height > 0)
+                try lines.append(arena.allocator(), try self.drawerLine(arena.allocator(), o, p));
         };
         try edges.draw(surface, .{
             .lines = lines.items,
