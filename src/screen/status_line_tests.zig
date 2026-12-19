@@ -561,6 +561,7 @@ test "the status line is a bar inset by the outer gap, with a gap row to the til
     var c = try Screen.init(40, 12);
     defer c.deinit();
     c.app.gaps = .{};
+    c.app.fold_below = 0;
     try c.app.control(lone_workspace);
     const bar_bg = c.app.chrome.statusBar().bg;
     const ground = c.app.groundStyle().bg;
@@ -599,6 +600,7 @@ test "the key line is a bar inset by the outer gap; the bottom frame lines rise 
     var c = try Screen.init(40, 12);
     defer c.deinit();
     c.app.gaps = .{};
+    c.app.fold_below = 0;
     try c.app.control(lone_workspace);
     const p = c.app.pane("p0").?;
     p.stream.vt = try @import("vt").Vt.init(a, .{ .cols = 36, .rows = 8 });
@@ -656,6 +658,7 @@ test "a float, and the pane target, keep all their rows under the key line" {
     var c = try Screen.init(40, 14);
     defer c.deinit();
     c.app.gaps = .{};
+    c.app.fold_below = 0;
     try c.app.control(lone_workspace);
     try c.app.control(
         "{\"id\":2,\"item\":{\"type\":\"pane.created\",\"data\":{\"pane\":\"p9\"," ++

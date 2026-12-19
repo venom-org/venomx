@@ -117,7 +117,8 @@ fn dividerAt(nodes: []const Node, index: usize, split: usize, r: Rect, sizes: an
 /// `sizes.extent(pane, axis)` gives, because the server knows no viewport. This
 /// is the fewest PTY cells in `direction` (`delta` is -1 for left/up, 1 for
 /// right/down) that move the divider of `pane`'s nearest split on `axis` by at
-/// least one cell of this screen's own `area`. 1 when no count does (the
+/// least one cell of this screen's own `area`, laid out with the `view` gaps
+/// (folded or not); `sizes` measures the server's side, which never folds. 1 when no count does (the
 /// divider is at its limit, or there is no such split).
 pub fn pressCells(
     a: std.mem.Allocator,
@@ -126,6 +127,7 @@ pub fn pressCells(
     axis: shared.Axis,
     delta: i64,
     area: Rect,
+    view: shared.Gaps,
     sizes: anytype,
 ) !u32 {
     const probe = try a.dupe(Node, nodes);
@@ -144,12 +146,12 @@ pub fn pressCells(
         if (move.moved == last_moved and n > 1) return 1;
         last_moved = move.moved;
         const was = before orelse blk: {
-            before = dividerAt(nodes, 0, move.split, area, sizes) orelse return 1;
+            before = dividerAt(nodes, 0, move.split, area, view) orelse return 1;
             break :blk before.?;
         };
         probe[move.split].ratio = move.ratio;
         defer probe[move.split].ratio = nodes[move.split].ratio;
-        if (dividerAt(probe, 0, move.split, area, sizes)) |now| if (now != was) return n;
+        if (dividerAt(probe, 0, move.split, area, view)) |now| if (now != was) return n;
     }
     return 1;
 }
@@ -231,7 +233,7 @@ test "every press moves the divider on the pressing screen's own viewport" {
         };
         const area: Rect = .{ .width = width, .height = 24 };
         for (0..10) |_| {
-            const cells = try pressCells(a, &nodes, "p0", .cols, 1, area, Sizes{ .pty = 80 });
+            const cells = try pressCells(a, &nodes, "p0", .cols, 1, area, shared.Gaps.none, Sizes{ .pty = 80 });
             const before = (try compute(a, &nodes, area, shared.Gaps.none));
             var b = before;
             defer b.deinit(a);
@@ -259,20 +261,20 @@ test "pressCells with no split, at a limit, on rows, nested, and on a narrow vie
     const area: Rect = .{ .width = 81, .height = 25 };
     const one = [_]Node{.{ .kind = .pane, .pane = "p0" }};
     // No split at all, and no split on the axis asked for: one cell, nothing moves.
-    try std.testing.expectEqual(@as(u32, 1), try pressCells(a, &one, "p0", .cols, 1, area, sizes));
+    try std.testing.expectEqual(@as(u32, 1), try pressCells(a, &one, "p0", .cols, 1, area, shared.Gaps.none, sizes));
     const side = [_]Node{
         .{ .kind = .split, .axis = .cols, .first = 1, .second = 2 },
         .{ .kind = .pane, .pane = "p0" },
         .{ .kind = .pane, .pane = "p1" },
     };
 
-    try std.testing.expectEqual(@as(u32, 1), try pressCells(a, &side, "p0", .rows, 1, area, sizes));
+    try std.testing.expectEqual(@as(u32, 1), try pressCells(a, &side, "p0", .rows, 1, area, shared.Gaps.none, sizes));
     // A divider at its limit: 1, because no count moves it.
     var limit = side;
     limit[0].ratio = 1;
     try std.testing.expectEqual(
         @as(u32, 1),
-        try pressCells(a, &limit, "p0", .cols, -1, area, sizes),
+        try pressCells(a, &limit, "p0", .cols, -1, area, shared.Gaps.none, sizes),
     );
 
     // Narrow viewport: 161 PTY cells on 81. A press needs one PTY cell where
@@ -284,7 +286,7 @@ test "pressCells with no split, at a limit, on rows, nested, and on a narrow vie
         var t = side;
         t[0].ratio = ratio;
         for ([_]i64{ 1, -1 }) |sign| {
-            const cells = try pressCells(a, &t, "p0", .cols, sign, area, sizes);
+            const cells = try pressCells(a, &t, "p0", .cols, sign, area, shared.Gaps.none, sizes);
             most = @max(most, cells);
             const was = dividerAt(&t, 0, 0, area, sizes).?;
             t[0].ratio = shared.moveDivider(&t, "p0", .cols, sign * @as(i64, cells), sizes).?.ratio;
@@ -302,7 +304,7 @@ test "pressCells with no split, at a limit, on rows, nested, and on a narrow vie
     };
 
     for ([_][]const u8{ "p0", "p1" }) |id| {
-        const cells = try pressCells(a, &stack, id, .rows, -1, area, sizes);
+        const cells = try pressCells(a, &stack, id, .rows, -1, area, shared.Gaps.none, sizes);
         try std.testing.expect(cells >= 1 and cells <= 2);
         var t = stack;
         const was = dividerAt(&t, 0, 0, area, sizes).?;
@@ -320,18 +322,18 @@ test "pressCells with no split, at a limit, on rows, nested, and on a narrow vie
         .{ .kind = .pane, .pane = "p2" },
     };
 
-    const outer = try pressCells(a, &nested, "p2", .cols, -1, area, sizes);
+    const outer = try pressCells(a, &nested, "p2", .cols, -1, area, shared.Gaps.none, sizes);
     var moved = nested;
     moved[0].ratio = shared.moveDivider(&nested, "p2", .cols, -@as(i64, outer), sizes).?.ratio;
     try std.testing.expect(dividerAt(&moved, 0, 0, area, sizes).? < dividerAt(&nested, 0, 0, area, sizes).?);
-    const inner = try pressCells(a, &nested, "p2", .rows, -1, area, sizes);
+    const inner = try pressCells(a, &nested, "p2", .rows, -1, area, shared.Gaps.none, sizes);
     moved = nested;
     moved[2].ratio = shared.moveDivider(&nested, "p2", .rows, -@as(i64, inner), sizes).?.ratio;
     try std.testing.expect(dividerAt(&moved, 0, 2, area, sizes).? < dividerAt(&nested, 0, 2, area, sizes).?);
     // On the viewport the PTYs are, one cell is enough.
     try std.testing.expectEqual(
         @as(u32, 1),
-        try pressCells(a, &nested, "p2", .cols, -1, .{ .width = 161, .height = 49 }, sizes),
+        try pressCells(a, &nested, "p2", .cols, -1, .{ .width = 161, .height = 49 }, shared.Gaps.none, sizes),
     );
 }
 

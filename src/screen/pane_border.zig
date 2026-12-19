@@ -140,9 +140,8 @@ fn styleOf(in: Input, look: Look) Style {
 
 /// One line cell of a frame. Its arms reach the neighbouring line cells, so
 /// frames that share a line meet in junctions. A junction takes the strongest
-/// look of the frames it touches, and a cell has one colour: an arm toward a
-/// weaker line would carry that look half a cell into it, so it is dropped
-/// (`┳` becomes `┓`).
+/// look of the frames it touches and has all its arms, so where a heavy line
+/// meets a light one the junction is the heavy glyph (`┣`).
 fn lineCell(in: Input, surface: *Surface, x: i32, y: i32, look: Look) !void {
     const Arm = struct { bit: u4, dx: i32, dy: i32 };
     const arms = [_]Arm{
@@ -153,8 +152,7 @@ fn lineCell(in: Input, surface: *Surface, x: i32, y: i32, look: Look) !void {
     };
     var mask: u4 = 0;
     for (arms) |a| {
-        const near = lookAt(in, x + a.dx, y + a.dy) orelse continue;
-        if (@backingInt(near) >= @backingInt(look)) mask |= a.bit;
+        if (lookAt(in, x + a.dx, y + a.dy) != null) mask |= a.bit;
     }
 
     if (in.ascii) {
@@ -621,7 +619,7 @@ test "frames that share their lines meet in junctions" {
     try std.testing.expectEqualStrings("┴", s.get(6, 7).?.text);
 }
 
-test "a junction has no arm into a weaker line" {
+test "a junction of a heavy and a light line is the heavy glyph" {
     const a = std.testing.allocator;
     var sink: std.Io.Writer.Allocating = .init(a);
     defer sink.deinit();
@@ -634,10 +632,10 @@ test "a junction has no arm into a weaker line" {
     };
 
     try draw(&s, .{ .lines = &lines, .styles = testStyles() });
-    try std.testing.expectEqualStrings("┓", s.get(6, 0).?.text);
-    // The vertical stays whole where p2's top line meets it.
-    try std.testing.expectEqualStrings("┃", s.get(6, 3).?.text);
-    // Equal looks keep the full junction.
+    try std.testing.expectEqualStrings("┳", s.get(6, 0).?.text);
+    // The vertical keeps its arm where p2's top line meets it.
+    try std.testing.expectEqualStrings("┣", s.get(6, 3).?.text);
+    // Equal looks draw the light junction.
     lines[0].look = .rule;
     try draw(&s, .{ .lines = &lines, .styles = testStyles() });
     try std.testing.expectEqualStrings("┬", s.get(6, 0).?.text);
@@ -766,7 +764,7 @@ test "ASCII frames" {
     try rowsOf(a, &s, 0, 8, &out);
     try std.testing.expectEqualStrings("+- ○ -+-----+", out.items[0]);
     try std.testing.expectEqualStrings("|     |     |", out.items[1]);
-    try std.testing.expectEqualStrings("|     |-----+", out.items[3]);
+    try std.testing.expectEqualStrings("|     +-----+", out.items[3]);
     try std.testing.expectEqualStrings("+-----+-----+", out.items[7]);
     // The focused frame keeps its colour.
     try std.testing.expectEqual(Style{ .fg = .{ .index = 11 } }, s.get(0, 3).?.style);

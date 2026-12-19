@@ -74,6 +74,9 @@ const SessionClose = struct {
 /// Session drawers push the tiled area aside from this many columns of
 /// workspace area; narrower, they are drawn over the panes.
 pub const drawer_push_cols = 100;
+/// Screens narrower than this many columns fold the gaps: tiles share their
+/// lines and the outer frame sits at the screen's edge.
+pub const fold_cols = 100;
 /// Columns a pushing drawer leaves the panes.
 const drawer_min_rest = 20;
 
@@ -756,9 +759,11 @@ pub const App = struct {
     /// `screens.follow_move`: a pane this screen moves to another workspace
     /// takes the screen with it (`pane-to-workspace`).
     follow_move: bool = false,
-    /// `layout.gaps`: the empty cells between and around tiles. The place to
-    /// fold them on a narrow screen.
+    /// `layout.gaps` as configured: the empty cells between and around tiles.
+    /// Read them through `liveGaps`, which folds them on a narrow screen.
     gaps: layout.Gaps = .{},
+    /// Screens narrower than this many columns fold the gaps away (0: never).
+    fold_below: u16 = fold_cols,
     input: term.Input = .{},
     keyboard: Keyboard = .{},
     /// Focus moved in steps that `reconcile` finishes: it calls `refocusLeader`.
@@ -2324,11 +2329,19 @@ pub const App = struct {
         };
     }
 
+    /// The gaps this screen lays out with: the configured ones, or none when
+    /// the screen is narrower than `fold_below`, so tiles share their lines
+    /// and the outer frame sits at the edge. Floats, popups and toasts keep
+    /// their moat; the server measures with the configured gaps, never folded.
+    pub fn liveGaps(self: *const App) layout.Gaps {
+        return if (self.cols < self.fold_below) layout.Gaps.none else self.gaps;
+    }
+
     /// A bar (the status line or the key line) on row `y`: the screen's width
     /// less the outer gap's columns at each end, which stay ground. With no
     /// outer gap, or too narrow a screen to leave anything, it spans the screen.
     pub fn barRect(self: *const App, y: u16) Rect {
-        const margin: u16 = self.gaps.outer.cols;
+        const margin: u16 = self.liveGaps().outer.cols;
         if (self.cols <= 2 *| margin) return .{ .y = y, .width = self.cols, .height = 1 };
         return .{ .x = margin, .y = y, .width = self.cols - 2 * margin, .height = 1 };
     }
@@ -2346,7 +2359,7 @@ pub const App = struct {
     /// frame covers their last rows, which are not drawn.
     pub fn frameLift(self: *const App, r: Rect) u16 {
         const key = self.keyLineRow() orelse return 0;
-        const gap: u16 = @intFromBool(self.gaps.outer.rows > 0);
+        const gap: u16 = @intFromBool(self.liveGaps().outer.rows > 0);
         const lower = r.y +| r.height;
         const limit = key -| 1 -| gap;
         if (lower <= limit) return 0;
@@ -2495,7 +2508,7 @@ pub const App = struct {
     /// gap and one frame line on each side. The panes' rectangles in it are
     /// the insides of their frames.
     pub fn tiledArea(self: *const App) Rect {
-        return geometry.tiledArea(self.paneArea(), self.gaps);
+        return geometry.tiledArea(self.paneArea(), self.liveGaps());
     }
 
     /// The zoomed pane, while it is still shown in the active workspace.
@@ -2524,7 +2537,7 @@ pub const App = struct {
         }
 
         const w = self.activeWorkspace() orelse return;
-        var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.gaps);
+        var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.liveGaps());
         defer l.deinit(self.a);
         // The zoomed pane's viewport (and so its PTY) takes the whole tiled
         // area; the panes it hides keep their tiled viewports but draw nothing.
@@ -3877,6 +3890,7 @@ pub const App = struct {
                 axis,
                 sign,
                 self.tiledArea(),
+                self.liveGaps(),
                 sizes,
             );
 
@@ -3945,7 +3959,8 @@ pub const App = struct {
     const ViewSizes = struct {
         app: *App,
 
-        /// The cells between two panes' insides along `on`.
+        /// The cells between two panes' insides along `on`, as the server
+        /// measures them: the configured gaps, never folded.
         pub fn separator(ctx: @This(), on: layout.Axis) u32 {
             return ctx.app.gaps.separator(on);
         }
@@ -4050,7 +4065,7 @@ pub const App = struct {
         if (self.target != .session) return null;
         const w = self.activeWorkspace() orelse return null;
         const f = self.focus orelse return null;
-        var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.gaps);
+        var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.liveGaps());
         defer l.deinit(self.a);
         const from = for (l.leaves.items) |leaf| {
             if (std.mem.eql(u8, leaf.pane, f)) break leaf.rect;
@@ -5276,7 +5291,7 @@ pub const App = struct {
                         try self.drawBorders(surface, z);
                         try pane_draw.drawPane(self, surface, z);
                     } else {
-                        var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.gaps);
+                        var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.liveGaps());
                         defer l.deinit(self.a);
                         try self.drawBorders(surface, null);
                         for (l.leaves.items) |leaf| {
