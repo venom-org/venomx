@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const proto = @import("proto");
+const term = @import("venom-term");
 const cfg = @import("cfg");
 const status_layout = @import("../core/root.zig").status_layout;
 const cs = @import("term_chrome").status;
@@ -534,4 +535,98 @@ test "a config .when shows a segment only while the focused pane has its tags, a
     defer a.free(line);
     try expect(!has(line, "PROD"));
     try expect(has(line, "FLAG"));
+}
+
+fn drop(surface: *term.Surface) void {
+    var out: std.Io.Writer.Allocating = .init(a);
+    defer out.deinit();
+    surface.deinit(&out.writer);
+}
+
+/// A render of `c`.
+fn render(c: *Screen) !term.Surface {
+    var out: std.Io.Writer.Allocating = .init(a);
+    defer out.deinit();
+    var surface = try term.Surface.init(a, c.app.cols, c.app.rows);
+    errdefer surface.deinit(&out.writer);
+    try c.app.render(&surface);
+    return surface;
+}
+
+fn bgAt(surface: *const term.Surface, x: u16, y: u16) ?term.Color {
+    return surface.get(x, y).?.style.bg;
+}
+
+test "the status line is a bar inset by the outer gap, with a gap row to the tiles" {
+    var c = try Screen.init(40, 12);
+    defer c.deinit();
+    c.app.gaps = .{};
+    try c.app.control(lone_workspace);
+    const bar_bg = c.app.chrome.statusBar().bg;
+    const ground = c.app.groundStyle().bg;
+
+    var top = try render(&c);
+    defer drop(&top);
+    // Two columns of ground at each end, the bar between them.
+    for ([_]u16{ 0, 1, 38, 39 }) |x| try expect(std.meta.eql(bgAt(&top, x, 0), ground));
+    // The session block's name is at column 3; the right end is the bar's own ground.
+    try expectEqualStrings("s", top.get(3, 0).?.text);
+    try expect(std.meta.eql(bgAt(&top, 37, 0), bar_bg));
+    // The outer gap's row is the one gap row; the frame is on row 2.
+    try expectEqual(@as(u16, 1), c.app.paneArea().y);
+    try expectEqual(@as(u16, 3), c.app.tiledArea().y);
+
+    try configure(&c, "{ \"position\": \"bottom\" }");
+    var bottom = try render(&c);
+    defer drop(&bottom);
+    try expectEqual(@as(?u16, 11), c.app.statusRow());
+    for ([_]u16{ 0, 1, 38, 39 }) |x| try expect(std.meta.eql(bgAt(&bottom, x, 11), ground));
+    try expectEqualStrings("s", bottom.get(3, 11).?.text);
+    try expect(std.meta.eql(bgAt(&bottom, 37, 11), bar_bg));
+    // The tiles' lower frame line is on row 9: one gap row (10) above the bar.
+    try expectEqual(@as(u16, 9), c.app.tiledArea().y + c.app.tiledArea().height);
+
+    // With no outer gap the bar spans the screen.
+    c.app.gaps = .none;
+    c.app.dirty = true;
+    var flat = try render(&c);
+    defer drop(&flat);
+    try expectEqualStrings("s", flat.get(1, 11).?.text);
+    try expect(std.meta.eql(bgAt(&flat, 39, 11), bar_bg));
+}
+
+test "the key line is a bar inset by the outer gap; the bottom frame lines rise to keep a gap row" {
+    var c = try Screen.init(40, 12);
+    defer c.deinit();
+    c.app.gaps = .{};
+    try c.app.control(lone_workspace);
+    const p = c.app.pane("p0").?;
+    p.stream.vt = try @import("vt").Vt.init(a, .{ .cols = 36, .rows = 8 });
+    p.stream.phase = .live;
+    p.stream.writer = true;
+    try c.app.run(.{ .local = .copy_mode });
+    const key = c.app.keyLineRow().?;
+    try expectEqual(@as(u16, 11), key);
+    const rect = p.rect;
+
+    var surface = try render(&c);
+    defer drop(&surface);
+    const bar_bg = c.app.chrome.statusBar().bg;
+    for ([_]u16{ 0, 1, 38, 39 }) |x| try expect(std.meta.eql(bgAt(&surface, x, key), c.app.groundStyle().bg));
+    for ([_]u16{ 2, 20, 37 }) |x| try expect(std.meta.eql(bgAt(&surface, x, key), bar_bg));
+
+    // The pane keeps its size; its frame's lower line is drawn one row
+    // up, over its last row, so one gap row remains above the key line.
+    try expectEqual(rect, p.rect);
+    try expectEqual(@as(u16, 1), c.app.frameLift(rect));
+    const lower = rect.y + rect.height - 1;
+    try expectEqual(key - 2, lower);
+    try expect(std.mem.indexOf(u8, surface.get(rect.x + 1, lower).?.text, "─") != null or
+        std.mem.indexOf(u8, surface.get(rect.x + 1, lower).?.text, "━") != null);
+    try expectEqualStrings(" ", surface.get(rect.x + 1, key - 1).?.text);
+
+    // With no outer gap the frame line sits right above the key line.
+    c.app.gaps = .none;
+    try c.app.place();
+    try expectEqual(@as(u16, 1), c.app.frameLift(c.app.pane("p0").?.rect) + 0);
 }

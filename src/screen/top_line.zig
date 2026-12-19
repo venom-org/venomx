@@ -415,7 +415,9 @@ const fitted_segments = [_][]const u8{
 pub fn draw(self: *App, surface: *Surface) !void {
     const y = self.statusRow().?;
     const base = self.chrome.statusBar();
-    try surface.clear(.{ .y = y, .width = self.cols, .height = 1 }, base);
+    try surface.clear(.{ .y = y, .width = self.cols, .height = 1 }, self.groundStyle());
+    const bar = self.barRect(y);
+    try surface.clear(bar.region(), base);
     // What the pane blocks show, even while the prompt covers them, so
     // the damage path does not keep falling back to full renders.
     self.top_line.status_key = statusKey(self);
@@ -433,7 +435,7 @@ pub fn draw(self: *App, surface: *Surface) !void {
     var prev: ?[]const u8 = null;
 
     var prev_end: u16 = 0;
-    for (try status_tray.layout(arena.allocator(), items, self.cols)) |placed| {
+    for (try placeBar(self, arena.allocator(), items)) |placed| {
         const side = @backingInt(placed.side);
         if (side == 0) {
             if (prev) |id| try closeZone(self, surface, y, id, prev_end, placed);
@@ -447,7 +449,7 @@ pub fn draw(self: *App, surface: *Surface) !void {
         const region: term.Region = .{
             .x = placed.x,
             .y = y,
-            .width = self.cols -| placed.x,
+            .width = bar.x +| bar.width -| placed.x,
             .height = 1,
         };
         if (std.mem.eql(u8, placed.id, "venomx.session")) {
@@ -485,6 +487,14 @@ pub fn draw(self: *App, surface: *Surface) !void {
     if (prev) |id| try closeZone(self, surface, y, id, prev_end, null);
 }
 
+/// The tray laid out in the bar: its columns start at the bar's left edge.
+fn placeBar(self: *const App, a: std.mem.Allocator, items: []const cs.Item) ![]cs.Placed {
+    const bar = self.barRect(0);
+    const placed = try status_tray.layout(a, items, bar.width);
+    for (placed) |*p| p.x +|= bar.x;
+    return placed;
+}
+
 /// The separator after left item `id` (which ends at `end`), before
 /// `next` (null: none). After the session, the fang cut in the signal,
 /// on ash when the workspaces follow; after the workspaces, a cell of
@@ -500,7 +510,8 @@ fn closeZone(
     const c = self.chrome;
     const base = c.statusBar();
     const ash = c.color(c.theme.roles.selection);
-    const limit = if (next) |n| n.x else self.cols;
+    const bar = self.barRect(y);
+    const limit = if (next) |n| n.x else bar.x +| bar.width;
     const cell = struct {
         fn put(s: *Surface, x: u16, row: u16, lim: u16, text: []const u8, st: Style) !void {
             if (x < lim) try s.text(.{ .x = x, .y = row, .width = 1, .height = 1 }, text, st);
@@ -712,7 +723,7 @@ fn drawPanes(self: *const App, surface: *Surface, at: u16, y: u16, text: []const
         };
     }
 
-    if (cut and right < self.cols) {
+    if (cut and right < self.barRect(y).x +| self.barRect(y).width) {
         try surface.text(.{ .x = right, .y = y, .width = 1, .height = 1 }, "…", bar);
     }
 }
@@ -1069,7 +1080,7 @@ fn fitPanes(self: *App, a: std.mem.Allocator, items: []cs.Item) !void {
     for (items, 0..) |it, i| if (i != at) try others.append(a, it);
     var used = [3]usize{ 0, 0, 0 };
     var count = [3]usize{ 0, 0, 0 };
-    for (try status_tray.layout(a, others.items, self.cols)) |placed| {
+    for (try status_tray.layout(a, others.items, self.barRect(0).width)) |placed| {
         const side = @backingInt(placed.side);
         used[side] += text_width.width(placed.text) +
             (if (count[side] > 0) @as(usize, cs.separator_width) else 0);
@@ -1088,7 +1099,7 @@ fn fitPanes(self: *App, a: std.mem.Allocator, items: []cs.Item) !void {
     const lead: usize = if (count[own] > 0) @as(usize, cs.separator_width) else 0;
     const room = @as(
         usize,
-        self.cols,
+        self.barRect(0).width,
     ) -| (used[0] + used[1] + used[2] + lead + (sides - 1) * cs.side_gap);
 
     if (text_width.width(items[at].text) <= room) return;
@@ -1288,7 +1299,7 @@ pub fn statusItems(self: *App, a: std.mem.Allocator) ![]cs.Item {
     for (tries, 0..) |t, i| {
         const items = try statusItemsAt(self, a, t[0]);
         self.top_line.fit = t[0];
-        if (i + 1 == tries.len or try fitsWhole(a, items, self.cols, t[1])) {
+        if (i + 1 == tries.len or try fitsWhole(a, items, self.barRect(0).width, t[1])) {
             try fitPanes(self, a, items);
             return items;
         }
@@ -1543,7 +1554,7 @@ pub fn click(self: *App, m: term.Input.Mouse) !void {
     const items = try statusItems(self, x);
     defer self.top_line.dropItems();
 
-    const placed = try status_tray.layout(x, items, self.cols);
+    const placed = try placeBar(self, x, items);
     const id = cs.hit(placed, @intCast(m.x)) orelse return;
     // A pane block focuses its pane, unless a config `click` replaces it.
     const own_click = if (self.shared.status.segment(id)) |s| s.click != null else false;

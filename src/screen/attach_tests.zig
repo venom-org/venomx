@@ -2483,10 +2483,16 @@ test "leader [ v enters copy mode; vi motions select, y copies with OSC 52 and l
     var surface = try term.Surface.init(a, app.cols, app.rows);
     defer surface.deinit(&out.writer);
     try app.render(&surface);
+    // The key line shows in copy mode, so the frame's lower line is drawn
+    // over the pane's last row, where the cursor is: it is not shown.
+    try expect(surface.cursor == null);
+    // Up to "row 18", which is in view: the cursor is on its column.
+    _ = try app.feedInput("kk");
+    try app.render(&surface);
     try expectEqual(p.rect.x + 2, surface.cursor.?.x);
-    try expectEqual(p.rect.y + p.rect.height - 1, surface.cursor.?.y);
-    // Up to "row 19", select its first word, yank.
-    _ = try app.feedInput("k0vey");
+    try expectEqual(p.rect.y + p.rect.height - 3, surface.cursor.?.y);
+    // Select its first word, yank.
+    _ = try app.feedInput("0vey");
     try std.testing.expectEqualStrings("\x1b]52;c;cm93\x07", app.host.items);
     try expect(p.copy == null and p.selection == null and p.scroll == null);
     _ = try expectInputs(p, "");
@@ -2539,10 +2545,11 @@ test "copy mode / searches the history, shows the line, highlights matches; n re
     _ = try app.feedInput("\x02[?nope\r");
     try expect(p.copy != null);
     try expect(std.mem.indexOf(u8, app.message.items, "pattern not found: nope") != null);
-    // ? finds "row 19" just above the prompt; its cells are drawn on gold.
-    _ = try app.feedInput("?row 19\r");
+    // ? finds "row 18"; its cells are drawn on gold. The lines below it are
+    // under the frame the key line lifts, so "row 19" would not show.
+    _ = try app.feedInput("?row 18\r");
     const at = p.copy.?.cursor;
-    try expect(at.row == ten.row + 9 and at.col == 0);
+    try expect(at.row == ten.row + 8 and at.col == 0);
     var out: std.Io.Writer.Allocating = .init(a);
     defer out.deinit();
     var surface = try term.Surface.init(a, app.cols, app.rows);

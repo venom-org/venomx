@@ -22,6 +22,12 @@ battery level.
 }
 ```
 
+The line is a bar inset by the outer gap of [`layout.gaps`](configuration.md):
+two columns of the terminal's ground at each end by default, with its own
+ground between them. Its row of the outer gap is the one gap row between the
+line and the tiles: under it with `position` `top`, above it with `bottom`.
+With no outer gap the bar spans the screen.
+
 These are the defaults. `position` is `top` or `bottom`. The lists set the
 drawing order on each side. A segment someone else publishes and you did not
 list goes on the side it asks for, unless `"unlisted": "hide"`, which draws
@@ -82,8 +88,13 @@ it helps: while a map other than `root` is open (resize, lock, your own maps,
 a pending sequence), in copy mode, while the which-key menu, a picker, the
 command prompt or a confirm box is open, and while the focused pane is a
 popup or names its keys. At the `root` map with nothing open there is none
-and the panes keep that row. It is drawn over the bottom row, so no pane is
-resized when it comes or goes; it folds while copy mode's search line is
+and the panes keep that row. It is a bar like the status line, inset by the
+same outer gap, and takes the bottom row of the workspace area (the row above
+a bottom status line). Where that leaves fewer than one gap row between it and
+the lower frame lines of the bottom tiles, those lines are drawn higher, over
+the tiles' last rows, until one gap row remains (with the default gaps, one row
+over each bottom tile; with no outer gap the frame line sits right above the
+bar). No pane is resized when the line comes or goes; it folds while copy mode's search line is
 typed. A float or popup that reaches the bottom row moves up one row while
 the line shows; one as tall as the workspace folds it. A drawer drawn over
 the panes (on a narrow terminal) ends above the line. Clicks on the line
