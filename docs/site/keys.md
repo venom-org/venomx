@@ -409,7 +409,7 @@ The `root` keys still work in resize mode.
 
 With a float focused, resize mode resizes the float itself (see
 [Floats and popups](floats.md#moving-and-resizing-a-float)); with a drawer
-focused, `h` and `l` move its edge (see [Drawers](drawers.md#width)).
+focused, `h` and `l` move its inner frame line (see [Drawers](drawers.md#width)).
 
 ## Lock mode
 

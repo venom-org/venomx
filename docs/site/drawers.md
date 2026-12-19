@@ -32,31 +32,36 @@ and closed, never replaced.
 
 ## How a drawer looks
 
-A drawer has no border and no title row. Its inner edge is one cell in the
-status bar's colour, in the signal colour while the drawer has focus, so it
-never reads as a split between tiles. Its name is in the top line instead:
-`◧ name` at the left end for the left drawer, `name ◨` at the right end for
-the right one (see [Status line](status-line.md)). The names stay there on
-every workspace, as the drawers do, and a click on one opens or closes that
-drawer.
+A drawer is a framed panel at its edge of the screen, square like a tile.
+Its title is in the top border: `◧ name` for the left drawer or `◨ name` for
+the right one at the left, and `left drawer` or `right drawer` at the right.
+Like a tile it shows focus with a heavy frame in the signal colour, and while
+its program needs you the frame and the label are in the warning colour and the
+label reads `needs you`. The top line keeps the drawer's name too (see
+[Status line](status-line.md)): the names stay there on every workspace, as
+the drawers do, and a click on one opens or closes that drawer.
 
 On a screen 100 columns wide or more, an open drawer pushes the tiles aside.
-On a narrower one it is drawn over the panes, and `esc` closes it.
+It sits inside the outer gap, as tall as the tiles' frames, and the tiles lie
+one inner gap away from it (when the inner gap is 0 the two frames share
+their line). On a narrower screen the drawer is drawn over the panes at its
+edge, in a moat of empty space on its inner side like a popup, and `esc`
+closes it; the panes keep their size.
 
 ## Width
 
 A drawer opened without a width takes `floats.drawers.left_width` or
 `floats.drawers.right_width` from your [config](configuration.md#floats), as a
-percent of the screen's width (30% by default):
+percent of the screen's width (30% by default), the frame counted:
 
 ```json
 "floats": { "drawers": { "left_width": "25%", "right_width": "35%" } }
 ```
 
 To change an open drawer's width, focus it and use resize mode (`alt+r`):
-`h` and `l` move its inner edge, toward the panes to widen it and toward its
+`h` and `l` move its inner frame line, toward the panes to widen it and toward its
 own side to narrow it (`l` widens the left drawer, `h` the right one). With
-the mouse, drag the drawer's edge cell. The new width keeps the drawer's unit,
+the mouse, drag the drawer's inner frame line. The new width keeps the drawer's unit,
 cells or a percent of the screen's width, and goes to every screen of the
 session.
 
