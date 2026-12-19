@@ -31,6 +31,7 @@ const Overlay = @import("../screen/root.zig").app.Overlay;
 const screen_mod = @import("../screen/root.zig");
 const styles = screen_mod.style;
 const term_chrome = @import("term_chrome");
+const chrome_theme = @import("../core/root.zig").theme;
 
 fn dropRequests(c: *Screen) void {
     for (c.app.requests.items) |r| a.free(r.params);
@@ -2004,6 +2005,146 @@ test "with no inner gap a pushing drawer shares its line with the tiles' frame, 
     const line_x = wide.app.drawerGutter(o).?;
     try expectEqual(o.outer.x + o.outer.width - 1, line_x);
     try expect(!std.mem.eql(u8, " ", shot.cell(line_x, o.outer.y).text));
+}
+
+fn setRightDrawer(d: *Daemon) ![]u8 {
+    var set = try okValue(
+        d,
+        &d.owner,
+        "drawer.set",
+        "{\"session\":\"s0\",\"slot\":\"right\",\"width\":\"30\",\"argv\":[\"sleep\",\"30\"]}",
+    );
+    defer set.deinit();
+    return a.dupe(u8, set.value.object.get("ok").?.object.get("pane").?.string);
+}
+
+test "a pushing right drawer sits inside the outer gap, one inner gap from the tiles, and resizes by its inner line" {
+    var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 120, .rows = 32 } });
+    defer scene.deinit();
+    const d = scene.d;
+    const wide = &scene.screen;
+    wide.app.gaps = .{};
+    const drawer = try setRightDrawer(d);
+    defer a.free(drawer);
+    try wide.sync(d);
+    // Right past the last tile reaches the drawer.
+    for (0..8) |_| if (!std.mem.eql(u8, drawer, wide.app.focus.?)) try wide.app.run(.{ .local = .focus_right });
+    try expectEqualStrings(drawer, wide.app.focus.?);
+    const o = wide.app.sessionDrawer(.right).?;
+    // 120 columns less the 2 of the outer gap less its 30.
+    try expectEqual(@as(u16, 88), o.outer.x);
+    try expectEqual(@as(u16, 30), o.outer.width);
+    // The tile's right frame line, then the 2 columns of inner gap.
+    var right_edge: u16 = 0;
+    for (wide.app.panes.items) |p| {
+        if (std.mem.eql(u8, p.stream.pane, drawer)) continue;
+        right_edge = @max(right_edge, p.rect.x + p.rect.width);
+    }
+    try expectEqual(o.outer.x - 3, right_edge);
+    {
+        var shot = try Shot.init(wide);
+        defer shot.deinit();
+        var buf: [128]u8 = undefined;
+        const top = shot.row(&buf, o.outer.x, o.outer.y, 30);
+        try expect(std.mem.startsWith(u8, top, "┏━ ◨ sleep "));
+        try expect(std.mem.endsWith(u8, top, " right drawer ━┓"));
+        try expectEqualStrings("┃", shot.cell(o.outer.x, o.outer.y + 2).text);
+    }
+    // Dragging its inner line (column 88) to column 78 makes it 40 wide.
+    _ = try wide.app.feedInput("\x1b[<0;89;5M\x1b[<32;83;5M\x1b[<32;79;5M\x1b[<0;79;5m");
+    try expectEqual(@as(u16, 38), wide.app.pane(drawer).?.rect.width);
+    try wide.flush(d, &scene.conn);
+    try expectEqualStrings("40", d.product.pane(drawer).?.float.?.explicit.width.?);
+}
+
+test "a drawer's frame line is on bg and its inside on bg_pane" {
+    var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 120, .rows = 32 } });
+    defer scene.deinit();
+    const d = scene.d;
+    const wide = &scene.screen;
+    wide.app.chrome = chrome_theme.chrome(.trve, .truecolor);
+    const drawer = try setLeftDrawer(d);
+    defer a.free(drawer);
+    try wide.sync(d);
+    try wide.app.run(.{ .local = .focus_left });
+    const o = wide.app.sessionDrawer(.left).?;
+    const inside = wide.app.pane(drawer).?.rect;
+    const bg = term.Color{ .rgb = term.theme.trve.roles.bg.rgb };
+    var shot = try Shot.init(wide);
+    defer shot.deinit();
+    try expectEqual(bg, shot.cell(wide.app.drawerGutter(o).?, inside.y).style.bg);
+    // The title's cells too.
+    try expectEqual(bg, shot.cell(o.outer.x + 3, o.outer.y).style.bg);
+    try expectEqual(term.Color.default, shot.cell(inside.x, inside.y).style.bg);
+    try expectEqual(
+        term.Color{ .rgb = term.theme.trve.roles.pane().rgb },
+        shot.surface.defaults.bg,
+    );
+    // The same for a drawer drawn over the panes.
+    try wide.app.resize(80, 24);
+    try wide.app.place();
+    var narrow = try Shot.init(wide);
+    defer narrow.deinit();
+    const at = wide.app.pane(drawer).?.rect;
+    try expectEqual(bg, narrow.cell(wide.app.drawerGutter(wide.app.sessionDrawer(.left).?).?, at.y).style.bg);
+    try expectEqual(term.Color.default, narrow.cell(at.x, at.y).style.bg);
+}
+
+test "an unfocused drawer that needs you says so in warn, frame and label" {
+    var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 120, .rows = 32 } });
+    defer scene.deinit();
+    const d = scene.d;
+    const wide = &scene.screen;
+    wide.app.gaps = .{};
+    wide.app.chrome = chrome_theme.chrome(.trve, .truecolor);
+    const drawer = try setLeftDrawer(d);
+    defer a.free(drawer);
+    try wide.sync(d);
+    try wide.app.run(.{ .local = .focus_left });
+    try wide.app.run(.{ .local = .focus_right });
+    try expectEqualStrings("p0", wide.app.focus.?);
+    const params = try std.fmt.allocPrint(a, "{{\"pane\":\"{s}\",\"level\":\"warn\"}}", .{drawer});
+    defer a.free(params);
+    try d.ok(&d.owner, "pane.attention", params);
+    try wide.sync(d);
+    const o = wide.app.sessionDrawer(.left).?;
+    const warn = wide.app.chrome.text(wide.app.chrome.theme.roles.warn).fg;
+    var shot = try Shot.init(wide);
+    defer shot.deinit();
+    var buf: [128]u8 = undefined;
+    const top = shot.row(&buf, o.outer.x, o.outer.y, o.outer.width);
+    try expect(std.mem.endsWith(u8, top, " needs you ─┐"));
+    try expect(std.mem.indexOf(u8, top, "left drawer") == null);
+    // The label starts 12 cells before the corner; the frame is a hairline in warn.
+    const label_x = o.outer.x + o.outer.width - 2 - 1 - 9;
+    try expectEqualStrings("n", shot.cell(label_x, o.outer.y).text);
+    try expectEqual(warn, shot.cell(label_x, o.outer.y).style.fg);
+    const line_x = wide.app.drawerGutter(o).?;
+    try expectEqualStrings("│", shot.cell(line_x, o.outer.y + 2).text);
+    try expectEqual(warn, shot.cell(line_x, o.outer.y + 2).style.fg);
+}
+
+test "a drawer over the panes ends above the key line" {
+    var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 80, .rows = 24 } });
+    defer scene.deinit();
+    const d = scene.d;
+    const narrow = &scene.screen;
+    const drawer = try setLeftDrawer(d);
+    defer a.free(drawer);
+    try narrow.sync(d);
+    try narrow.app.run(.{ .local = .focus_left });
+    try expectEqualStrings(drawer, narrow.app.focus.?);
+    // Locking shows the key line over the bottom row.
+    _ = try narrow.app.feedInput("\x02Q");
+    const key = narrow.app.keyLineRow().?;
+    var shot = try Shot.init(narrow);
+    defer shot.deinit();
+    const o = narrow.app.sessionDrawer(.left).?;
+    const inner = narrow.app.pane(drawer).?.rect;
+    // The bottom frame line is on the row after the inside, above the key line.
+    try expect(o.outer.y + o.outer.height <= key);
+    try expectEqual(o.outer.y + o.outer.height, inner.y + inner.height + 1);
+    try expectEqualStrings("┗", shot.cell(o.outer.x, o.outer.y + o.outer.height - 1).text);
 }
 
 test "a drawer's marker leads the top line, dim while closed, and a click on it opens the drawer" {

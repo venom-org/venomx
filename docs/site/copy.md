@@ -75,7 +75,7 @@ the keyboard one. Leaving returns the pane to its live screen.
   it has one.
 - Drag a float by its title line to move it, or by a border to resize it; see
   [Floats and popups](floats.md#moving-and-resizing-a-float). Drag a drawer's
-  edge to resize it; see [Drawers](drawers.md#width).
+  inner frame line to resize it; see [Drawers](drawers.md#width).
 
 ## Paste
 
