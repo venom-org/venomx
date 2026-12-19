@@ -169,10 +169,12 @@ pub fn check(a: std.mem.Allocator, r: Request) !?Failure {
 }
 
 /// Names a session may not set, though a spawn request may: the dynamic
-/// loader's, `PATH`, the shells' startup hooks, and git's command and
-/// configuration overrides. A session's variables reach every later pane,
-/// survive restarts and are chosen by someone other than the pane's
-/// creator, so these would quietly change what runs there.
+/// loader's, `PATH`, the shells' startup hooks and exported functions, the
+/// Node, Python, Perl and Ruby code loaders, the password prompt programs,
+/// and git's command, repository and configuration overrides. A session's
+/// variables reach every later pane, survive restarts and are chosen by
+/// someone other than the pane's creator, so these would quietly change
+/// what runs there. `HOME`, `SHELL` and `IFS` stay allowed.
 const session_denied = [_][]const u8{
     "PATH",
     "BASH_ENV",
@@ -180,15 +182,28 @@ const session_denied = [_][]const u8{
     "PROMPT_COMMAND",
     "SHELLOPTS",
     "BASHOPTS",
+    "ZDOTDIR",
+    "NODE_OPTIONS",
+    "PYTHONPATH",
+    "PYTHONSTARTUP",
+    "PYTHONHOME",
+    "PERL5OPT",
+    "PERL5LIB",
+    "RUBYOPT",
+    "RUBYLIB",
     "GIT_SSH",
     "GIT_SSH_COMMAND",
     "GIT_EXEC_PATH",
+    "GIT_DIR",
+    "GIT_ASKPASS",
+    "SSH_ASKPASS",
+    "SUDO_ASKPASS",
 };
-const session_denied_prefixes = [_][]const u8{ "LD_", "DYLD_", "GIT_CONFIG" };
+const session_denied_prefixes = [_][]const u8{ "LD_", "DYLD_", "GIT_CONFIG", "BASH_FUNC_" };
 
 /// Why a session may not set `name`, past the request rules, or null:
 /// `credential` for a name ending in `_TOKEN` or `_PRINCIPAL`, `reserved`
-/// for a loader, startup or git override name.
+/// for a name that loads or runs code (`session_denied`).
 pub fn sessionNameReason(name: []const u8) ?[]const u8 {
     if (std.mem.endsWith(u8, name, "_TOKEN") or std.mem.endsWith(u8, name, "_PRINCIPAL"))
         return "credential";
@@ -208,7 +223,7 @@ pub fn size(vars: []const Var) usize {
 /// `session.env`'s rules: the request rules, then the session's own. A
 /// session keeps its variables and writes them to checkpoints, so no
 /// `*_TOKEN` or `*_PRINCIPAL` name and no token-shaped value; it reaches
-/// every later pane, so no loader, startup or git override name
+/// every later pane, so no name that loads or runs code
 /// (`sessionNameReason`). Last, once `r` is applied to `current`, at most
 /// `max_session` variables of at most `max_total` bytes.
 pub fn checkSession(a: std.mem.Allocator, r: Request, current: []const Var) !?Failure {
@@ -902,9 +917,15 @@ test "session variables: credential rules, the count after applying, and apply o
         "PATH",             "BASH_ENV",              "ENV",                   "PROMPT_COMMAND",
         "SHELLOPTS",        "BASHOPTS",              "GIT_SSH",               "GIT_SSH_COMMAND",
         "GIT_EXEC_PATH",    "LD_LIBRARY_PATH",       "DYLD_INSERT_LIBRARIES", "GIT_CONFIG",
-        "GIT_CONFIG_KEY_0", "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_KEY_0", "GIT_CONFIG_PARAMETERS", "ZDOTDIR",               "NODE_OPTIONS",
+        "PYTHONPATH",       "PYTHONSTARTUP",         "PYTHONHOME",            "PERL5OPT",
+        "PERL5LIB",         "RUBYOPT",               "RUBYLIB",               "GIT_DIR",
+        "GIT_ASKPASS",      "SSH_ASKPASS",           "SUDO_ASKPASS",          "BASH_FUNC_ls",
     }) |n| try testing.expectEqualStrings("reserved", sessionNameReason(n).?);
-    for ([_][]const u8{ "PATHS", "MANPATH", "ENVIRONMENT", "GIT_AUTHOR_NAME", "OLD_PWD" }) |n|
+    for ([_][]const u8{
+        "PATHS",            "MANPATH",  "ENVIRONMENT", "GIT_AUTHOR_NAME", "OLD_PWD", "NODE_ENV",
+        "PYTHONUNBUFFERED", "GIT_DIRS", "HOME",        "SHELL",           "IFS",     "BASH_FUNC",
+    }) |n|
         try testing.expect(sessionNameReason(n) == null);
 
     // Unset first, then set: replaced in place, new ones at the end.

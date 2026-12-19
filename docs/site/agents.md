@@ -107,13 +107,19 @@ session, so they come back on restore and reach the panes relaunched then.
 Keep secrets out of them: a name ending in `_TOKEN` or `_PRINCIPAL`, or a
 value that looks like a token, is refused (`invalid_params.env`, reason
 `credential`). Because they reach every later pane, a session can't set the
-names that change what a program loads or runs at start: `LD_*`, `DYLD_*`,
-`PATH`, `BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `BASHOPTS`,
-`GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_CONFIG*` and `GIT_EXEC_PATH` are refused
-with reason `reserved` (a start command's own `--env` may still set them,
-and `--env-unset` on the session may remove them). A session holds at most
-64 variables of at most 262144 bytes in all (name + value + 2 each). `session
-get` lists their names (`env_names`) and `session.env_changed` announces a
+names that change what a program loads or runs: `LD_*`, `DYLD_*`, `PATH`,
+`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `BASHOPTS`, `ZDOTDIR`,
+`BASH_FUNC_*`, `NODE_OPTIONS`, `PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONHOME`,
+`PERL5OPT`, `PERL5LIB`, `RUBYOPT`, `RUBYLIB`, `GIT_SSH`, `GIT_SSH_COMMAND`,
+`GIT_CONFIG*`, `GIT_EXEC_PATH`, `GIT_DIR`, `GIT_ASKPASS`, `SSH_ASKPASS` and
+`SUDO_ASKPASS` are refused with reason `reserved` (a start command's own
+`--env` may still set them, and `--env-unset` on the session may remove
+them). A session holds at most 64 variables of at most 262144 bytes in all
+(name + value + 2 each). A start command's own `--env` has the same bound of
+its own, so a pane's environment can carry up to twice that on top of the
+server's; one too large for the system to start fails with
+`unavailable.spawn`, reason `too_large`, and starts nothing. `session get`
+lists their names (`env_names`) and `session.env_changed` announces a
 change, never a value.
 
 `pane list` shows a pane's `cwd` when its program reports one with OSC 7
