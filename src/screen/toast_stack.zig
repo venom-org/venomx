@@ -154,10 +154,19 @@ pub fn drawToasts(self: *App, surface: *Surface) !void {
         var glyph_style = styles.roleStyle(self.chrome, lv.style());
         glyph_style.bg = ground.bg;
         var edge = rule;
-        // A toast that needs you has its border in warn, a critical one in
-        // danger.
-        if (n.critical or lv == .warn) edge = glyph_style;
-        try self.drawMoat(surface, .{ .x = x, .y = y, .width = l.width, .height = l.height });
+        // A toast about a pane that needs you has its border in warn, a
+        // critical one in danger.
+        if (n.critical) {
+            edge = glyph_style;
+        } else if (n.pane) |id| if (self.paneNeedsYou(id)) {
+            edge = styles.roleStyle(self.chrome, "warn");
+            edge.bg = ground.bg;
+        };
+        try self.drawMoatIn(
+            surface,
+            .{ .x = x, .y = y, .width = l.width, .height = l.height },
+            area,
+        );
         try toast.draw(
             surface,
             &l,
@@ -192,7 +201,11 @@ pub fn drawToasts(self: *App, surface: *Surface) !void {
     var glyph_style = styles.roleStyle(self.chrome, worst.style());
     glyph_style.bg = ground.bg;
     const x = area.x + area.width - w - 1;
-    try self.drawMoat(surface, .{ .x = x, .y = y, .width = w, .height = toast.fold_height });
+    try self.drawMoatIn(
+        surface,
+        .{ .x = x, .y = y, .width = w, .height = toast.fold_height },
+        area,
+    );
     try toast.drawFold(
         surface,
         x,

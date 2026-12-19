@@ -5397,10 +5397,17 @@ pub const App = struct {
                         try shown.append(al, .{ .p = p, .covers = p.rect });
                     };
                 } else if (self.overlays.list.items.len == 0) return false;
-                for (try self.overlayOrder(al)) |o| if (self.pane(o.pane)) |p| try shown.append(
-                    al,
-                    .{ .p = p, .covers = o.outer },
-                );
+                for (try self.overlayOrder(al)) |o| if (self.pane(o.pane)) |p| {
+                    // An overlay with a moat covers it too: a tile damaged
+                    // under the ring must not patch text into it.
+                    const moated = o.layer != .drawer and !o.full and
+                        o.geometry.border != .none and o.outer.width >= 3 and o.outer.height >= 3;
+                    const covers = if (moated)
+                        surface_frame.moatRect(o.outer, self.fullArea())
+                    else
+                        o.outer;
+                    try shown.append(al, .{ .p = p, .covers = covers });
+                };
             },
         }
 
@@ -5679,6 +5686,17 @@ pub const App = struct {
                 .code => |c| if (c == 0) term.theme.Status.ok else term.theme.Status.danger,
                 .signal => term.theme.Status.danger,
             } else self.reportedStatus(p.stream.pane),
+        };
+    }
+
+    /// Whether the pane shows `▲`: its attention is warn or urgent, or its
+    /// process reports waiting while nothing else marks it.
+    pub fn paneNeedsYou(self: *const App, pane_id: []const u8) bool {
+        return switch (self.level(pane_id)) {
+            .warn, .urgent => true,
+            .info => false,
+            .none => if (self.pane(pane_id)) |p| p.stream.exit == null and
+                self.reportedStatus(pane_id) == .warn else self.reportedStatus(pane_id) == .warn,
         };
     }
 
@@ -5976,6 +5994,7 @@ pub const App = struct {
             var cell = surface.get(@intCast(x), @intCast(y)).?;
             cell.style.fg = faint.fg;
             cell.style.dim = faint.dim;
+            cell.style.reverse = false;
             if (bg) |b| cell.style.bg = b;
             try surface.put(@intCast(x), @intCast(y), cell);
         };
@@ -5985,10 +6004,15 @@ pub const App = struct {
     /// two columns each side, in `bg`, clipped to the workspace area. Draw
     /// it before the overlay itself.
     pub fn drawMoat(self: *const App, surface: *Surface, outer: Rect) !void {
+        try self.drawMoatIn(surface, outer, self.fullArea());
+    }
+
+    /// `drawMoat` clipped to `area`.
+    pub fn drawMoatIn(self: *const App, surface: *Surface, outer: Rect, area: Rect) !void {
         const ground: Style = if (self.look.transparent) .{} else .{
             .bg = self.chrome.color(self.chrome.theme.roles.bg),
         };
-        try surface_frame.moat(surface, outer, self.fullArea(), ground);
+        try surface_frame.moat(surface, outer, area, ground);
     }
 
     /// The frame of a modal surface (which-key, a picker, the prompt, a

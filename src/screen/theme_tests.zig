@@ -1962,3 +1962,86 @@ test "a popup dims what is behind it but not the status line; a float dims nothi
     try expectEqual(c.color(c.theme.roles.bg), dimmed.style.bg);
     try expectEqual(status_before.style, with_popup.get(0, 0).?.style);
 }
+
+fn toastEdge(app: *App, pane: ?[]const u8) !term.Style {
+    var buf: [256]u8 = undefined;
+    const subject = if (pane) |p| try std.fmt.bufPrint(&buf, ",\"subject\":\"{s}\"", .{p}) else "";
+    try send(
+        app,
+        "\"notify.posted\",\"data\":{{\"id\":\"n1\",\"summary\":\"hi\",\"toast\":true," ++
+            "\"style\":\"info\"{s}}}",
+        .{subject},
+    );
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    var surface = try draw(app);
+    defer surface.deinit(&devnull.writer);
+    const hit = app.toasts.hits[0];
+    return surface.get(hit.x, hit.y).?.style;
+}
+
+test "a toast about a pane that needs you has a warn border; others keep the rule" {
+    {
+        var app = try themedApp(.trve, .truecolor);
+        defer app.deinit();
+        const c = app.chrome;
+        try setPane(&app, "{\"pane\":\"p1\",\"session\":\"s0\"}");
+        try programRecords(&app, "[{\"id\":\"x\",\"state\":\"blocked\"}]");
+        try expectEqualStrings("▲", markOf(&app, "p1"));
+        try expect(app.paneNeedsYou("p1"));
+        const st = try toastEdge(&app, "p1");
+        try expectEqual(c.color(c.theme.roles.warn), st.fg);
+    }
+    {
+        var app = try themedApp(.trve, .truecolor);
+        defer app.deinit();
+        const c = app.chrome;
+        try setPane(&app, "{\"pane\":\"p1\",\"session\":\"s0\"}");
+        const st = try toastEdge(&app, "p1");
+        try expectEqual(c.inactiveBorder().fg, st.fg);
+    }
+    {
+        // A warn-styled notification about no pane keeps the plain border.
+        var app = try themedApp(.trve, .truecolor);
+        defer app.deinit();
+        const c = app.chrome;
+        const st = try toastEdge(&app, null);
+        try expectEqual(c.inactiveBorder().fg, st.fg);
+    }
+}
+
+test "a tile damaged under a float's moat does not patch text into it" {
+    var app = try themedApp(.trve, .truecolor);
+    defer app.deinit();
+    var buf: [512]u8 = undefined;
+    try app.control(try overlayCreated(&buf, "float", "right"));
+    app.overlay("p9").?.geometry.width = .{ .cells = 30 };
+    try app.place();
+    try fillTile(&app);
+    try goLive(app.pane("p9").?, 18, 2);
+    var out: std.Io.Writer.Allocating = .init(a);
+    defer out.deinit();
+    var surface = try term.Surface.init(a, app.cols, app.rows);
+    defer surface.deinit(&out.writer);
+    try app.render(&surface);
+    const o = app.overlay("p9").?.outer;
+    const y = o.y + 1;
+    // The tile reaches into the moat but not under the float itself.
+    const tile = app.pane("p0").?.rect;
+    try expect(tile.x + tile.width > o.x - 2 and tile.x + tile.width <= o.x);
+    try expect(!std.mem.eql(u8, "x", surface.get(o.x - 1, y).?.text));
+    // New output in the tile behind, then the damage-only render.
+    var row: u16 = 1;
+    while (row <= 8) : (row += 1) {
+        var line: [48]u8 = undefined;
+        const text = try std.fmt.bufPrint(&line, "\x1b[{d};1Hyyyyyyyyyyyyyyyyyyyyyyyyyyyyy", .{row});
+        try app.pane("p0").?.stream.vt.?.feed(text);
+    }
+    app.pane("p0").?.damaged = true;
+    app.pane_damage = true;
+    try app.render(&surface);
+    for ([_]u16{ 1, 2 }) |d| {
+        const cell = surface.get(o.x - d, y).?;
+        try expect(!std.mem.eql(u8, "y", cell.text) and !std.mem.eql(u8, "x", cell.text));
+    }
+}
