@@ -1069,6 +1069,11 @@ fn panesText(self: *App, a: std.mem.Allocator, fold: bool) ![]const u8 {
     for (listed, blocks) |p, *blk| blk.glyph = try glyphOf(self, a, p);
 
     self.top_line.pane_blocks = if (fold) try foldBlocks(a, all) else all;
+    if (self.focus) |focus| if (self.overlay(focus)) |o| if (o.layer == .drawer) {
+        const unfocused = try a.dupe(PaneBlock, self.top_line.pane_blocks);
+        for (unfocused) |*blk| blk.focus = false;
+        self.top_line.pane_blocks = unfocused;
+    };
     return blocksText(a, self.top_line.pane_blocks);
 }
 
