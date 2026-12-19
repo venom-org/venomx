@@ -1152,14 +1152,12 @@ fn fitPanes(self: *App, a: std.mem.Allocator, items: []cs.Item) !void {
         try std.fmt.allocPrint(a, "{s}…", .{text_width.fitPrefix(text, room - 1)});
 }
 
-/// The focused pane's notes (`[Z]`, `[float]`, its archive state,
-/// `(watching)`, `loading`, the attention reason), space-separated; empty
-/// when it has none. `a` must be an arena (see `workspacesText`).
+/// The focused pane's notes (its archive state, `(watching)`, `loading`,
+/// and the attention reason), space-separated; empty when it has none.
+/// `a` must be an arena (see `workspacesText`).
 fn paneNotes(self: *const App, a: std.mem.Allocator) ![]const u8 {
     const p = barFocused(self) orelse return "";
     var line: std.ArrayList(u8) = .empty;
-    if (self.zoomed() == p) try line.appendSlice(a, " [Z]");
-    if (self.overlay(p.stream.pane)) |o| try line.print(a, " [{s}]", .{@tagName(o.layer)});
     if (self.archive(p.stream.pane)) |x| {
         try line.print(
             a,
