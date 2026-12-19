@@ -103,7 +103,7 @@ pub const Look = struct {
     border: Border = .rounded,
     /// The border: the signal while focused, the rule colour otherwise.
     edge: Style,
-    /// The surface's name: bone, bold.
+    /// The surface's name: signal when focused, otherwise fg, bold.
     name: Style,
     /// The count or state at the right: muted.
     right: Style,
