@@ -65,6 +65,7 @@ test {
     _ = @import("screens.zig");
     _ = @import("screens_tests.zig");
     _ = @import("seam.zig");
+    _ = @import("session_env_tests.zig");
     _ = @import("sessions.zig");
     _ = @import("spawn_env.zig");
     _ = @import("stash.zig");

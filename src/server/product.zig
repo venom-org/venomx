@@ -93,6 +93,10 @@ pub const Session = struct {
     on_empty: OnEmpty = .keep,
     tags: Tags = .{},
     tags_revision: u64 = 0,
+    /// Variables every pane started in the session gets (`session.env`),
+    /// owned; values are zeroed when freed.
+    env: []const recovery_spec.Env = &.{},
+    env_revision: u64 = 0,
     /// The attention roll-up last published in session.attention_changed.
     attention: sessions_mod.Counts = .{},
     attention_revision: u64 = 0,
@@ -102,6 +106,7 @@ pub const Session = struct {
     /// Free the record and what it owns.
     pub fn destroy(self: *Session, a: std.mem.Allocator) void {
         self.tags.deinit(a);
+        recovery_spec.freeEnv(a, self.env);
         a.free(self.id);
         a.free(self.name);
         a.destroy(self);
@@ -922,6 +927,7 @@ pub const Product = struct {
         @"session.remove",
         @"session.tag",
         @"session.rename",
+        @"session.env",
         @"workspace.create",
     };
 
@@ -936,6 +942,7 @@ pub const Product = struct {
             else
                 self.removeSession(c, s),
             .@"session.tag", .@"session.rename" => sessions_mod.call(self, c, s),
+            .@"session.env" => sessions_mod.setEnv(self, c, s),
             .@"workspace.create" => self.createWorkspace(c, s),
         };
     }
@@ -960,6 +967,7 @@ pub const Product = struct {
                 .session = v.session,
                 .name = v.name,
                 .tags = v.tags,
+                .env_names = try sessions_mod.envNames(c.arena(), s.env),
                 .attention = v.attention,
                 .workspaces = workspaces,
             },
@@ -2901,6 +2909,7 @@ pub const Product = struct {
         const built = try spawn_env.build(
             &scratch,
             base.*,
+            if (session_) |x| x.env else &.{},
             syntax.request,
             .{
                 .token = issued.token,
@@ -3862,12 +3871,14 @@ pub const Product = struct {
                     .name = s.name,
                     .on_empty = if (s.on_empty == .remove) @as(?[]const u8, "remove") else null,
                     .tags = s.tags.items.items,
+                    .env_names = try sessions_mod.envNames(a, s.env),
                     .attention = s.attention,
                 }),
                 .event_types = &.{
                     "session.created",
                     "session.removed",
                     "session.tags_changed",
+                    "session.env_changed",
                     "session.renamed",
                     "session.attention_changed",
                 },

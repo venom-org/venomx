@@ -365,6 +365,7 @@ pub const Recovery = struct {
                     .name = try t.dupe(u8, s.name),
                     .on_empty = s.on_empty,
                     .tags = tags,
+                    .env = try spec_mod.dupeEnv(t, s.env),
                     .grants = droppedGrants(p, s.id),
                 },
             );
@@ -1184,12 +1185,17 @@ pub const Recovery = struct {
             var tags: Tags = .{};
             errdefer tags.deinit(ga);
             for (rec.tags) |tag| try tags.put(ga, tag.key, tag.value);
+            const env = try spec_mod.dupeEnv(ga, rec.env);
+            errdefer spec_mod.freeEnv(ga, env);
+            const name = try ga.dupe(u8, rec.name);
+            errdefer ga.free(name);
             x.* = .{
                 .id = id,
-                .name = try ga.dupe(u8, rec.name),
+                .name = name,
                 .owner = cl.conn.identity.principal,
                 .on_empty = rec.on_empty,
                 .tags = tags,
+                .env = env,
                 .restored = .{ .grants_dropped = rec.grants, .captured_at_ms = cp.captured_at_ms },
             };
             st.sessions.appendAssumeCapacity(x);

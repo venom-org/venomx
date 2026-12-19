@@ -95,6 +95,10 @@ border) in a role, a hue or `#rrggbb` (see [Themes](themes.md)): a desktop
 marks its sessions with it, never by changing the theme. `pane open` adds a
 pane later and lets the server place it.
 
+A desktop that wants every pane of a session, including those the person
+opens with their keys, to see some variables sets them once on the session
+with `session env` (see [Agents](agents.md#a-session-for-an-agent)).
+
 Look before you make: the server may already hold the session from a
 restore, or from the desktop's last run. `session list --json` answers.
 

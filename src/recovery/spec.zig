@@ -19,7 +19,7 @@ const ObjectMap = std.json.ObjectMap;
 const eq = std.mem.eql;
 
 const Restore = @import("../core/root.zig").pane_policy.Restore;
-pub const Env = struct { name: []const u8, value: []const u8 };
+pub const Env = spawn_env.Var;
 /// Bounds that hold on the wire and on disk.
 pub const max_argv = 1024;
 pub const max_env = 64;
@@ -118,7 +118,8 @@ fn freeStrings(a: std.mem.Allocator, list: []const []const u8) void {
     a.free(list);
 }
 
-fn freeEnv(a: std.mem.Allocator, list: []const Env) void {
+/// Free a list `dupeEnv` made, zeroing each value first.
+pub fn freeEnv(a: std.mem.Allocator, list: []const Env) void {
     for (list) |e| {
         a.free(e.name);
         std.crypto.secureZero(u8, @constCast(e.value));
@@ -141,7 +142,8 @@ fn dupeStrings(a: std.mem.Allocator, src: []const []const u8) ![]const []const u
     return out;
 }
 
-fn dupeEnv(a: std.mem.Allocator, src: []const Env) ![]const Env {
+/// A deep copy of `src`; `freeEnv` frees it.
+pub fn dupeEnv(a: std.mem.Allocator, src: []const Env) ![]const Env {
     const out = try a.alloc(Env, src.len);
     var n: usize = 0;
     errdefer {

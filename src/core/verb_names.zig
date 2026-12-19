@@ -72,6 +72,7 @@ pub const names = [_][]const u8{
     "screen.ticket",
     "server.stop",
     "session.create",
+    "session.env",
     "session.get",
     "session.list",
     "session.remove",

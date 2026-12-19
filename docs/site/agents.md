@@ -85,6 +85,26 @@ environment, minus anything that looks like a token; set `--cwd` (absolute),
 that. venomx then sets `VENOMX_TOKEN`, `VENOMX_PRINCIPAL`, `VENOMX_PANE` and
 `VENOMX_SOCKET` in the child.
 
+A session can hold variables of its own, which every pane later started in
+it gets, the shells you open by hand and its drawers included:
+
+```console
+$ venomx session env --session s0 --env '[{"name":"PROJECT","value":"payments"}]' --json
+{"session":"s0","env_names":["PROJECT"]}
+$ venomx session env --session s0 --env-unset '["PROJECT"]' --json
+{"session":"s0","env_names":[]}
+```
+
+They go on top of the server's environment, and a start command's own
+`--env-unset` and `--env` come after them, so the command wins. Panes already
+running keep their environment. Session variables are saved in checkpoints
+with their session, so they come back on restore and reach the panes
+relaunched then; for the same reason a name ending in `_TOKEN` or
+`_PRINCIPAL`, or a value that looks like a token, is refused
+(`invalid_params.env`, reason `credential`). A session holds at most 64.
+`session get` lists their names (`env_names`) and `session.env_changed`
+announces a change, never a value.
+
 `pane list` shows a pane's `cwd` when its program reports one with OSC 7
 (most shells can) and the report names this host. `--cwd-from p1` on any
 command that starts a pane starts it there instead; without a report it
