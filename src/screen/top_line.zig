@@ -174,6 +174,8 @@ const PaneBlock = struct {
     cwd: []const u8,
     process: []const u8,
     focus: bool,
+    /// The process is a shell prompt title, so narrow cuts keep its tail.
+    prompt: bool = false,
     /// The glyph of the app in the pane, drawn before the text with a space
     /// after it; empty for none.
     glyph: []const u8 = "",
@@ -967,12 +969,14 @@ fn hiddenBlock(self: *const App, a: std.mem.Allocator, o: *const Overlay) !PaneB
 /// One pane's taskbar block: its border title (`borderTitle`, as
 /// `attach.host_title` writes it), cleaned like a title line and cut
 /// with `…` past `process_cells`; a title that looks like a shell prompt
-/// loses its start instead of its end, so the directory stays visible.
+/// loses its start instead of its end, so the directory stays visible. The
+/// block shows the pane ID when the title is empty.
 fn titleBlock(self: *const App, a: std.mem.Allocator, p: *const PaneView) !PaneBlock {
     const title = self.borderTitle(p);
     var text = trimBlank(edges.clean(try a.alloc(u8, title.len), title));
+    const prompt = isShellPrompt(text);
     if (text_width.width(text) > process_cells) {
-        if (isShellPrompt(text)) {
+        if (prompt) {
             text = try tailCells(a, text, process_cells);
         } else text = try std.fmt.allocPrint(
             a,
@@ -982,7 +986,13 @@ fn titleBlock(self: *const App, a: std.mem.Allocator, p: *const PaneView) !PaneB
     }
     if (text.len == 0) text = p.stream.pane;
     const is_focus = if (barFocus(self)) |f| std.mem.eql(u8, f, p.stream.pane) else false;
-    return .{ .cwd = "", .process = text, .focus = is_focus, .pane = p.stream.pane };
+    return .{
+        .cwd = "",
+        .process = text,
+        .focus = is_focus,
+        .pane = p.stream.pane,
+        .prompt = prompt,
+    };
 }
 
 /// One pane's block: its cwd (OSC 7, `~`-shortened) and
@@ -1140,11 +1150,7 @@ fn fitPanes(self: *App, a: std.mem.Allocator, items: []cs.Item) !void {
     if (blocksWidth(blocks) > room)
         if (shareCells(widths, room -| frames, block_min_cells)) |cap| {
             for (blocks, widths) |*blk, w| if (w > cap) {
-                blk.process = try std.fmt.allocPrint(
-                    a,
-                    "{s}…",
-                    .{text_width.fitPrefix(blk.process, cap - 1)},
-                );
+                try fitPaneProcess(a, blk, cap);
             };
         };
 
@@ -1154,6 +1160,20 @@ fn fitPanes(self: *App, a: std.mem.Allocator, items: []cs.Item) !void {
         text
     else
         try std.fmt.allocPrint(a, "{s}…", .{text_width.fitPrefix(text, room - 1)});
+}
+
+/// Cuts a block's process to `cap` cells: from the left for a prompt title,
+/// from the right otherwise.
+fn fitPaneProcess(a: std.mem.Allocator, blk: *PaneBlock, cap: usize) !void {
+    if (blk.prompt) {
+        blk.process = try tailCells(a, blk.process, cap);
+    } else {
+        blk.process = try std.fmt.allocPrint(
+            a,
+            "{s}…",
+            .{text_width.fitPrefix(blk.process, cap - 1)},
+        );
+    }
 }
 
 /// The focused pane's notes (its archive state, `(watching)`, `loading`,
@@ -1724,7 +1744,47 @@ fn tailCells(a: std.mem.Allocator, s: []const u8, limit: usize) ![]const u8 {
         n += w;
         start = prev;
     }
-    return std.fmt.allocPrint(a, "…{s}", .{s[start..]});
+    return std.fmt.allocPrint(a, "…{s}", .{trimBlank(s[start..])});
+}
+
+test "prompt blocks keep distinct tails when sharing cells" {
+    const t = std.testing;
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var blocks = [_]PaneBlock{
+        .{
+            .cwd = "",
+            .process = "user@host:/very/long/directory/venomx",
+            .focus = false,
+            .prompt = true,
+        },
+        .{
+            .cwd = "",
+            .process = "user@host:/very/long/directory/venom-term",
+            .focus = false,
+            .prompt = true,
+        },
+    };
+    const widths = [_]usize{
+        text_width.width(blocks[0].process),
+        text_width.width(blocks[1].process),
+    };
+    const cap = shareCells(&widths, 24, block_min_cells).?;
+    for (&blocks, widths) |*blk, width| if (width > cap) {
+        try fitPaneProcess(a, blk, cap);
+    };
+    try t.expectEqualStrings("…tory/venomx", blocks[0].process);
+    try t.expectEqualStrings("…/venom-term", blocks[1].process);
+}
+
+test "tailCells trims the blank after its ellipsis" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    try std.testing.expectEqualStrings(
+        "…long folder",
+        try tailCells(arena.allocator(), "very long folder", 13),
+    );
 }
 
 /// Whether `title` looks like a shell prompt: `user@host:path` (a space
