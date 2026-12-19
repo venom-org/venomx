@@ -13,25 +13,50 @@ const surface_frame = @import("surface_frame.zig");
 const Style = term.Style;
 const Chrome = term.theme.Chrome;
 
-/// The ground inside a frame, in this screen's colour depth: `bg_pane` as is
-/// on truecolor, its nearest palette entry in 256 colours, the host's own
-/// ground otherwise.
-pub fn paneGround(c: Chrome) term.Color {
+/// Whether a screen of this colour depth paints the grounds itself:
+/// truecolor always, 256 colours unless the theme is transparent. Other
+/// depths leave them to the host.
+pub fn paintsGrounds(c: Chrome, transparent: bool) bool {
     return switch (c.mode) {
-        .truecolor => .{ .rgb = c.theme.roles.pane().rgb },
-        .ansi256 => term.theme.Mode.ansi256.downsample(.{ .rgb = c.theme.roles.pane().rgb }),
-        .ansi16, .none => .default,
+        .truecolor => true,
+        .ansi256 => !transparent,
+        .ansi16, .none => false,
     };
+}
+
+/// `s` as a ground: its RGB on truecolor, its nearest palette entry in 256
+/// colours (never the host's 16), else as the chrome draws it.
+fn groundOf(c: Chrome, s: term.theme.Swatch) term.Color {
+    return switch (c.mode) {
+        .truecolor => .{ .rgb = s.rgb },
+        .ansi256 => term.theme.Mode.ansi256.downsample(.{ .rgb = s.rgb }),
+        .ansi16, .none => c.color(s),
+    };
+}
+
+/// The ground inside a frame (`bg_pane`) in this screen's colour depth.
+pub fn paneGround(c: Chrome) term.Color {
+    return groundOf(c, c.theme.roles.pane());
+}
+
+/// The ground outside the frames (`bg`) in this screen's colour depth.
+pub fn outerGround(c: Chrome) term.Color {
+    return groundOf(c, c.theme.roles.bg);
 }
 
 /// What the screen paints `.default` colours in, the ground under panes'
 /// default cells and the inside of every frame: the theme's `fg` and
-/// `bg_pane` on a truecolor screen, the nearest palette `bg_pane` in 256
-/// colours, and the host terminal's own on a 16-colour or plain screen.
-/// The gaps and margins are cleared in `bg` explicitly (`App.groundStyle`).
-/// A `transparent` ground is the host's background; text stays the theme's.
+/// `bg_pane`, as RGB on a truecolor screen and as palette entries in 256
+/// colours; the host terminal's own on a 16-colour or plain screen. The
+/// gaps and margins are cleared in `bg` explicitly (`App.groundStyle`).
+/// A `transparent` ground is the host's background on every screen, and a
+/// transparent 256-colour screen leaves the foreground to the host too; on
+/// truecolor the text stays the theme's.
 pub fn groundDefaults(c: Chrome, transparent: bool) term.Surface.Defaults {
-    if (c.mode == .ansi256 and !transparent) return .{ .bg = paneGround(c) };
+    if (c.mode == .ansi256 and !transparent) return .{
+        .fg = groundOf(c, c.theme.roles.fg),
+        .bg = paneGround(c),
+    };
     if (c.mode != .truecolor) return .{};
     return .{
         .fg = .{ .rgb = c.theme.roles.fg.rgb },
@@ -189,7 +214,7 @@ test "a transparent ground leaves the background to the host, text stays the the
     );
     try std.testing.expectEqual(term.Surface.Defaults{ .fg = fg }, groundDefaults(truecolor, true));
     try std.testing.expectEqual(
-        term.Surface.Defaults{ .bg = .{ .index = 232 } },
+        term.Surface.Defaults{ .fg = .{ .index = 255 }, .bg = .{ .index = 232 } },
         groundDefaults(.{ .theme = t, .mode = .ansi256 }, false),
     );
     for ([_]Chrome{ .{ .theme = t, .mode = .ansi16 }, .{ .theme = t, .mode = .none } }) |c|
@@ -205,4 +230,13 @@ test "a transparent ground leaves the background to the host, text stays the the
         term.Color{ .index = 232 },
         floatGround(.{ .theme = t, .mode = .ansi256 }).bg,
     );
+    try std.testing.expectEqual(term.Color{ .index = 16 }, outerGround(.{ .theme = t, .mode = .ansi256 }));
+    // 16 colours keep the ANSI fallback of bg_pane.
+    try std.testing.expectEqual(
+        (Chrome{ .theme = t, .mode = .ansi16 }).color(t.roles.pane()),
+        floatGround(.{ .theme = t, .mode = .ansi16 }).bg,
+    );
+    try std.testing.expect(paintsGrounds(.{ .theme = t, .mode = .ansi256 }, false));
+    try std.testing.expect(!paintsGrounds(.{ .theme = t, .mode = .ansi256 }, true));
+    try std.testing.expect(!paintsGrounds(.{ .theme = t, .mode = .ansi16 }, false));
 }

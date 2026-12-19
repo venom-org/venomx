@@ -197,6 +197,43 @@ pub fn paneColors(t: *const theme.Theme) pane_stream.Colors {
     return .{ .fg = r.fg.rgb, .bg = r.pane().rgb, .cursor = r.cursor.rgb, .palette = t.ansi };
 }
 
+/// The RGB of entry `i` of the xterm 256-colour palette (16 to 255).
+pub fn paletteRgb(i: u8) [3]u8 {
+    if (i >= 232) {
+        const v: u8 = 8 + 10 * (i - 232);
+        return .{ v, v, v };
+    }
+    const levels = [6]u8{ 0, 95, 135, 175, 215, 255 };
+    const n = i -| 16;
+    return .{ levels[n / 36], levels[(n / 6) % 6], levels[n % 6] };
+}
+
+/// `rgb` as the nearest entry of the 256-colour palette, as the RGB it is
+/// painted in.
+pub fn nearestPaletteRgb(rgb: [3]u8) [3]u8 {
+    return switch (term.theme.Mode.ansi256.downsample(.{ .rgb = rgb })) {
+        .index => |i| paletteRgb(i),
+        else => rgb,
+    };
+}
+
+/// The colours a 256-colour screen that paints the theme reports for OSC
+/// 10/11 (and `CSI ? 996 n`): `fg` and `bg_pane` as the palette entries it
+/// paints them in. The cursor and the ANSI 16 stay the host's.
+pub fn paneColors256(t: *const theme.Theme, host: ?pane_stream.Colors) pane_stream.Colors {
+    var out: pane_stream.Colors = if (host) |h| h else .{};
+    out.fg = nearestPaletteRgb(t.roles.fg.rgb);
+    out.bg = nearestPaletteRgb(t.roles.pane().rgb);
+    return out;
+}
+
+test "the 256-colour grounds trve paints are entries 232 and 255" {
+    const c = paneColors256(resolve(.trve), null);
+    try std.testing.expectEqual([3]u8{ 0xee, 0xee, 0xee }, c.fg.?);
+    try std.testing.expectEqual([3]u8{ 0x08, 0x08, 0x08 }, c.bg.?);
+    try std.testing.expectEqual([3]u8{ 0, 0, 0 }, nearestPaletteRgb(.{ 0, 0, 0 }));
+}
+
 test "both themes hand panes their own ground, text, cursor and ANSI 16" {
     const trve = paneColors(resolve(.trve));
     const bone = paneColors(resolve(.bone));

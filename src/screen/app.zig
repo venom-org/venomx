@@ -1839,21 +1839,40 @@ pub const App = struct {
     }
 
     /// The colours this screen paints panes in, which their programs are
-    /// told (OSC 10/11/12, OSC 4). A truecolor screen paints the default
-    /// cells in the theme; any other screen, and a raw stream, leaves them
-    /// to the host terminal, so they are what the host reported, or none.
-    /// A transparent ground is the host's on every screen.
+    /// told (OSC 10/11/12, OSC 4, `CSI ? 996 n`). A truecolor screen paints
+    /// the default cells in the theme and a 256-colour one in the palette
+    /// entries nearest to it, and reports what it paints; any other screen,
+    /// and a raw stream, leaves them to the host terminal, so they are what
+    /// the host reported, or none. A transparent ground is the host's on
+    /// every screen, and a transparent 256-colour screen leaves the text
+    /// colour to the host too.
     pub fn paintedColors(self: *const App) ?pane_stream.Colors {
-        if (!self.paintsTheme()) return self.host_colors;
-        var colors = chrome_theme.paneColors(self.chrome.theme);
-        if (self.look.transparent) colors.bg = if (self.host_colors) |h| h.bg else null;
-        return colors;
+        if (self.raw) return self.host_colors;
+        switch (self.chrome.mode) {
+            .truecolor => {
+                var colors = chrome_theme.paneColors(self.chrome.theme);
+                if (self.look.transparent) colors.bg = if (self.host_colors) |h| h.bg else null;
+                return colors;
+            },
+            .ansi256 => {
+                if (self.look.transparent) return self.host_colors;
+                return chrome_theme.paneColors256(self.chrome.theme, self.host_colors);
+            },
+            .ansi16, .none => return self.host_colors,
+        }
     }
 
     /// Whether this screen paints panes' default cells and ANSI 0 to 15
     /// from the theme: only a truecolor one, and never a raw stream.
     pub fn paintsTheme(self: *const App) bool {
         return !self.raw and self.chrome.mode == .truecolor;
+    }
+
+    /// Whether this screen paints the grounds (`bg`, `bg_pane`, `fg`) itself:
+    /// a truecolor one, or a 256-colour one that is not transparent; never a
+    /// raw stream.
+    pub fn paintsGrounds(self: *const App) bool {
+        return !self.raw and styles.paintsGrounds(self.chrome, self.look.transparent);
     }
 
     /// What the host probe found: the host's colours and the colour depth
@@ -2358,14 +2377,14 @@ pub const App = struct {
     /// terminal's own with a transparent theme.
     pub fn groundStyle(self: *const App) Style {
         if (self.look.transparent) return .{};
-        return .{ .bg = self.chrome.color(self.chrome.theme.roles.bg) };
+        return .{ .bg = styles.outerGround(self.chrome) };
     }
 
     /// What the area under the tiles is cleared to: `bg` for the gaps and
     /// margins when the screen paints the theme, else (a pane on its own,
     /// a screen that leaves grounds to the host) the default ground.
     fn gapStyle(self: *const App) Style {
-        if (self.target != .session or !self.paintsTheme()) return .{};
+        if (self.target != .session or !self.paintsGrounds()) return .{};
         return self.groundStyle();
     }
 
@@ -6316,9 +6335,7 @@ pub const App = struct {
     /// and grounds in `bg`; with a transparent ground only the text dims.
     pub fn dimArea(self: *const App, surface: *Surface, r: Rect) !void {
         const faint = self.chrome.faintText();
-        const bg: ?term.Color = if (self.look.transparent) null else self.chrome.color(
-            self.chrome.theme.roles.bg,
-        );
+        const bg: ?term.Color = if (self.look.transparent) null else styles.outerGround(self.chrome);
         const right = @min(@as(u32, r.x) + r.width, surface.width);
         const bottom = @min(@as(u32, r.y) + r.height, surface.height);
         for (@min(r.y, surface.height)..bottom) |y| for (@min(r.x, surface.width)..right) |x| {
