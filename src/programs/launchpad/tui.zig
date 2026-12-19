@@ -412,7 +412,13 @@ pub fn run(
         .ctx = ctx,
         .io = io,
         .config = config,
-        .list = try launchpad.items(ctx.a, &config, known, path),
+        .list = try launchpad.items(
+            ctx.a,
+            &config,
+            try menu_cli.loadDesktop(ctx, &config),
+            known,
+            path,
+        ),
         .history = try history_mod.load(ctx.a, ctx.environ),
         .near = near,
         .mode_tag = first_tag,
@@ -1537,6 +1543,7 @@ test "a reload keeps the signal flag and the ids its requests changed" {
     defer long.deinit();
     var ctx: menu_cli.Ctx = .{
         .a = long.allocator(),
+        .io = undefined,
         .environ = .empty,
         .call = .{ .client = &client, .stopped = &stopped },
     };

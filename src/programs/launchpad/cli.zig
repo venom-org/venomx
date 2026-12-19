@@ -23,6 +23,7 @@ const Outcome = cli.Local.Outcome;
 
 pub const Ctx = struct {
     a: std.mem.Allocator,
+    io: std.Io,
     environ: std.process.Environ,
     /// Notes a signal event that comes during a request (the popup follows
     /// the signal).
@@ -63,7 +64,8 @@ pub fn call(ctx: *Ctx, name: []const u8, params: Value) !Outcome {
         .failure => |f| return .{ .failure = f },
     };
     const path = ctx.environ.getPosix("PATH") orelse "";
-    const list = try launchpad.items(ctx.a, &config, known, path);
+    const apps = try loadDesktop(ctx, &config);
+    const list = try launchpad.items(ctx.a, &config, apps, known, path);
     var history = try history_mod.load(ctx.a, ctx.environ);
     const now = proto.grants.nowSeconds();
     if (std.mem.eql(u8, name, "launchpad.list")) {
@@ -116,6 +118,17 @@ pub fn loadCatalogue(ctx: *Ctx, config: *const launchpad.Config) !CatalogueLoade
         .ok => |x| .{ .ok = x },
         .failure => |why| .{ .failure = .{ .code = "invalid_params.config", .message = why } },
     };
+}
+
+/// The terminal apps of the desktop entries (`desktop.zig`); none read when
+/// `launchpad.sources` leaves them out. Unreadable files are skipped. This
+/// reads the host's files, so only the commands that list call it.
+pub fn loadDesktop(ctx: *Ctx, config: *const launchpad.Config) ![]const launchpad.desktop.App {
+    if (!config.has(.desktop)) return &.{};
+    return launchpad.desktop.load(ctx.a, ctx.io, .{
+        .environ = ctx.environ,
+        .path = ctx.environ.getPosix("PATH") orelse "",
+    });
 }
 
 const ListedItem = struct {

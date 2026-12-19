@@ -480,7 +480,8 @@ stays when it fails.
 
 `sources` picks what is listed: `entries`, `recent` (rank by how often and how
 lately you launched each app; the history keeps `history` records in
-`$XDG_STATE_HOME/venomx/launchpad-history`) and `catalogue` (a few well-known
+`$XDG_STATE_HOME/venomx/launchpad-history`), `desktop` (the terminal apps of
+your installed desktop entries, on every OS; see [Launchpad](launchpad.md)) and `catalogue` (a few well-known
 terminal apps, listed only when they are on your `PATH`).
 
 `folders` lists project folders for the menu's folder mode, in order: each is

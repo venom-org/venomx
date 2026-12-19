@@ -5623,7 +5623,9 @@ pub const local = .{ .{
     .errors = .{},
 }, .{
     .name = "launchpad.list",
-    .summary = "List the launchpad's apps, best first: the launchpad.entries of the config and, " ++
+    .summary = "List the launchpad's apps, best first: the launchpad.entries of the config, " ++
+        "the terminal apps (Terminal=true) of the installed desktop entries, from the XDG data dirs " ++
+        "and the share directories next to the programs on PATH, and, " ++
         "when their program is on PATH, a small catalogue of known terminal apps " ++
         "(launchpad.sources picks them; the first launchpad-catalogue.json in " ++
         "$XDG_CONFIG_HOME/venomx, then venomx/ in $XDG_CONFIG_DIRS, replaces the built-in one). " ++
@@ -5788,8 +5790,8 @@ pub const local = .{ .{
                 },
                 .{
                     .name = "source",
-                    .summary = "entry (config) or catalogue",
-                    .type = .{ .kind = .string, .choices = .{ "entry", "catalogue" } },
+                    .summary = "entry (config), desktop (a desktop entry) or catalogue",
+                    .type = .{ .kind = .string, .choices = .{ "entry", "desktop", "catalogue" } },
                     .required = true,
                 },
                 .{
