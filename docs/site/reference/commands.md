@@ -1329,7 +1329,7 @@ Read one pane, by default the caller's own: its pane.list entry, its size in cel
 |---|---|---|---|---|
 | `--pane` | string | no |  | Default: the pane the caller runs in |
 
-Result: object { pane: string (required), workspace: string, session: string, title: string (required), argv0: string, process: string, title_current: boolean, exited: boolean (required), recovery: object { checkpoint: string (required), previous_pane: string (required), process_state: string (one of: exited, interrupted) (required), text_state: string (one of: omitted, expired, plain) (required), cut_rows: integer [0..9007199254740991] (required), captured_at_ms: integer [0..9007199254740991] }, tags: array of object { key: string (required), value: string (required) } (required), attention: string (one of: none, info, warn, urgent) (required), layer: string (one of: tile, float, popup, drawer) (required), float: string, stashed: boolean, on_exit: string (one of: keep, remove, keep\_failed) (required), pid: integer [0..9007199254740991], start: integer [0..9007199254740991], cwd: string, focused_by: array of string, cols: integer [0..9007199254740991] (required), rows: integer [0..9007199254740991] (required), screens: array of string (required) }
+Result: object { pane: string (required), workspace: string, session: string, title: string (required), argv0: string, process: string, title_current: boolean, exited: boolean (required), recovery: object { checkpoint: string (required), previous_pane: string (required), process_state: string (one of: exited, interrupted) (required), text_state: string (one of: omitted, expired, plain) (required), cut_rows: integer [0..9007199254740991] (required), captured_at_ms: integer [0..9007199254740991] }, tags: array of object { key: string (required), value: string (required) } (required), attention: string (one of: none, info, warn, urgent) (required), layer: string (one of: tile, float, popup, drawer) (required), float: string, slot: string (one of: left, right), stashed: boolean, on_exit: string (one of: keep, remove, keep\_failed) (required), pid: integer [0..9007199254740991], start: integer [0..9007199254740991], cwd: string, focused_by: array of string, cols: integer [0..9007199254740991] (required), rows: integer [0..9007199254740991] (required), screens: array of string (required) }
 
 | Error | Exit | Meaning |
 |---|---|---|
@@ -1397,7 +1397,7 @@ Result: object { pane: string (required), outcome: string (one of: terminated, a
 
 ### `venomx pane list`
 
-List panes, of one session or of all, with their title, process, tags, attention, layer, exit state, the working directory their program last reported on this host (OSC 7) and the screens whose focused pane each is (focused\_by).
+List panes, of one session or of all, with their title, process, tags, attention, layer (a drawer also names its slot, left or right), exit state, the working directory their program last reported on this host (OSC 7) and the screens whose focused pane each is (focused\_by).
 
 - Wire name: `pane.list`
 - MCP tool: `pane_dlist`
@@ -1408,7 +1408,7 @@ List panes, of one session or of all, with their title, process, tags, attention
 |---|---|---|---|---|
 | `--session` | string | no |  | session |
 
-Result: object { panes: array of object { pane: string (required), workspace: string, session: string, title: string (required), argv0: string, process: string, title_current: boolean, exited: boolean (required), recovery: object { checkpoint: string (required), previous_pane: string (required), process_state: string (one of: exited, interrupted) (required), text_state: string (one of: omitted, expired, plain) (required), cut_rows: integer [0..9007199254740991] (required), captured_at_ms: integer [0..9007199254740991] }, tags: array of object { key: string (required), value: string (required) } (required), attention: string (one of: none, info, warn, urgent) (required), layer: string (one of: tile, float, popup, drawer) (required), float: string, stashed: boolean, on_exit: string (one of: keep, remove, keep\_failed) (required), pid: integer [0..9007199254740991], start: integer [0..9007199254740991], cwd: string, focused_by: array of string } (required) }
+Result: object { panes: array of object { pane: string (required), workspace: string, session: string, title: string (required), argv0: string, process: string, title_current: boolean, exited: boolean (required), recovery: object { checkpoint: string (required), previous_pane: string (required), process_state: string (one of: exited, interrupted) (required), text_state: string (one of: omitted, expired, plain) (required), cut_rows: integer [0..9007199254740991] (required), captured_at_ms: integer [0..9007199254740991] }, tags: array of object { key: string (required), value: string (required) } (required), attention: string (one of: none, info, warn, urgent) (required), layer: string (one of: tile, float, popup, drawer) (required), float: string, slot: string (one of: left, right), stashed: boolean, on_exit: string (one of: keep, remove, keep\_failed) (required), pid: integer [0..9007199254740991], start: integer [0..9007199254740991], cwd: string, focused_by: array of string } (required) }
 
 | Error | Exit | Meaning |
 |---|---|---|

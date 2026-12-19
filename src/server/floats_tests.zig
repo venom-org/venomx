@@ -1856,6 +1856,27 @@ test "drawer.set gives a session a drawer in no workspace; clear frees the slot 
     try expectEqual(float_geometry.Layer.drawer, x.layer);
     try expect(x.workspace == null and x.session() == d.product.session("s0").?);
     try expectEqualStrings("s0", x.float.?.drawer.?.session.id);
+    // pane.list and pane.get name the slot the drawer fills.
+    for ([_][]const u8{ "pane.list", "pane.get" }) |verb| {
+        const args = try std.fmt.allocPrint(a, "{{\"pane\":\"{s}\"}}", .{drawer});
+        defer a.free(args);
+        var got = try okValue(d, &d.owner, verb, if (std.mem.eql(u8, verb, "pane.get")) args else "{}");
+        defer got.deinit();
+        const ok = got.value.object.get("ok").?.object;
+        const item = if (ok.get("panes")) |ps| blk: {
+            for (ps.array.items) |it| {
+                if (std.mem.eql(u8, it.object.get("pane").?.string, drawer)) break :blk it.object;
+            }
+            return error.TestUnexpectedResult;
+        } else ok;
+        try expectEqualStrings("left", item.get("slot").?.string);
+    }
+    var tiles = try okValue(d, &d.owner, "pane.list", "{}");
+    defer tiles.deinit();
+    for (tiles.value.object.get("ok").?.object.get("panes").?.array.items) |it| {
+        if (!std.mem.eql(u8, it.object.get("pane").?.string, drawer))
+            try expect(it.object.get("slot") == null);
+    }
     // Cleared, the slot is free at once and the pane is killed.
     try d.expectCode(&d.owner, "drawer.clear", "{\"session\":\"s0\",\"slot\":\"left\"}", "ok");
     try expect(x.float.?.orphaned);
