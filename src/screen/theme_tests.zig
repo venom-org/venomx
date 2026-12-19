@@ -1162,9 +1162,9 @@ test "a split workspace has framed panes, laid out inside the frames" {
     // No pane IDs: each untitled pane shows its mark.
     // p0 is focused: its title line is heavy; p1's is light.
     try expect(std.mem.startsWith(u8, title_row, "┏━ ○ ━"));
-    // The junction turns into p0 only: no arm into p1's light line.
-    try expect(std.mem.indexOf(u8, title_row, "┓") != null);
-    try expect(std.mem.indexOf(u8, title_row, "┓─ ○ ─") != null);
+    // The junction is heavy, with an arm into p1's light line.
+    try expect(std.mem.indexOf(u8, title_row, "┳") != null);
+    try expect(std.mem.indexOf(u8, title_row, "┳─ ○ ─") != null);
     // The frames have bottom and outer side lines.
     try std.testing.expect(find(&surface, "┗", 0) != null and find(&surface, "┘", 0) != null);
 }

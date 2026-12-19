@@ -51,6 +51,7 @@ test {
     _ = @import("exec.zig");
     _ = @import("fangs.zig");
     _ = @import("float_place.zig");
+    _ = @import("fold_tests.zig");
     _ = @import("key_line.zig");
     _ = @import("layout.zig");
     _ = @import("leader_overlay.zig");

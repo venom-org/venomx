@@ -2607,6 +2607,7 @@ test "dragging the gap between two tiles moves the divider with the pointer" {
     // The default gaps: a frame line, two empty columns, a frame line.
     d.product.gaps = .{};
     c.app.gaps = .{};
+    c.app.fold_below = 0;
     try c.app.place();
     try liveAtDaemonSize(d, &c.app);
     const left = c.app.pane("p0").?.rect;
@@ -2650,6 +2651,7 @@ test "a drag on a screen narrower than the PTYs lands the divider under the poin
     const c = &scene.screen;
     d.product.gaps = .{};
     c.app.gaps = .{};
+    c.app.fold_below = 0;
     try c.app.place();
     try liveAtDaemonSize(d, &c.app);
     const left = c.app.pane("p0").?.rect;
@@ -2676,6 +2678,7 @@ test "a float over a gap takes the press, and no split is dragged" {
     const c = &scene.screen;
     d.product.gaps = .{};
     c.app.gaps = .{};
+    c.app.fold_below = 0;
     try d.ok(
         &d.owner,
         "pane.float",

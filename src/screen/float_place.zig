@@ -42,7 +42,7 @@ pub fn togglePaneFloat(self: *App) !void {
     const w = self.activeWorkspace() orelse return;
     if (self.overlay(f)) |o| {
         if (o.layer == .popup) return self.say("popups cannot be placed", .{});
-        var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.gaps);
+        var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.liveGaps());
         defer l.deinit(self.a);
         var best: ?geometry.Leaf = null;
         for (l.leaves.items) |leaf| {

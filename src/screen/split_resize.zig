@@ -63,10 +63,10 @@ pub fn grab(self: *App, m: term.Input.Mouse) !bool {
         const order = try self.overlayOrder(arena.allocator());
         for (order) |o| if (o.outer.contains(m.x, m.y)) return false;
     }
-    var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.gaps);
+    var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.liveGaps());
     defer l.deinit(self.a);
     for (l.separators.items) |sep| {
-        if (!onGap(sep, self.gaps, m.x, m.y)) continue;
+        if (!onGap(sep, self.liveGaps(), m.x, m.y)) continue;
         if (dividerPane(w.nodes, sep.split) == null) return false;
         self.split_drag = .{
             .split = sep.split,

@@ -128,8 +128,15 @@ size is the inside of its frame, so the gaps and the frame lines cost the
 programs in the panes columns and rows: the defaults take 3 columns off
 every side-by-side split and 2 rows off every stacked one, and 6 columns and
 3 rows off the workspace. A change applies at once and resizes the panes.
-`pane resize` counts the gaps between the panes it moves, as the screen
-draws them. The settings popup shows the four values under *appearance*.
+On a screen narrower than 100 columns both gaps fold to 0, whatever the
+setting says: neighbouring frames share their lines, drawn with junctions
+(`┬ ┴ ├ ┤ ┼`, heavy where the focused frame runs), the outer frame sits at
+the edge of the screen, and the status line and key line span its full width.
+Folding is per screen: another, wider screen on the same workspace keeps its
+gaps, and the panes keep the same split ratios. Floats, popups and toasts keep
+their margin. On the Linux console and in a non-UTF-8 locale the lines are
+ASCII (`+`, `-`, `|`). `pane resize` counts the configured gaps between the
+panes it moves, folded or not. The settings popup shows the four values under *appearance*.
 
 With the mouse, a left drag on the gap between two tiles moves the divider
 of that split, as the resize keys do; with an inner gap of 0 the shared line
