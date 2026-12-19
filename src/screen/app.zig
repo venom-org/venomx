@@ -2353,6 +2353,38 @@ pub const App = struct {
         return .{ .bg = self.chrome.color(self.chrome.theme.roles.bg) };
     }
 
+    /// What the area under the tiles is cleared to: `bg` for the gaps and
+    /// margins when the screen paints the theme, else (a pane on its own,
+    /// a screen that leaves grounds to the host) the default ground.
+    fn gapStyle(self: *const App) Style {
+        if (self.target != .session or !self.paintsTheme()) return .{};
+        return self.groundStyle();
+    }
+
+    /// Gives the inside of every tile's frame (the lines too) the ground
+    /// of a frame, `bg_pane`, which is what default cells are painted in.
+    fn fillFrames(self: *App, surface: *Surface, zoomed_pane: ?*PaneView) !void {
+        if (self.target != .session) return;
+        if (zoomed_pane) |z| return self.fillFrame(surface, z);
+        const w = self.activeWorkspace() orelse return;
+        for (w.nodes) |n| if (n.kind == .pane) if (self.pane(n.pane.?)) |p|
+            try self.fillFrame(surface, p);
+    }
+
+    fn fillFrame(self: *App, surface: *Surface, p: *const PaneView) !void {
+        _ = self;
+        const r = p.shown();
+        if (r.width == 0 or r.height == 0) return;
+        const x = r.x -| 1;
+        const y = r.y -| 1;
+        try surface.clear(.{
+            .x = x,
+            .y = y,
+            .width = r.x + r.width + 1 - x,
+            .height = r.y + r.height + 1 - y,
+        }, .{});
+    }
+
     /// How many rows a tile's lower frame line is drawn above the bottom of
     /// its rectangle, so that one gap row stays between it and the key line
     /// (none when there is no outer gap). The panes are not resized: the
@@ -5254,7 +5286,7 @@ pub const App = struct {
 
         if (surface.width != self.cols or surface.height != self.rows)
             try surface.resize(self.cols, self.rows);
-        try surface.clear(self.paneArea().region(), .{});
+        try surface.clear(self.paneArea().region(), self.gapStyle());
         for (self.panes.items) |p| p.has_title_line = false;
         surface.setCursor(null);
         const area = self.paneArea();
@@ -5280,11 +5312,13 @@ pub const App = struct {
                         try self.drawEmpty(surface, area.region(), hint, !self.sessionHasPanes());
                     }
                     if (self.zoomed()) |z| {
+                        try self.fillFrames(surface, z);
                         try self.drawBorders(surface, z);
                         try pane_draw.drawPane(self, surface, z);
                     } else {
                         var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.liveGaps());
                         defer l.deinit(self.a);
+                        try self.fillFrames(surface, null);
                         try self.drawBorders(surface, null);
                         for (l.leaves.items) |leaf| {
                             const p = self.pane(leaf.pane) orelse continue;

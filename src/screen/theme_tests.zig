@@ -146,7 +146,7 @@ test "config set switches the theme: theme.changed fires once and the next rende
     try c.app.requestTheme();
     try answerThemes(&c.app, &dispatcher, &screen);
     try expectEqualStrings("trve", c.app.chrome.theme.name);
-    try expectGround(&c.app, term.theme.trve.roles.bg.rgb);
+    try expectGround(&c.app, term.theme.trve.roles.pane().rgb);
     // config set, with no reload, read as the daemon reads it (twice:
     // the same value again changes nothing): one theme.changed.
     const before = countEvents(d, "theme.changed");
@@ -167,7 +167,7 @@ test "config set switches the theme: theme.changed fires once and the next rende
     try c.sync(d);
     try answerThemes(&c.app, &dispatcher, &screen);
     try expectEqualStrings("bone", c.app.chrome.theme.name);
-    try expectGround(&c.app, term.theme.bone.roles.bg.rgb);
+    try expectGround(&c.app, term.theme.bone.roles.pane().rgb);
     try expectEqual(term.theme.bone.hues.orange, c.app.chrome.signalSwatch());
     // A reply the client cannot read keeps the theme it has.
     try c.app.control(
@@ -238,7 +238,7 @@ test "theme.mode auto: dark while the host says nothing, light on its CSI ? 997 
     try c.sync(d);
     try answerThemes(&c.app, &dispatcher, &screen);
     try expectEqualStrings("bone", c.app.chrome.theme.name);
-    try expectGround(&c.app, term.theme.bone.roles.bg.rgb);
+    try expectGround(&c.app, term.theme.bone.roles.pane().rgb);
     for (c.app.panes.items) |p| try expectEqual(
         chrome_theme.paneColors(&term.theme.bone),
         p.stream.colors.?,
@@ -305,7 +305,8 @@ test "theme.get returns name, kind, the screen's colour depth, signal, roles, hu
     );
 
     try expectEqualStrings("#f3f2f2", ok.get("roles").?.object.get("bg").?.string);
-    try expectEqual(@as(usize, 17), ok.get("roles").?.object.count());
+    try expectEqualStrings("#ebe7e6", ok.get("roles").?.object.get("bg_pane").?.string);
+    try expectEqual(@as(usize, 18), ok.get("roles").?.object.count());
     try expectEqualStrings(
         &chrome_theme.hex(term.theme.bone.hues.orange.rgb),
         ok.get("hues").?.object.get("orange").?.string,
@@ -419,7 +420,8 @@ test "a five-line theme file inheriting trve is the chrome's theme; theme.list s
     // theme.signal, and the focused border is light.
     try expectEqualStrings("mine", c.app.chrome.theme.name);
 
-    try expectGround(&c.app, .{ 0x10, 0x18, 0x20 });
+    // The file sets bg, not bg_pane: the ground inside frames stays trve's.
+    try expectGround(&c.app, .{ 0x0c, 0x09, 0x08 });
     try expectEqual(term.theme.trve.roles.fg, c.app.chrome.theme.roles.fg);
     var devnull: std.Io.Writer.Allocating = .init(a);
     defer devnull.deinit();
@@ -2139,5 +2141,70 @@ test "a tile damaged under a float's moat does not patch text into it" {
     for ([_]u16{ 1, 2 }) |d| {
         const cell = surface.get(o.x - d, y).?;
         try expect(!std.mem.eql(u8, "y", cell.text) and !std.mem.eql(u8, "x", cell.text));
+    }
+}
+
+/// The first tile's inside and the cell before it on its row: the frame
+/// line and, one further, the left margin of the workspace.
+fn groundCells(app: *App) !struct { inside: term.Cell, margin: term.Cell, defaults: term.Color } {
+    app.gaps = .{};
+    try app.place();
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    var surface = try draw(app);
+    defer surface.deinit(&devnull.writer);
+    const r = app.panes.items[0].shown();
+    try expect(r.x >= 2);
+    return .{
+        .inside = surface.get(r.x, r.y).?,
+        .margin = surface.get(0, r.y).?,
+        .defaults = surface.defaults.bg,
+    };
+}
+
+test "frames are filled with bg_pane and the gaps and margins with bg, in every built-in theme" {
+    for (term.theme.builtins) |t| {
+        var app = try themedApp(.trve, .truecolor);
+        defer app.deinit();
+        app.chrome = .{ .theme = t, .mode = .truecolor, .signal_swatch = chrome_theme.defaultSignal(t) };
+        app.dirty = true;
+        const cells = try groundCells(&app);
+        // The tile's default cells are painted in the surface's default ground.
+        try expectEqual(term.Color.default, cells.inside.style.bg);
+        try expectEqual(term.Color{ .rgb = t.roles.pane().rgb }, cells.defaults);
+        try expectEqual(term.Color{ .rgb = t.roles.bg.rgb }, cells.margin.style.bg);
+        // A pane's programs hear the same ground over OSC 11.
+        try expectEqual(t.roles.pane().rgb, chrome_theme.paneColors(t).bg.?);
+    }
+}
+
+test "a theme file's bg_pane gives a flat look and the same OSC 11 answer" {
+    var t = term.theme.trve;
+    t.roles.bg_pane = t.roles.bg;
+    var app = try themedApp(.trve, .truecolor);
+    defer app.deinit();
+    app.chrome = .{ .theme = &t, .mode = .truecolor, .signal_swatch = chrome_theme.defaultSignal(&t) };
+    app.dirty = true;
+    const cells = try groundCells(&app);
+    try expectEqual(term.Color{ .rgb = t.roles.bg.rgb }, cells.defaults);
+    try expectEqual(cells.defaults, cells.margin.style.bg);
+    try expectEqual(t.roles.bg.rgb, chrome_theme.paneColors(&t).bg.?);
+}
+
+test "a transparent theme leaves both grounds to the terminal" {
+    var app = try themedApp(.trve, .truecolor);
+    defer app.deinit();
+    app.look.transparent = true;
+    app.dirty = true;
+    const cells = try groundCells(&app);
+    try expectEqual(term.Color.default, cells.defaults);
+    try expectEqual(term.Color.default, cells.inside.style.bg);
+    try expectEqual(term.Color.default, cells.margin.style.bg);
+}
+
+test "a float is drawn on bg_pane" {
+    for (term.theme.builtins) |t| {
+        const c: term.theme.Chrome = .{ .theme = t, .mode = .truecolor };
+        try expectEqual(term.Color{ .rgb = t.roles.pane().rgb }, styles.floatGround(c).bg);
     }
 }

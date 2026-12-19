@@ -189,21 +189,22 @@ pub fn hex(rgb: theme.Rgb) [7]u8 {
 }
 
 /// The colours a truecolor screen paints panes in, which it reports to the
-/// server for OSC 10/11/12 and OSC 4: the theme's `fg`, `bg` and `cursor`
-/// roles and its ANSI 0 to 15.
+/// server for OSC 10/11/12 and OSC 4: the theme's `fg`, `bg_pane` (a pane's
+/// default background is the ground inside its frame) and `cursor` roles
+/// and its ANSI 0 to 15.
 pub fn paneColors(t: *const theme.Theme) pane_stream.Colors {
     const r = t.roles;
-    return .{ .fg = r.fg.rgb, .bg = r.bg.rgb, .cursor = r.cursor.rgb, .palette = t.ansi };
+    return .{ .fg = r.fg.rgb, .bg = r.pane().rgb, .cursor = r.cursor.rgb, .palette = t.ansi };
 }
 
 test "both themes hand panes their own ground, text, cursor and ANSI 16" {
     const trve = paneColors(resolve(.trve));
     const bone = paneColors(resolve(.bone));
     try std.testing.expectEqual([3]u8{ 0xf1, 0xf1, 0xf1 }, trve.fg.?);
-    try std.testing.expectEqual([3]u8{ 0x00, 0x00, 0x00 }, trve.bg.?);
+    try std.testing.expectEqual([3]u8{ 0x0c, 0x09, 0x08 }, trve.bg.?);
     try std.testing.expectEqual([3]u8{ 0xf1, 0xf1, 0xf1 }, trve.cursor.?);
     try std.testing.expectEqual([3]u8{ 0x21, 0x12, 0x12 }, bone.fg.?);
-    try std.testing.expectEqual([3]u8{ 0xf3, 0xf2, 0xf2 }, bone.bg.?);
+    try std.testing.expectEqual([3]u8{ 0xeb, 0xe7, 0xe6 }, bone.bg.?);
     try std.testing.expectEqual([3]u8{ 0x21, 0x12, 0x12 }, bone.cursor.?);
     try std.testing.expectEqual(resolve(.trve).ansi, trve.palette.?);
     try std.testing.expectEqual(resolve(.bone).ansi, bone.palette.?);

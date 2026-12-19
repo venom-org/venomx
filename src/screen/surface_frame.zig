@@ -1,5 +1,5 @@
 //! The frame every floating surface draws: pickers, the command prompt,
-//! which-key, confirms, rename, popups and floats. A box on the raised
+//! which-key, confirms, rename, popups and floats. A box on the pane
 //! ground with a border (rounded unless the theme or the float says
 //! otherwise), in the signal while it has focus and in the rule colour
 //! otherwise, and one title line in the top border: the surface's name at

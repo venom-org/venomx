@@ -78,8 +78,23 @@ terminal that doesn't answer the question is judged by its background
 colour. Programs in panes that turned on mode 2031 hear of each change
 too.
 
-With `"transparent": true`, venomx no longer paints the theme's `bg`:
-panes' default background and the empty workspace take your terminal's own
+Two grounds step down from the terminal to the inside of a frame. `bg` is
+the ground of the terminal: the gaps between tiles, the margins around the
+workspace and the bars, the space around a float or popup, and an empty
+workspace. `bg_pane` is the ground inside every frame: tiles, drawers,
+floats, popups and toasts, and a pane's default background. A program in a
+pane that asks for the background (OSC 11) is told `bg_pane`, so the colours
+it picks to match it match the inside of its frame. Every built-in sets
+`bg_pane`, and a theme file that doesn't name it keeps its base theme's.
+For a flat look, with no step between the two, set `bg_pane` to `bg`:
+
+```json
+{ "inherits": "trve", "roles": { "bg_pane": "#000000" } }
+```
+
+With `"transparent": true`, venomx paints neither `bg` nor `bg_pane`:
+the gaps and margins and the inside of every pane's frame (panes' default
+background and the empty workspace) take your terminal's own
 background (SGR 49), so a translucent or image background shows through, on
 every colour depth. Popups, floats, the top line and the key line, the
 selection and filled labels keep their fill, and text and the ANSI colours
@@ -124,7 +139,7 @@ can be five lines:
 |---|---|
 | `inherits` | The theme to start from. Without it: the built-in of `kind` (`trve` for dark, `bone` for light) |
 | `kind` | `"dark"` or `"light"`; apps read it to pick their own colours |
-| `roles` | Any of `bg`, `bg_raised`, `bg_bar`, `selection`, `border`, `border_strong`, `fg`, `fg_dim`, `muted`, `faint`, `accent`, `on_accent`, `ok`, `warn`, `danger`, `info`, `cursor`, as `#rrggbb` |
+| `roles` | Any of `bg`, `bg_pane`, `bg_raised`, `bg_bar`, `selection`, `border`, `border_strong`, `fg`, `fg_dim`, `muted`, `faint`, `accent`, `on_accent`, `ok`, `warn`, `danger`, `info`, `cursor`, as `#rrggbb` |
 | `hues` | Any of `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, as `#rrggbb` |
 | `ansi` | All 16 ANSI colours, as `#rrggbb`; a truecolor screen paints programs' colours 0 to 15 in them |
 | `chrome` | `float_border`: `"rounded"` (default) or `"single"` corners on floats and boxes; `focus_border`: `"heavy"` (default) or `"light"` lines on the focused pane |
@@ -144,8 +159,9 @@ the one on screen.
   with their kind, and the active theme. A file that does not load says why.
 - `venomx theme get --json`: the active theme as a screen paints it: name,
   kind, colour depth, the session's signal, `transparent`, every role and
-  hue, the 16 ANSI colours, and the `chrome` object. `roles.bg` stays the
-  theme's even when `transparent` leaves the ground to the terminal.
+  hue, the 16 ANSI colours, and the `chrome` object. `roles.bg` and
+  `roles.bg_pane` stay the theme's even when `transparent` leaves the
+  grounds to the terminal.
 - The `theme.changed` event fires when the active theme, its colours, its
   chrome or any `theme` setting change (also the slot not in use), and, with
   `screen`, when that screen's colour depth changes
