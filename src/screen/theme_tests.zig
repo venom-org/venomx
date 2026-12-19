@@ -1209,6 +1209,47 @@ test "a lone pane has its border with its mark, its workspace is marked in the t
     try expect(std.mem.count(u8, title_row, "○") == 1);
 }
 
+test "zoom draws the framed pane over the whole tiled area with a chip, and unzoom lays the tiles out again" {
+    var app = try themedApp(.trve, .truecolor);
+    defer app.deinit();
+    const before0 = app.pane("p0").?.rect;
+    const before1 = app.pane("p1").?.rect;
+    const area = app.tiledArea();
+    try expect(before0.width < area.width or before0.height < area.height);
+
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    try app.run(.{ .local = .zoom });
+    const z = app.zoomed().?;
+    try expect(std.meta.eql(area, z.rect));
+    try expect(app.pane(if (z == app.pane("p0").?) "p1" else "p0").?.rect.width == 0);
+    {
+        var surface = try draw(&app);
+        defer surface.deinit(&devnull.writer);
+        // The frame is the area's edge: its top row holds the title and the chip at the right,
+        // its bottom row is the lower border, and the sides sit beside the viewport.
+        const top = try rowString(&surface, area.y - 1);
+        defer a.free(top);
+        try expect(std.mem.indexOf(u8, top, " ⤢ zoomed ") != null);
+        try expect(std.mem.indexOf(u8, top, "┓") != null);
+        const bottom = try rowString(&surface, area.y + area.height);
+        defer a.free(bottom);
+        try expect(std.mem.indexOf(u8, bottom, "┗") != null);
+        const chip = find(&surface, "⤢", area.y - 1).?;
+        try expectEqual(styles.signalFill(app.chrome), chip.style);
+    }
+
+    try app.run(.{ .local = .zoom });
+    try expect(app.zoomed() == null);
+    try expect(std.meta.eql(before0, app.pane("p0").?.rect));
+    try expect(std.meta.eql(before1, app.pane("p1").?.rect));
+    var surface = try draw(&app);
+    defer surface.deinit(&devnull.writer);
+    const top = try rowString(&surface, area.y - 1);
+    defer a.free(top);
+    try expect(std.mem.indexOf(u8, top, "⤢ zoomed") == null);
+}
+
 test "16-colour mode draws the same lines, and the minimum pane sizes hold on a tiny terminal" {
     var app = try themedApp(.trve, .ansi16);
     defer app.deinit();
