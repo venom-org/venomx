@@ -119,7 +119,7 @@ pub fn drawToasts(self: *App, surface: *Surface) !void {
     var y = area.y;
     var key_buf: [48]u8 = undefined;
     const key = centreKeys(self, &key_buf);
-    const ground = styles.floatGround(self.chrome);
+    const ground = styles.floatGround(self.chrome, self.look.transparent);
     var muted = self.chrome.mutedText();
     muted.bg = ground.bg;
     var rule = self.chrome.inactiveBorder();

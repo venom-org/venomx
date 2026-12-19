@@ -34,9 +34,13 @@ fn groundOf(c: Chrome, s: term.theme.Swatch) term.Color {
     };
 }
 
-/// The ground inside a frame (`bg_pane`) in this screen's colour depth.
-pub fn paneGround(c: Chrome) term.Color {
-    return groundOf(c, c.theme.roles.pane());
+/// The ground inside a frame (`bg_pane`) in this screen's colour depth. A
+/// transparent 256-colour screen leaves it to the host, as the chrome
+/// draws it.
+pub fn paneGround(c: Chrome, transparent: bool) term.Color {
+    const s = c.theme.roles.pane();
+    if (c.mode == .ansi256 and transparent) return c.color(s);
+    return groundOf(c, s);
 }
 
 /// The ground outside the frames (`bg`) in this screen's colour depth.
@@ -55,12 +59,12 @@ pub fn outerGround(c: Chrome) term.Color {
 pub fn groundDefaults(c: Chrome, transparent: bool) term.Surface.Defaults {
     if (c.mode == .ansi256 and !transparent) return .{
         .fg = groundOf(c, c.theme.roles.fg),
-        .bg = paneGround(c),
+        .bg = paneGround(c, false),
     };
     if (c.mode != .truecolor) return .{};
     return .{
         .fg = .{ .rgb = c.theme.roles.fg.rgb },
-        .bg = if (transparent) .default else paneGround(c),
+        .bg = if (transparent) .default else paneGround(c, false),
     };
 }
 
@@ -124,9 +128,9 @@ pub fn selectedRow(c: Chrome) Style {
 
 /// The rows of a floating surface's list: `fg_dim` on the raised ground,
 /// the selected one on `bg_bar` with the signal bar.
-pub fn rowLook(c: Chrome) surface_rows.RowLook {
+pub fn rowLook(c: Chrome, transparent: bool) surface_rows.RowLook {
     var ground = c.text(c.theme.roles.fg_dim);
-    ground.bg = floatGround(c).bg;
+    ground.bg = floatGround(c, transparent).bg;
     var bar = c.text(c.signalSwatch());
     bar.bg = selectedRow(c).bg;
     return .{ .ground = ground, .selected = selectedRow(c), .bar = bar };
@@ -135,8 +139,8 @@ pub fn rowLook(c: Chrome) surface_rows.RowLook {
 /// The drawing theme of a list venom-term draws over a floating surface
 /// (the new-session box's directories): rows as `rowLook`'s, the typed
 /// part of each in the signal.
-pub fn listTheme(c: Chrome) term.widgets.Theme {
-    const rows = rowLook(c);
+pub fn listTheme(c: Chrome, transparent: bool) term.widgets.Theme {
+    const rows = rowLook(c, transparent);
     var t = term.widgets.Theme.default;
     t.normal = rows.ground;
     t.selection = rows.selected;
@@ -147,8 +151,8 @@ pub fn listTheme(c: Chrome) term.widgets.Theme {
 
 /// The input row of a floating surface: `›` in the signal, the text in
 /// `fg`, the placeholder in `faint`, on the raised ground.
-pub fn inputLook(c: Chrome) surface_rows.InputLook {
-    const bg = floatGround(c).bg;
+pub fn inputLook(c: Chrome, transparent: bool) surface_rows.InputLook {
+    const bg = floatGround(c, transparent).bg;
     var mark = c.text(c.signalSwatch());
     mark.bg = bg;
     var text = c.text(c.theme.roles.fg);
@@ -159,13 +163,13 @@ pub fn inputLook(c: Chrome) surface_rows.InputLook {
 }
 
 /// Floating surfaces are drawn on `bg_pane`, like the inside of a tile.
-pub fn floatGround(c: Chrome) Style {
-    return .{ .bg = paneGround(c) };
+pub fn floatGround(c: Chrome, transparent: bool) Style {
+    return .{ .bg = paneGround(c, transparent) };
 }
 
-pub fn floatEdge(c: Chrome) Style {
+pub fn floatEdge(c: Chrome, transparent: bool) Style {
     var st = c.text(c.theme.roles.border_strong);
-    st.bg = floatGround(c).bg;
+    st.bg = floatGround(c, transparent).bg;
     return st;
 }
 
@@ -179,7 +183,7 @@ pub fn frameLook(
     border: float_geometry.Border,
     has_focus: bool,
 ) surface_frame.Look {
-    const bg = floatGround(c).bg;
+    const bg = floatGround(c, look.transparent).bg;
     var edge = if (has_focus) c.focusedBorder() else c.inactiveBorder();
     edge.bg = bg;
     var name = c.text(c.theme.roles.fg);
@@ -193,14 +197,14 @@ pub fn frameLook(
         .edge = edge,
         .name = name,
         .right = right,
-        .ground = floatGround(c),
+        .ground = floatGround(c, look.transparent),
     };
 }
 
-pub fn floatTitle(c: Chrome) Style {
+pub fn floatTitle(c: Chrome, transparent: bool) Style {
     var st = c.text(c.theme.roles.fg);
     st.bold = true;
-    st.bg = floatGround(c).bg;
+    st.bg = floatGround(c, transparent).bg;
     return st;
 }
 
@@ -224,17 +228,27 @@ test "a transparent ground leaves the background to the host, text stays the the
     // Floating surfaces share the inside of a frame.
     try std.testing.expectEqual(
         term.Color{ .rgb = t.roles.pane().rgb },
-        floatGround(truecolor).bg,
+        floatGround(truecolor, false).bg,
     );
     try std.testing.expectEqual(
         term.Color{ .index = 232 },
-        floatGround(.{ .theme = t, .mode = .ansi256 }).bg,
+        floatGround(.{ .theme = t, .mode = .ansi256 }, false).bg,
+    );
+    // A transparent 256-colour screen leaves the float's ground to the
+    // host, as on a 16-colour one; truecolor keeps painting it.
+    try std.testing.expectEqual(
+        (Chrome{ .theme = t, .mode = .ansi256 }).color(t.roles.pane()),
+        floatGround(.{ .theme = t, .mode = .ansi256 }, true).bg,
+    );
+    try std.testing.expectEqual(
+        term.Color{ .rgb = t.roles.pane().rgb },
+        floatGround(truecolor, true).bg,
     );
     try std.testing.expectEqual(term.Color{ .index = 16 }, outerGround(.{ .theme = t, .mode = .ansi256 }));
     // 16 colours keep the ANSI fallback of bg_pane.
     try std.testing.expectEqual(
         (Chrome{ .theme = t, .mode = .ansi16 }).color(t.roles.pane()),
-        floatGround(.{ .theme = t, .mode = .ansi16 }).bg,
+        floatGround(.{ .theme = t, .mode = .ansi16 }, false).bg,
     );
     try std.testing.expect(paintsGrounds(.{ .theme = t, .mode = .ansi256 }, false));
     try std.testing.expect(!paintsGrounds(.{ .theme = t, .mode = .ansi256 }, true));

@@ -2364,6 +2364,44 @@ test "a transparent 256-colour screen leaves both grounds and the text to the ho
     try expectEqual(term.Color.default, surface.defaults.fg);
 }
 
+test "a transparent 256-colour screen leaves the grounds of floats and toasts to the host" {
+    var app = try themedApp(.trve, .ansi256);
+    defer app.deinit();
+    app.look.transparent = true;
+    var buf: [512]u8 = undefined;
+    try app.control(try overlayCreated(&buf, "float", "center"));
+    try goLive(app.pane("p9").?, 18, 2);
+    try send(
+        &app,
+        "\"notify.posted\",\"data\":{{\"id\":\"n1\",\"summary\":\"hi\",\"toast\":true}}",
+        .{},
+    );
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    var surface = try draw(&app);
+    defer surface.deinit(&devnull.writer);
+    const d = surface.defaults;
+    try expectEqual(term.Color.default, d.bg);
+    // Every cell of the float, its frame and padding among them, and of
+    // the toast is shown on the host's ground (SGR 49).
+    const Rect = @import("../core/root.zig").geometry.Rect;
+    const float: Rect = app.overlay("p9").?.outer;
+    const hit = app.toasts.hits[0];
+    const boxes = [_]Rect{
+        float,
+        .{ .x = hit.x, .y = hit.y, .width = hit.layout.width, .height = hit.layout.height },
+    };
+    for (boxes) |box| {
+        try expect(box.width > 2 and box.height > 2);
+        var y = box.y;
+        while (y < box.y + box.height) : (y += 1) {
+            var x = box.x;
+            while (x < box.x + box.width) : (x += 1)
+                try expectEqual(term.Color.default, shownBg(surface.get(x, y).?, d));
+        }
+    }
+}
+
 test "16 colours leave the grounds to the host" {
     var app = try themedAppAt(.trve, .ansi16, 120);
     defer app.deinit();
@@ -2420,7 +2458,7 @@ test "a transparent theme leaves both grounds to the terminal" {
 test "a float is drawn on bg_pane" {
     for (term.theme.builtins) |t| {
         const c: term.theme.Chrome = .{ .theme = t, .mode = .truecolor };
-        try expectEqual(term.Color{ .rgb = t.roles.pane().rgb }, styles.floatGround(c).bg);
+        try expectEqual(term.Color{ .rgb = t.roles.pane().rgb }, styles.floatGround(c, false).bg);
     }
 }
 

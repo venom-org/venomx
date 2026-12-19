@@ -116,7 +116,7 @@ pub fn drawPrompt(self: *App, surface: *Surface) !void {
     // Inside the border and its padding.
     const in = surface_frame.inner(outer);
     const inner = in.width;
-    const ground = styles.floatGround(self.chrome).bg;
+    const ground = styles.floatGround(self.chrome, self.look.transparent).bg;
     var dim = self.chrome.text(self.chrome.theme.roles.fg_dim);
     dim.bg = ground;
     var mark = self.chrome.text(self.chrome.signalSwatch());
@@ -159,7 +159,7 @@ pub fn drawPrompt(self: *App, surface: *Surface) !void {
         const style = try surface_rows.row(
             surface,
             row.region(),
-            styles.rowLook(self.chrome),
+            styles.rowLook(self.chrome, self.look.transparent),
             selected,
         );
         var name_style = self.chrome.text(self.chrome.theme.roles.fg);

@@ -2012,7 +2012,7 @@ pub const App = struct {
         // Full width, at the bottom of the pane area: just above the key line.
         const outer = surface_frame.place(.w, area, lay.height -| 2);
         try self.drawFrame(surface, outer, m.title, "");
-        const ground = styles.floatGround(self.chrome).bg;
+        const ground = styles.floatGround(self.chrome, self.look.transparent).bg;
         const c = self.chrome;
         var key = c.text(c.theme.roles.fg);
         key.bg = ground;
@@ -4788,7 +4788,7 @@ pub const App = struct {
         try surface.text(
             .{ .x = outer.x + 2, .y = outer.y + 1, .width = inner, .height = 1 },
             text,
-            styles.floatTitle(self.chrome),
+            styles.floatTitle(self.chrome, self.look.transparent),
         );
     }
 
@@ -4804,7 +4804,7 @@ pub const App = struct {
         try surface_rows.input(
             surface,
             line.region(),
-            styles.inputLook(self.chrome),
+            styles.inputLook(self.chrome, self.look.transparent),
             text,
             text.len,
             placeholder,
@@ -5079,7 +5079,7 @@ pub const App = struct {
         const outer = surface_frame.place(.s, area, 4);
         try self.drawFrame(surface, outer, "new session", "");
         const in = surface_frame.inner(outer);
-        const ground = styles.floatGround(self.chrome);
+        const ground = styles.floatGround(self.chrome, self.look.transparent);
         var faint = self.chrome.faintText();
         faint.bg = ground.bg;
         var warn = self.chrome.text(self.chrome.theme.roles.warn);
@@ -5109,7 +5109,7 @@ pub const App = struct {
             try self.drawInput(surface, rows[i][0], rows[i][1], rows[i][2]);
 
         // The directory list hangs under the cwd line, on the box's ground.
-        try box.drawList(surface, cwd_row.region(), &styles.listTheme(self.chrome));
+        try box.drawList(surface, cwd_row.region(), &styles.listTheme(self.chrome, self.look.transparent));
     }
 
     fn showWorkspace(self: *App, id: []const u8) !void {
@@ -5772,7 +5772,7 @@ pub const App = struct {
                 // A changed title or note needs a full redraw, as a tile's does.
                 p.drawn_title = self.lineKey(p);
                 p.has_title_line = true;
-            } else try surface.clear(r.region(), styles.floatGround(self.chrome));
+            } else try surface.clear(r.region(), styles.floatGround(self.chrome, self.look.transparent));
             try pane_draw.drawPane(self, surface, p);
         }
 
@@ -5837,7 +5837,7 @@ pub const App = struct {
             // A changed title or tag needs a full redraw, as a tile's does.
             p.drawn_title = self.lineKey(p);
             p.has_title_line = true;
-        } else try surface.clear(r.region(), styles.floatGround(self.chrome));
+        } else try surface.clear(r.region(), styles.floatGround(self.chrome, self.look.transparent));
         try pane_draw.drawPane(self, surface, p);
     }
 
