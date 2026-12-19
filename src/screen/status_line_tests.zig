@@ -10,6 +10,7 @@ const cfg = @import("cfg");
 const status_layout = @import("../core/root.zig").status_layout;
 const cs = @import("term_chrome").status;
 const status_tray = @import("status_tray.zig");
+const top_line = @import("top_line.zig");
 const harness = @import("../testing/root.zig").harness;
 const events = @import("../testing/root.zig").events;
 const Daemon = harness.Daemon;
@@ -159,6 +160,45 @@ test "venomx.panes with .panes = .focused and {pane.id} shows the focused pane's
     const l2 = try two.status();
     defer a.free(l2);
     try expect(has(l2, want));
+}
+
+test "a focused drawer owns the status focus mark, while a pane focus keeps it" {
+    var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 80, .rows = 24 } });
+    defer scene.deinit();
+    const d = scene.d;
+    const c = &scene.screen;
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const ar = arena.allocator();
+
+    var drawer = try harness.okValue(
+        d,
+        &d.owner,
+        "drawer.set",
+        "{\"session\":\"s0\",\"slot\":\"left\",\"width\":\"30\",\"argv\":[\"sleep\",\"30\"]}",
+    );
+    defer drawer.deinit();
+    try c.sync(d);
+    _ = try c.app.statusItems(ar);
+    var pane_focused = false;
+    for (c.app.top_line.pane_blocks) |blk| pane_focused = pane_focused or blk.focus;
+    try expect(pane_focused);
+
+    try c.app.run(.{ .local = .focus_left });
+    const items = try c.app.statusItems(ar);
+    const focus = c.app.focus.?;
+    try expect(c.app.overlay(focus).?.layer == .drawer);
+    var drawer_marker = false;
+    for (items) |item| drawer_marker = drawer_marker or
+        std.mem.eql(u8, item.id, top_line.drawer_left_id);
+    try expect(drawer_marker);
+    for (c.app.top_line.pane_blocks) |blk| try expect(!blk.focus);
+
+    try c.app.run(.{ .local = .focus_right });
+    _ = try c.app.statusItems(ar);
+    pane_focused = false;
+    for (c.app.top_line.pane_blocks) |blk| pane_focused = pane_focused or blk.focus;
+    try expect(pane_focused);
 }
 
 test "{pane.tag.branch|-} shows - and then main after pane.tag sets it" {
