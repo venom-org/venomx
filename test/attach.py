@@ -457,13 +457,13 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-theme-') as root:
         cli('config', 'reload')
         c = Client([f'--pane={probe("bone")}', '--socket', path], screen)
         got = answer('bone', c)
-        assert 'rgb:f3f3/f2f2/f2f2' in got and 'rgb:2121/1212/1212' in got, got
+        assert 'rgb:ebeb/e7e7/e6e6' in got and 'rgb:2121/1212/1212' in got, got
         c.kill(); c.close(); c = None
         cli('config', 'set', '--key=theme.mode', '--value=dark')
         cli('config', 'reload')
         c = Client([f'--pane={probe("trve")}', '--socket', path], screen)
         got = answer('trve', c)
-        assert 'rgb:0000/0000/0000' in got and 'rgb:f1f1/f1f1/f1f1' in got, got
+        assert 'rgb:0c0c/0909/0808' in got and 'rgb:f1f1/f1f1/f1f1' in got, got
         # A bad theme name never becomes effective.
         r = vx.run('config', 'set', '--key=theme.dark', '--value=../nope')
         assert r.returncode != 0, (r.stdout, r.stderr)

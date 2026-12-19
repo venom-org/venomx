@@ -503,3 +503,28 @@ test "a symlinked theme file loads and lists with its kind; a link to a FIFO doe
         if (std.mem.eql(u8, entry.name, "bad")) try testing.expect(entry.@"error" != null);
     }
 }
+
+test "a theme file's bg_pane sets the ground inside frames and the OSC 11 answer" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try testDir(&tmp);
+    defer testing.allocator.free(dir);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "flat.json", .data =
+        \\{ "inherits": "trve", "roles": { "bg_pane": "#000000" } }
+    });
+
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "keep.json", .data =
+        \\{ "inherits": "trve", "roles": { "bg_raised": "#202020" } }
+    });
+
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    var failure: Failure = .{};
+    const flat = try load(arena.allocator(), testing.io, dir, "flat", &failure);
+    try testing.expectEqual([3]u8{ 0, 0, 0 }, flat.theme.roles.pane().rgb);
+    try testing.expectEqual([3]u8{ 0, 0, 0 }, chrome_theme.paneColors(&flat.theme).bg.?);
+    // A file that leaves bg_pane alone keeps its base theme's.
+    const keep = try load(arena.allocator(), testing.io, dir, "keep", &failure);
+    try testing.expectEqual(theme.trve.roles.pane(), keep.theme.roles.pane());
+    try testing.expectEqual([3]u8{ 0x0c, 0x09, 0x08 }, chrome_theme.paneColors(&keep.theme).bg.?);
+}

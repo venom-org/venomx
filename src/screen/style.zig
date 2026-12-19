@@ -14,15 +14,16 @@ const Style = term.Style;
 const Chrome = term.theme.Chrome;
 
 /// What the screen paints `.default` colours in, the ground under panes'
-/// default cells and the chrome drawn on it: the theme's `fg` and `bg` on
-/// a truecolor screen, the host terminal's own on any other. A
-/// `transparent` ground is the host's background on every screen; text
+/// default cells and the inside of every frame: the theme's `fg` and
+/// `bg_pane` on a truecolor screen, the host terminal's own on any other.
+/// The gaps and margins are cleared in `bg` explicitly (`App.groundStyle`).
+/// A `transparent` ground is the host's background on every screen; text
 /// stays the theme's.
 pub fn groundDefaults(c: Chrome, transparent: bool) term.Surface.Defaults {
     if (c.mode != .truecolor) return .{};
     return .{
         .fg = .{ .rgb = c.theme.roles.fg.rgb },
-        .bg = if (transparent) .default else .{ .rgb = c.theme.roles.bg.rgb },
+        .bg = if (transparent) .default else .{ .rgb = c.theme.roles.pane().rgb },
     };
 }
 
@@ -120,9 +121,9 @@ pub fn inputLook(c: Chrome) surface_rows.InputLook {
     return .{ .mark = mark, .text = text, .placeholder = placeholder };
 }
 
-/// Floating surfaces are drawn on `bg_raised`.
+/// Floating surfaces are drawn on `bg_pane`, like the inside of a tile.
 pub fn floatGround(c: Chrome) Style {
-    return .{ .bg = c.color(c.theme.roles.bg_raised) };
+    return .{ .bg = c.color(c.theme.roles.pane()) };
 }
 
 /// A session drawer's inner edge: one cell of the bar's ground, the
@@ -139,7 +140,7 @@ pub fn floatEdge(c: Chrome) Style {
 
 /// The frame of a floating surface: `border` (as the theme draws a
 /// rounded one) in the signal while `focused`, else in `rule`; the name
-/// in bone, the count or state in muted, all on `bg_raised`.
+/// in bone, the count or state in muted, all on `bg_pane`.
 pub fn frameLook(
     c: Chrome,
     look: chrome_theme.Look,
@@ -175,7 +176,7 @@ test "a transparent ground leaves the background to the host, text stays the the
     const fg: term.Color = .{ .rgb = t.roles.fg.rgb };
     const truecolor: Chrome = .{ .theme = t, .mode = .truecolor };
     try std.testing.expectEqual(
-        term.Surface.Defaults{ .fg = fg, .bg = .{ .rgb = t.roles.bg.rgb } },
+        term.Surface.Defaults{ .fg = fg, .bg = .{ .rgb = t.roles.pane().rgb } },
         groundDefaults(truecolor, false),
     );
     try std.testing.expectEqual(term.Surface.Defaults{ .fg = fg }, groundDefaults(truecolor, true));
@@ -185,9 +186,9 @@ test "a transparent ground leaves the background to the host, text stays the the
             term.Surface.Defaults{},
             groundDefaults(.{ .theme = t, .mode = .ansi16 }, transparent),
         );
-    // Raised surfaces keep their fill.
+    // Floating surfaces share the inside of a frame.
     try std.testing.expectEqual(
-        term.Color{ .rgb = t.roles.bg_raised.rgb },
+        term.Color{ .rgb = t.roles.pane().rgb },
         floatGround(truecolor).bg,
     );
 }

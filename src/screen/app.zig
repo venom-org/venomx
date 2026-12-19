@@ -2353,6 +2353,61 @@ pub const App = struct {
         return .{ .bg = self.chrome.color(self.chrome.theme.roles.bg) };
     }
 
+    /// What the area under the tiles is cleared to: `bg` for the gaps and
+    /// margins when the screen paints the theme, else (a pane on its own,
+    /// a screen that leaves grounds to the host) the default ground.
+    fn gapStyle(self: *const App) Style {
+        if (self.target != .session or !self.paintsTheme()) return .{};
+        return self.groundStyle();
+    }
+
+    /// Gives the inside of every tile's frame `bg_pane`, which is what
+    /// default cells are painted in. The frame's line cells stay on the
+    /// gap ground (`onGround` finishes them once they are drawn).
+    fn fillFrames(self: *App, surface: *Surface, zoomed_pane: ?*PaneView) !void {
+        if (self.target != .session) return;
+        if (zoomed_pane) |z| return fillInside(surface, z);
+        const w = self.activeWorkspace() orelse return;
+        for (w.nodes) |n| if (n.kind == .pane) if (self.pane(n.pane.?)) |p|
+            try fillInside(surface, p);
+    }
+
+    fn fillInside(surface: *Surface, p: *const PaneView) !void {
+        const r = p.shown();
+        if (r.width == 0 or r.height == 0) return;
+        try surface.clear(r.region(), .{});
+    }
+
+    /// Gives the cells of `r` that still have the default background the
+    /// gap ground (`bg`): the text of the title, marks and padding of a
+    /// frame's line and the hints of an empty workspace sit on it, not on
+    /// `bg_pane`. Cells that set their own background keep it.
+    fn onGround(self: *const App, surface: *Surface, r: term.Region) !void {
+        const ground = self.gapStyle().bg;
+        if (std.meta.eql(ground, term.Color.default)) return;
+        const right = @min(@as(u32, r.x) + r.width, surface.width);
+        const bottom = @min(@as(u32, r.y) + r.height, surface.height);
+        for (r.y..bottom) |y| for (r.x..right) |x| {
+            var cell = surface.get(@intCast(x), @intCast(y)) orelse continue;
+            if (!std.meta.eql(cell.style.bg, term.Color.default) or cell.style.reverse) continue;
+            cell.style.bg = ground;
+            try surface.put(@intCast(x), @intCast(y), cell);
+        };
+    }
+
+    /// `onGround` on the ring of cells around a tile's inside.
+    fn ringOnGround(self: *const App, surface: *Surface, r: Rect) !void {
+        if (r.width == 0 or r.height == 0) return;
+        const x = r.x -| 1;
+        const y = r.y -| 1;
+        const w = r.x + r.width + 1 - x;
+        const h = r.y + r.height + 1 - y;
+        try self.onGround(surface, .{ .x = x, .y = y, .width = w, .height = 1 });
+        try self.onGround(surface, .{ .x = x, .y = y + h - 1, .width = w, .height = 1 });
+        try self.onGround(surface, .{ .x = x, .y = y, .width = 1, .height = h });
+        try self.onGround(surface, .{ .x = x + w - 1, .y = y, .width = 1, .height = h });
+    }
+
     /// How many rows a tile's lower frame line is drawn above the bottom of
     /// its rectangle, so that one gap row stays between it and the key line
     /// (none when there is no outer gap). The panes are not resized: the
@@ -5254,7 +5309,7 @@ pub const App = struct {
 
         if (surface.width != self.cols or surface.height != self.rows)
             try surface.resize(self.cols, self.rows);
-        try surface.clear(self.paneArea().region(), .{});
+        try surface.clear(self.paneArea().region(), self.gapStyle());
         for (self.panes.items) |p| p.has_title_line = false;
         surface.setCursor(null);
         const area = self.paneArea();
@@ -5264,6 +5319,7 @@ pub const App = struct {
             .session => |s| {
                 if (!self.topology_ready) {
                     try centered(surface, area.region(), "connecting…", self.chrome.mutedText());
+                    try self.onGround(surface, area.region());
                 } else if (self.activeWorkspace()) |w| {
                     if (w.nodes.len == 0) {
                         var tb: [48]u8 = undefined;
@@ -5280,11 +5336,13 @@ pub const App = struct {
                         try self.drawEmpty(surface, area.region(), hint, !self.sessionHasPanes());
                     }
                     if (self.zoomed()) |z| {
+                        try self.fillFrames(surface, z);
                         try self.drawBorders(surface, z);
                         try pane_draw.drawPane(self, surface, z);
                     } else {
                         var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.liveGaps());
                         defer l.deinit(self.a);
+                        try self.fillFrames(surface, null);
                         try self.drawBorders(surface, null);
                         for (l.leaves.items) |leaf| {
                             const p = self.pane(leaf.pane) orelse continue;
@@ -5351,7 +5409,8 @@ pub const App = struct {
     fn drawFloor(self: *App, surface: *Surface) !void {
         if (surface.width != self.cols or surface.height != self.rows)
             try surface.resize(self.cols, self.rows);
-        try surface.clear(.{ .width = self.cols, .height = self.rows }, .{});
+        try surface.clear(.{ .width = self.cols, .height = self.rows }, self.gapStyle());
+        defer self.onGround(surface, .{ .width = self.cols, .height = self.rows }) catch {};
         surface.setCursor(null);
         self.dirty = false;
         var arena = std.heap.ArenaAllocator.init(self.a);
@@ -5457,6 +5516,7 @@ pub const App = struct {
         message: []const u8,
         with_fangs: bool,
     ) !void {
+        defer self.onGround(surface, r) catch {};
         try centered(surface, r, message, self.chrome.mutedText());
         if (!with_fangs) return;
         const captions = [_][]const u8{ "venomx " ++ fangs.version, fangs.tagline };
@@ -6028,6 +6088,7 @@ pub const App = struct {
             .heavy = self.support.heavy and self.look.focus_border == .heavy,
             .ascii = !self.support.heavy,
         });
+        for (lines.items) |l| try self.ringOnGround(surface, l.rect);
     }
 
     /// The bottom key line (`key_line.zig`): the open surface's name as

@@ -25,12 +25,23 @@ const topology = events.snapshot(&.{
 });
 
 fn themedApp(name: chrome_theme.Name, mode: term.theme.Mode) !App {
-    var app = try harness.leaderApp(a, .{ .session = "s0" }, .{ .cols = 60, .rows = 10 }, .{});
+    return themedAppAt(name, mode, 60);
+}
+
+fn themedAppAt(name: chrome_theme.Name, mode: term.theme.Mode, cols: u16) !App {
+    var app = try harness.leaderApp(a, .{ .session = "s0" }, .{ .cols = cols, .rows = 10 }, .{});
     errdefer app.deinit();
     app.chrome = chrome_theme.chrome(name, mode);
     try app.control(topology);
     try app.control(events.checkpoint);
     return app;
+}
+
+/// `style` as the frame's line cells carry it: on the terminal ground.
+fn onBg(c: term.theme.Chrome, style: term.Style) term.Style {
+    var out = style;
+    out.bg = c.color(c.theme.roles.bg);
+    return out;
 }
 
 fn draw(app: *App) !term.Surface {
@@ -82,9 +93,9 @@ test "the status line and borders are drawn in the theme, default signal, in bot
         // The unfocused pane's title line is `rule`; the focused pane's line and
         // the separator beside it are heavy, in the signal.
         const rule = find(&surface, "─", 1).?;
-        try expectEqual(c.inactiveBorder(), rule.style);
-        try expectEqual(c.focusedBorder(), find(&surface, "┃", 1).?.style);
-        try expectEqual(c.focusedBorder(), find(&surface, "━", 1).?.style);
+        try expectEqual(onBg(c, c.inactiveBorder()), rule.style);
+        try expectEqual(onBg(c, c.focusedBorder()), find(&surface, "┃", 1).?.style);
+        try expectEqual(onBg(c, c.focusedBorder()), find(&surface, "━", 1).?.style);
         // Nothing is drawn in a raw palette index or bare reverse video.
         for (0..surface.height) |y| for (0..surface.width) |x| {
             const style = surface.get(@intCast(x), @intCast(y)).?.style;
@@ -146,7 +157,7 @@ test "config set switches the theme: theme.changed fires once and the next rende
     try c.app.requestTheme();
     try answerThemes(&c.app, &dispatcher, &screen);
     try expectEqualStrings("trve", c.app.chrome.theme.name);
-    try expectGround(&c.app, term.theme.trve.roles.bg.rgb);
+    try expectGround(&c.app, term.theme.trve.roles.pane().rgb);
     // config set, with no reload, read as the daemon reads it (twice:
     // the same value again changes nothing): one theme.changed.
     const before = countEvents(d, "theme.changed");
@@ -167,7 +178,7 @@ test "config set switches the theme: theme.changed fires once and the next rende
     try c.sync(d);
     try answerThemes(&c.app, &dispatcher, &screen);
     try expectEqualStrings("bone", c.app.chrome.theme.name);
-    try expectGround(&c.app, term.theme.bone.roles.bg.rgb);
+    try expectGround(&c.app, term.theme.bone.roles.pane().rgb);
     try expectEqual(term.theme.bone.hues.orange, c.app.chrome.signalSwatch());
     // A reply the client cannot read keeps the theme it has.
     try c.app.control(
@@ -238,7 +249,7 @@ test "theme.mode auto: dark while the host says nothing, light on its CSI ? 997 
     try c.sync(d);
     try answerThemes(&c.app, &dispatcher, &screen);
     try expectEqualStrings("bone", c.app.chrome.theme.name);
-    try expectGround(&c.app, term.theme.bone.roles.bg.rgb);
+    try expectGround(&c.app, term.theme.bone.roles.pane().rgb);
     for (c.app.panes.items) |p| try expectEqual(
         chrome_theme.paneColors(&term.theme.bone),
         p.stream.colors.?,
@@ -305,7 +316,8 @@ test "theme.get returns name, kind, the screen's colour depth, signal, roles, hu
     );
 
     try expectEqualStrings("#f3f2f2", ok.get("roles").?.object.get("bg").?.string);
-    try expectEqual(@as(usize, 17), ok.get("roles").?.object.count());
+    try expectEqualStrings("#ebe7e6", ok.get("roles").?.object.get("bg_pane").?.string);
+    try expectEqual(@as(usize, 18), ok.get("roles").?.object.count());
     try expectEqualStrings(
         &chrome_theme.hex(term.theme.bone.hues.orange.rgb),
         ok.get("hues").?.object.get("orange").?.string,
@@ -419,7 +431,8 @@ test "a five-line theme file inheriting trve is the chrome's theme; theme.list s
     // theme.signal, and the focused border is light.
     try expectEqualStrings("mine", c.app.chrome.theme.name);
 
-    try expectGround(&c.app, .{ 0x10, 0x18, 0x20 });
+    // The file sets bg, not bg_pane: the ground inside frames stays trve's.
+    try expectGround(&c.app, .{ 0x0c, 0x09, 0x08 });
     try expectEqual(term.theme.trve.roles.fg, c.app.chrome.theme.roles.fg);
     var devnull: std.Io.Writer.Allocating = .init(a);
     defer devnull.deinit();
@@ -680,11 +693,11 @@ test "info attention keeps a rule border; focus wins; urgent shows warn" {
         defer surface.deinit(&devnull.writer);
         // p1 has `info`: its title line stays `rule`, and only the mark shows it.
         const line = find(&surface, "─", 1).?;
-        try expectEqual(c.inactiveBorder(), line.style);
+        try expectEqual(onBg(c, c.inactiveBorder()), line.style);
         try expect(!std.meta.eql(line.style.fg, term.Color{ .rgb = c.theme.hues.orange.rgb }));
         try expect(find(&surface, "◆", 1) != null);
         // Focus wins on the shared separator.
-        try expectEqual(c.focusedBorder(), find(&surface, "┃", 1).?.style);
+        try expectEqual(onBg(c, c.focusedBorder()), find(&surface, "┃", 1).?.style);
     }
     try app.control(
         "{\"id\":2,\"item\":{\"type\":\"pane.attention_changed\",\"data\":{\"pane\":\"p1\"," ++
@@ -692,8 +705,8 @@ test "info attention keeps a rule border; focus wins; urgent shows warn" {
     );
     var surface = try draw(&app);
     defer surface.deinit(&devnull.writer);
-    try expectEqual(c.text(c.theme.roles.warn), find(&surface, "─", 1).?.style);
-    try expectEqual(c.focusedBorder(), find(&surface, "┃", 1).?.style);
+    try expectEqual(onBg(c, c.text(c.theme.roles.warn)), find(&surface, "─", 1).?.style);
+    try expectEqual(onBg(c, c.focusedBorder()), find(&surface, "┃", 1).?.style);
     try expect(find(&surface, "▲", 1) != null);
 }
 
@@ -718,7 +731,7 @@ test "a tile that needs you is a light warn frame with needs you; an exited one 
         try expect(std.mem.indexOf(u8, row, "─ ▲ codex ") != null);
         try expect(std.mem.indexOf(u8, row, " needs you ─┐") != null);
         // Light lines in warn, the focused tile beside it stays heavy.
-        try expectEqual(c.text(c.theme.roles.warn), find(&surface, "┐", 1).?.style);
+        try expectEqual(onBg(c, c.text(c.theme.roles.warn)), find(&surface, "┐", 1).?.style);
         try expect(find(&surface, "┏", 1) != null);
     }
 
@@ -732,7 +745,7 @@ test "a tile that needs you is a light warn frame with needs you; an exited one 
     try expect(std.mem.indexOf(u8, row, "─ ✕ codex") != null);
     try expect(std.mem.indexOf(u8, row, " alt+q close ─┐") != null);
     try expect(std.mem.indexOf(u8, row, "needs you") == null);
-    try expectEqual(c.inactiveBorder(), find(&surface, "┐", 1).?.style);
+    try expectEqual(onBg(c, c.inactiveBorder()), find(&surface, "┐", 1).?.style);
 }
 
 fn send(app: *App, comptime fmt: []const u8, args: anytype) !void {
@@ -1258,7 +1271,7 @@ test "16-colour mode draws the same lines, and the minimum pane sizes hold on a 
     var surface = try draw(&app);
     defer surface.deinit(&devnull.writer);
     const c = app.chrome;
-    try expectEqual(c.focusedBorder(), find(&surface, "┃", 1).?.style);
+    try expectEqual(onBg(c, c.focusedBorder()), find(&surface, "┃", 1).?.style);
     try expectEqual(c.inactiveBorder(), find(&surface, "─", 1).?.style);
     // A 5-wide, 4-high terminal: the status line, the frames' two lines and one row, and one
     // column for each pane with the three frame lines.
@@ -2139,5 +2152,103 @@ test "a tile damaged under a float's moat does not patch text into it" {
     for ([_]u16{ 1, 2 }) |d| {
         const cell = surface.get(o.x - d, y).?;
         try expect(!std.mem.eql(u8, "y", cell.text) and !std.mem.eql(u8, "x", cell.text));
+    }
+}
+
+/// The first tile's inside and the cell before it on its row: the frame
+/// line and, one further, the left margin of the workspace.
+fn groundCells(app: *App) !struct {
+    inside: term.Cell,
+    margin: term.Cell,
+    line: term.Cell,
+    top: []const term.Cell,
+    defaults: term.Color,
+} {
+    app.gaps = .{};
+    try app.place();
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    var surface = try draw(app);
+    defer surface.deinit(&devnull.writer);
+    const r = app.panes.items[0].shown();
+    try expect(r.x >= 2);
+    const top = try a.alloc(term.Cell, r.width + 2);
+    for (top, 0..) |*cell, i| cell.* = surface.get(@intCast(r.x - 1 + i), r.y - 1).?;
+    return .{
+        .inside = surface.get(r.x, r.y).?,
+        .margin = surface.get(0, r.y).?,
+        .line = surface.get(r.x - 1, r.y).?,
+        .top = top,
+        .defaults = surface.defaults.bg,
+    };
+}
+
+test "frames are filled with bg_pane and the gaps and margins with bg, in every built-in theme" {
+    for (term.theme.builtins) |t| {
+        var app = try themedAppAt(.trve, .truecolor, 120);
+        defer app.deinit();
+        app.chrome = .{ .theme = t, .mode = .truecolor, .signal_swatch = chrome_theme.defaultSignal(t) };
+        app.dirty = true;
+        const cells = try groundCells(&app);
+        // The tile's default cells are painted in the surface's default ground.
+        try expectEqual(term.Color.default, cells.inside.style.bg);
+        try expectEqual(term.Color{ .rgb = t.roles.pane().rgb }, cells.defaults);
+        try expectEqual(term.Color{ .rgb = t.roles.bg.rgb }, cells.margin.style.bg);
+        // The frame's line cells, the title among them, are on bg too.
+        try expectEqual(term.Color{ .rgb = t.roles.bg.rgb }, cells.line.style.bg);
+        // So is the whole top border, the title, its marks and padding.
+        defer a.free(cells.top);
+        for (cells.top) |cell| try expectEqual(term.Color{ .rgb = t.roles.bg.rgb }, cell.style.bg);
+        try expect(cells.top[1].text.len > 0);
+        // A pane's programs hear the same ground over OSC 11.
+        try expectEqual(t.roles.pane().rgb, chrome_theme.paneColors(t).bg.?);
+    }
+}
+
+test "a theme file's bg_pane gives a flat look and the same OSC 11 answer" {
+    var t = term.theme.trve;
+    t.roles.bg_pane = t.roles.bg;
+    var app = try themedAppAt(.trve, .truecolor, 120);
+    defer app.deinit();
+    app.chrome = .{ .theme = &t, .mode = .truecolor, .signal_swatch = chrome_theme.defaultSignal(&t) };
+    app.dirty = true;
+    const cells = try groundCells(&app);
+    defer a.free(cells.top);
+    try expectEqual(term.Color{ .rgb = t.roles.bg.rgb }, cells.defaults);
+    try expectEqual(cells.defaults, cells.margin.style.bg);
+    try expectEqual(t.roles.bg.rgb, chrome_theme.paneColors(&t).bg.?);
+}
+
+test "a transparent theme leaves both grounds to the terminal" {
+    var app = try themedAppAt(.trve, .truecolor, 120);
+    defer app.deinit();
+    app.look.transparent = true;
+    app.dirty = true;
+    const cells = try groundCells(&app);
+    defer a.free(cells.top);
+    try expectEqual(term.Color.default, cells.defaults);
+    try expectEqual(term.Color.default, cells.inside.style.bg);
+    try expectEqual(term.Color.default, cells.margin.style.bg);
+}
+
+test "a float is drawn on bg_pane" {
+    for (term.theme.builtins) |t| {
+        const c: term.theme.Chrome = .{ .theme = t, .mode = .truecolor };
+        try expectEqual(term.Color{ .rgb = t.roles.pane().rgb }, styles.floatGround(c).bg);
+    }
+}
+
+test "an empty workspace's hint and the too-small screen sit on bg, not bg_pane" {
+    var app = try harness.leaderApp(a, .{ .session = "s0" }, .{ .cols = 60, .rows = 10 }, .{});
+    defer app.deinit();
+    app.chrome = chrome_theme.chrome(.trve, .truecolor);
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    var surface = try draw(&app);
+    defer surface.deinit(&devnull.writer);
+    const bg = term.Color{ .rgb = term.theme.trve.roles.bg.rgb };
+    for (0..surface.width) |x| {
+        const cell = surface.get(@intCast(x), 4).?;
+        try expect(std.meta.eql(cell.style.bg, bg) or !std.meta.eql(cell.style.bg, term.Color.default));
     }
 }

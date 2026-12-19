@@ -3000,6 +3000,7 @@ const theme_kind: s.Type = .{ .kind = .string, .choices = &.{ "dark", "light" } 
 /// A theme's public role and hue names (venom-term's `Roles` and `Hues`).
 pub const role_names = [_][]const u8{
     "bg",
+    "bg_pane",
     "bg_raised",
     "bg_bar",
     "selection",
@@ -3034,7 +3035,7 @@ pub const theme_verbs = [_]s.Verb{
         .summary = "Read the active theme as one screen paints it: its name, kind (dark or " ++
             "light), the screen's colour depth, the signal colour of the screen's session, " ++
             "transparent (the theme.transparent config key: the screen leaves the ground, " ++
-            "roles.bg, to the host terminal), every role and hue, and the 16 ANSI colours, all as #rrggbb, and the chrome " ++
+            "roles.bg and roles.bg_pane, to the host terminal), every role and hue, and the 16 ANSI colours, all as #rrggbb, and the chrome " ++
             "object: the default signal (the theme.signal config key) and the theme's " ++
             "float_border (rounded or single) and focus_border (heavy or light). The screen is " ++
             "the ticket's, the most recently active one viewing from_pane, the one named by " ++
