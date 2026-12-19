@@ -79,7 +79,9 @@ $ venomx pane split --pane p0 --axis cols --argv '["/bin/sh"]' --json
 
 `workspace create` and `pane split` run their argv directly: there is no
 implicit shell. `--axis cols` puts the new pane on the right, `rows` below.
-A new process starts in the server's working directory with the server's
+A new process starts in the directory its session's `root` tag names,
+when that is an existing directory, else in the server's working directory
+(a global popup, in no session, always starts there). It gets the server's
 environment, minus anything that looks like a token; set `--cwd` (absolute),
 `--env '[{"name":"N","value":"V"}]'` and `--env-unset '["NAME"]'` to change
 that. venomx then sets `VENOMX_TOKEN`, `VENOMX_PRINCIPAL`, `VENOMX_PANE` and
