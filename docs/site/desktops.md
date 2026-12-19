@@ -211,8 +211,9 @@ became of each entry. The server stops it when the server stops.
 
 ## Restore
 
-A checkpoint keeps sessions, their tags, workspaces and layouts, and runtime
-rules. A restore brings panes back as exited archives, except those opened
+A checkpoint keeps sessions, their tags and
+[variables](agents.md#a-session-for-an-agent), workspaces and layouts, and
+runtime rules. A restore brings panes back as exited archives, except those opened
 with `restore=relaunch`: they start again in their place, with their argv,
 cwd and tags, and the values of the variables named in `restore_env`:
 

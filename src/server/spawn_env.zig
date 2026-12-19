@@ -168,20 +168,58 @@ pub fn check(a: std.mem.Allocator, r: Request) !?Failure {
     return null;
 }
 
-/// `session.env`'s rules: the request rules, then no credential at all,
-/// since a session keeps its variables and writes them to the checkpoint:
-/// no name ending in `_TOKEN` or `_PRINCIPAL` and no token-shaped value.
-/// Last, at most `max_session` variables once `r` is applied to `current`.
+/// Names a session may not set, though a spawn request may: the dynamic
+/// loader's, `PATH`, the shells' startup hooks, and git's command and
+/// configuration overrides. A session's variables reach every later pane,
+/// survive restarts and are chosen by someone other than the pane's
+/// creator, so these would quietly change what runs there.
+const session_denied = [_][]const u8{
+    "PATH",
+    "BASH_ENV",
+    "ENV",
+    "PROMPT_COMMAND",
+    "SHELLOPTS",
+    "BASHOPTS",
+    "GIT_SSH",
+    "GIT_SSH_COMMAND",
+    "GIT_EXEC_PATH",
+};
+const session_denied_prefixes = [_][]const u8{ "LD_", "DYLD_", "GIT_CONFIG" };
+
+/// Why a session may not set `name`, past the request rules, or null:
+/// `credential` for a name ending in `_TOKEN` or `_PRINCIPAL`, `reserved`
+/// for a loader, startup or git override name.
+pub fn sessionNameReason(name: []const u8) ?[]const u8 {
+    if (std.mem.endsWith(u8, name, "_TOKEN") or std.mem.endsWith(u8, name, "_PRINCIPAL"))
+        return "credential";
+    for (session_denied) |x| if (eq(u8, name, x)) return "reserved";
+    for (session_denied_prefixes) |x| if (std.mem.startsWith(u8, name, x)) return "reserved";
+    return null;
+}
+
+/// The bytes a list of variables takes in an environment block, counted as
+/// the request rules count `env`.
+pub fn size(vars: []const Var) usize {
+    var total: usize = 0;
+    for (vars) |v| total += v.name.len + v.value.len + 2;
+    return total;
+}
+
+/// `session.env`'s rules: the request rules, then the session's own. A
+/// session keeps its variables and writes them to checkpoints, so no
+/// `*_TOKEN` or `*_PRINCIPAL` name and no token-shaped value; it reaches
+/// every later pane, so no loader, startup or git override name
+/// (`sessionNameReason`). Last, once `r` is applied to `current`, at most
+/// `max_session` variables of at most `max_total` bytes.
 pub fn checkSession(a: std.mem.Allocator, r: Request, current: []const Var) !?Failure {
     if (try check(a, r)) |f| return f;
     for (0..r.env.len) |i| {
-        const n = r.name(i);
-        if (std.mem.endsWith(u8, n, "_TOKEN") or std.mem.endsWith(u8, n, "_PRINCIPAL"))
-            return try failAt(a, "env.{d}.name", i, "credential");
+        if (sessionNameReason(r.name(i))) |reason| return try failAt(a, "env.{d}.name", i, reason);
         if (containsToken(r.value(i))) return try failAt(a, "env.{d}.value", i, "credential");
     }
     const next = try applied(a, current, r);
     if (next.len > max_session) return .{ .param = "env", .reason = "count" };
+    if (size(next) > max_total) return .{ .param = "env", .reason = "size" };
     return null;
 }
 
@@ -811,6 +849,13 @@ test "session variables: credential rules, the count after applying, and apply o
             .param = "env.1.value",
             .reason = "credential",
         },
+        .{
+            .json = "{\"env\":[{\"name\":\"LD_PRELOAD\",\"value\":\"/x.so\"}]}",
+            .param = "env.0.name",
+            .reason = "reserved",
+        },
+        // Unsetting a refused name is fine.
+        .{ .json = "{\"env_unset\":[\"PATH\",\"GIT_CONFIG_COUNT\"]}" },
         // The request rules come first.
         .{
             .json = "{\"env\":[{\"name\":\"VENOMX_PANE\",\"value\":\"x\"}]}",
@@ -835,6 +880,32 @@ test "session variables: credential rules, the count after applying, and apply o
     try testing.expect(try checkSession(x, replace, &full) == null);
     const more = try parse(x, "{\"env\":[{\"name\":\"EXTRA\",\"value\":\"x\"}]}");
     try testing.expectEqualStrings("count", (try checkSession(x, more, &full)).?.reason);
+
+    // At most max_total bytes once applied, over several calls.
+    const big = [_]Var{
+        .{ .name = "A", .value = rep(max_value - 3, "x") },
+        .{ .name = "B", .value = rep(max_value - 3, "x") },
+        .{ .name = "C", .value = rep(max_value - 3, "x") },
+        .{ .name = "D", .value = rep(max_value - 3, "x") },
+    };
+    try testing.expectEqual(@as(usize, max_total), size(&big));
+    // Replacing one with a shorter value fits.
+    const shrink = try parse(x, "{\"env\":[{\"name\":\"A\",\"value\":\"y\"}]}");
+    try testing.expect(try checkSession(x, shrink, &big) == null);
+    const over = try parse(x, "{\"env\":[{\"name\":\"E\",\"value\":\"\"}]}");
+    const f = (try checkSession(x, over, &big)).?;
+    try testing.expectEqualStrings("env", f.param);
+    try testing.expectEqualStrings("size", f.reason);
+
+    // The refused names, exactly and by prefix; their neighbours pass.
+    for ([_][]const u8{
+        "PATH",             "BASH_ENV",              "ENV",                   "PROMPT_COMMAND",
+        "SHELLOPTS",        "BASHOPTS",              "GIT_SSH",               "GIT_SSH_COMMAND",
+        "GIT_EXEC_PATH",    "LD_LIBRARY_PATH",       "DYLD_INSERT_LIBRARIES", "GIT_CONFIG",
+        "GIT_CONFIG_KEY_0", "GIT_CONFIG_PARAMETERS",
+    }) |n| try testing.expectEqualStrings("reserved", sessionNameReason(n).?);
+    for ([_][]const u8{ "PATHS", "MANPATH", "ENVIRONMENT", "GIT_AUTHOR_NAME", "OLD_PWD" }) |n|
+        try testing.expect(sessionNameReason(n) == null);
 
     // Unset first, then set: replaced in place, new ones at the end.
     const next = try applied(x, &current, try parse(

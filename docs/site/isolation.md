@@ -185,7 +185,8 @@ or `popup:global` give none on any session, workspace or pane.
 | `screen.focus`, `screen.switch`, `screen.show`, `screen.run` with `--from-pane` | write on the pane and on each screen viewing it | `denied.write` |
 | `screen.show`, `screen.focus`, `screen.switch`, `screen.run` with `--screen` | write on that screen | `denied.write` |
 | `screen.hello` (become a screen, mint tickets) | write on `server:root` | `denied.write` |
-| `session.tag`, `session.env`, `session.rename`, `session.remove` | write on the session | `denied.write` |
+| `session.tag`, `session.rename`, `session.remove` | write on the session | `denied.write` |
+| `session.env` | write and spawn on the session | `denied.write`, `denied.spawn` |
 | `workspace.apply` | spawn on the session (or the workspace it fills) | `denied.spawn` |
 | `keys.register`, `keys.unregister` | write on `keys:root`, and the registration name in the caller's namespace | `denied.write` |
 | `floats.register` | write on `popup:global`, and the preset in the caller's namespace | `denied.write` |

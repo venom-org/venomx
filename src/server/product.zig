@@ -94,7 +94,8 @@ pub const Session = struct {
     tags: Tags = .{},
     tags_revision: u64 = 0,
     /// Variables every pane started in the session gets (`session.env`),
-    /// owned; values are zeroed when freed.
+    /// owned; these live values are zeroed when freed (a checkpoint's
+    /// encode and decode buffers are not).
     env: []const recovery_spec.Env = &.{},
     env_revision: u64 = 0,
     /// The attention roll-up last published in session.attention_changed.
@@ -934,6 +935,10 @@ pub const Product = struct {
     fn sessionVerb(self: *Product, c: *proto.Call, verb: SessionVerb) !void {
         const sid = c.str("session").?;
         if (!try self.admit(c, c.verb.grant, .{ .kind = "session", .id = sid })) return;
+        // Session variables reach every pane started in the session later,
+        // so setting them needs spawn there too, before lookup.
+        if (verb == .@"session.env" and
+            !try c.authorize(.spawn, .{ .kind = "session", .id = sid })) return;
         const s = self.session(sid) orelse return fail(c, "not_found.session");
         return switch (verb) {
             .@"session.get" => self.sessionGet(c, s),

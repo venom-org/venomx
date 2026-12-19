@@ -833,15 +833,19 @@ const session_env: s.Verb = .{
     .summary = "Set or remove a session's variables: environment variables every pane started " ++
         "in the session later gets, on top of the server's environment and before the start " ++
         "call's own env_unset and env, which win. Panes already running keep their " ++
-        "environment. The variables are written to checkpoints with the session, so they come " ++
-        "back on restore, and no credential is accepted: names ending in _TOKEN or _PRINCIPAL " ++
-        "and token-shaped values are refused. Only names are ever shown. Needs write on the " ++
-        "session.",
+        "environment. The values are written to disk in checkpoints (mode 0600) with the " ++
+        "session and come back on restore, so secrets don't belong here: names ending in " ++
+        "_TOKEN or _PRINCIPAL and token-shaped values are refused. Loader, shell startup and " ++
+        "git override names (LD_*, DYLD_*, PATH, BASH_ENV, ENV, PROMPT_COMMAND, SHELLOPTS, " ++
+        "BASHOPTS, GIT_SSH, GIT_SSH_COMMAND, GIT_CONFIG*, GIT_EXEC_PATH) are refused as " ++
+        "reserved; unsetting them is allowed. Only names are ever shown. Needs write and spawn " ++
+        "on the session.",
     .params = &.{
         session,
         .{
             .name = "env",
-            .summary = "Variables to set or replace, as [{name,value}]; at most 64 on a session",
+            .summary = "Variables to set or replace, as [{name,value}]; a session holds at " ++
+                "most 64, of at most 262144 bytes in all (name + value + 2 each)",
             .type = array(obj(&.{
                 .{ .name = "name", .summary = "Variable name", .type = str, .required = true },
                 .{ .name = "value", .summary = "Variable value", .type = str, .required = true },
@@ -858,7 +862,8 @@ const session_env: s.Verb = .{
     .errors = &(errors ++ [_]s.ErrorDecl{.{
         .code = "invalid_params.env",
         .summary = "An env or env_unset entry is invalid (syntax, size, NUL, count, duplicate, " ++
-            "reserved or credential-looking); data names its path, never its value",
+            "reserved, a name a session may not set, or credential-looking), or the session " ++
+            "would hold too many variables or bytes; data names its path, never its value",
         .data = reasoned(str, &spawn_check.env_reasons),
     }}),
 };

@@ -97,13 +97,22 @@ $ venomx session env --session s0 --env-unset '["PROJECT"]' --json
 
 They go on top of the server's environment, and a start command's own
 `--env-unset` and `--env` come after them, so the command wins. Panes already
-running keep their environment. Session variables are saved in checkpoints
-with their session, so they come back on restore and reach the panes
-relaunched then; for the same reason a name ending in `_TOKEN` or
-`_PRINCIPAL`, or a value that looks like a token, is refused
-(`invalid_params.env`, reason `credential`). A session holds at most 64.
-`session get` lists their names (`env_names`) and `session.env_changed`
-announces a change, never a value.
+running keep their environment. Setting them needs write and spawn on the
+session.
+
+Session variables are written to disk in checkpoints (mode 0600) with their
+session, so they come back on restore and reach the panes relaunched then.
+Keep secrets out of them: a name ending in `_TOKEN` or `_PRINCIPAL`, or a
+value that looks like a token, is refused (`invalid_params.env`, reason
+`credential`). Because they reach every later pane, a session can't set the
+names that change what a program loads or runs at start: `LD_*`, `DYLD_*`,
+`PATH`, `BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `BASHOPTS`,
+`GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_CONFIG*` and `GIT_EXEC_PATH` are refused
+with reason `reserved` (a start command's own `--env` may still set them,
+and `--env-unset` on the session may remove them). A session holds at most
+64 variables of at most 262144 bytes in all (name + value + 2 each). `session
+get` lists their names (`env_names`) and `session.env_changed` announces a
+change, never a value.
 
 `pane list` shows a pane's `cwd` when its program reports one with OSC 7
 (most shells can) and the report names this host. `--cwd-from p1` on any

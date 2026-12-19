@@ -2906,7 +2906,7 @@ Result: object { session: string (required), name: string (required) }
 
 ### `venomx session env`
 
-Set or remove a session's variables: environment variables every pane started in the session later gets, on top of the server's environment and before the start call's own env\_unset and env, which win. Panes already running keep their environment. The variables are written to checkpoints with the session, so they come back on restore, and no credential is accepted: names ending in \_TOKEN or \_PRINCIPAL and token-shaped values are refused. Only names are ever shown. Needs write on the session.
+Set or remove a session's variables: environment variables every pane started in the session later gets, on top of the server's environment and before the start call's own env\_unset and env, which win. Panes already running keep their environment. The values are written to disk in checkpoints (mode 0600) with the session and come back on restore, so secrets don't belong here: names ending in \_TOKEN or \_PRINCIPAL and token-shaped values are refused. Loader, shell startup and git override names (LD\_\*, DYLD\_\*, PATH, BASH\_ENV, ENV, PROMPT\_COMMAND, SHELLOPTS, BASHOPTS, GIT\_SSH, GIT\_SSH\_COMMAND, GIT\_CONFIG\*, GIT\_EXEC\_PATH) are refused as reserved; unsetting them is allowed. Only names are ever shown. Needs write and spawn on the session.
 
 - Wire name: `session.env`
 - MCP tool: `session_denv`
@@ -2916,7 +2916,7 @@ Set or remove a session's variables: environment variables every pane started in
 | Flag | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `--session` | string | yes |  | session |
-| `--env` | array of object { name: string (required), value: string (required) } | no |  | Variables to set or replace, as \[{name,value}\]; at most 64 on a session |
+| `--env` | array of object { name: string (required), value: string (required) } | no |  | Variables to set or replace, as \[{name,value}\]; a session holds at most 64, of at most 262144 bytes in all (name + value + 2 each) |
 | `--env-unset` | array of string | no |  | Variable names to remove (applied before env) |
 
 Result: object { session: string (required), env_names: array of string (required) }
@@ -2943,7 +2943,7 @@ Result: object { session: string (required), env_names: array of string (require
 | `conflict.pane_terminating` | 5 | The pane's process is being terminated |
 | `conflict.removing` | 5 | The pane, workspace or session is being removed |
 | `timeout.terminate` | 7 | The pane's process did not exit in time |
-| `invalid_params.env` | 2 | An env or env\_unset entry is invalid (syntax, size, NUL, count, duplicate, reserved or credential-looking); data names its path, never its value |
+| `invalid_params.env` | 2 | An env or env\_unset entry is invalid (syntax, size, NUL, count, duplicate, reserved, a name a session may not set, or credential-looking), or the session would hold too many variables or bytes; data names its path, never its value |
 
 ### `venomx session get`
 

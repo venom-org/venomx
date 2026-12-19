@@ -188,9 +188,12 @@ const notes =
     \\Values passed with --env are visible in your argv, shell history and MCP
     \\transcripts: pass only what the child needs. venomx never echoes them.
     \\`session env --session <s> --env '[..]' --env-unset '[..]'` sets variables
-    \\every pane later started in that session gets (running panes keep theirs);
-    \\they are saved in checkpoints, so *_TOKEN and *_PRINCIPAL names and
-    \\token-shaped values are refused. `session get` lists their names only.
+    \\every pane later started in that session gets (running panes keep theirs).
+    \\It needs write and spawn on the session. Values are written to disk in
+    \\checkpoints (0600), so keep secrets out: *_TOKEN and *_PRINCIPAL names and
+    \\token-shaped values are refused, and so are loader, startup and git override
+    \\names (LD_*, DYLD_*, PATH, BASH_ENV, ENV, PROMPT_COMMAND, SHELLOPTS,
+    \\BASHOPTS, GIT_SSH*, GIT_CONFIG*, GIT_EXEC_PATH). `session get` lists names only.
     \\Read output that scrolled off with `pane capture-rows` (prefer it to a
     \\pane stream client): `--tail N` for the N most recent rows. To read a range, page
     \\with --epoch, --start <next> and the first page's --end until done is true.

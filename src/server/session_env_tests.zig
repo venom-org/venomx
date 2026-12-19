@@ -5,6 +5,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const harness = @import("../testing/root.zig").harness;
+const g = @import("proto").grants;
 
 const a = std.testing.allocator;
 const expect = std.testing.expect;
@@ -169,6 +170,9 @@ test "session.env shows names only, refuses credentials and keeps at most 64" {
             "\"}]}",
         "{\"session\":\"s0\",\"env\":[{\"name\":\"VENOMX_PANE\",\"value\":\"p9\"}]}",
         "{\"session\":\"s0\",\"env_unset\":[\"1X\"]}",
+        "{\"session\":\"s0\",\"env\":[{\"name\":\"PATH\",\"value\":\"/tmp/evil\"}]}",
+        "{\"session\":\"s0\",\"env\":[{\"name\":\"LD_PRELOAD\",\"value\":\"/x.so\"}]}",
+        "{\"session\":\"s0\",\"env\":[{\"name\":\"GIT_SSH_COMMAND\",\"value\":\"x\"}]}",
     };
     for (refused) |params| {
         try d.expectCode(&d.owner, "session.env", params, "invalid_params.env");
@@ -186,4 +190,27 @@ test "session.env shows names only, refuses credentials and keeps at most 64" {
     try many.appendSlice(a, "]}");
     try d.expectCode(&d.owner, "session.env", many.items, "invalid_params.env");
     try std.testing.expectEqual(events_before + 1, d.events.entries.items.len);
+}
+
+test "session.env needs write and spawn on the session" {
+    const d = try twoSessions();
+    defer d.destroy();
+    try d.registry.setPolicy(.{ .isolation = true });
+    const params = "{\"session\":\"s0\",\"env\":[{\"name\":\"LANE\",\"value\":\"x\"}]}";
+    const cases = [_]struct { grants: []const g.Grant, want: []const u8 }{
+        .{ .grants = &.{.{ .right = .write, .scope = "session:s0" }}, .want = "denied.spawn" },
+        .{ .grants = &.{.{ .right = .spawn, .scope = "session:s0" }}, .want = "denied.write" },
+        .{
+            .grants = &.{
+                .{ .right = .write, .scope = "session:s0" },
+                .{ .right = .spawn, .scope = "session:s0" },
+            },
+            .want = "ok",
+        },
+    };
+    for (cases) |x| {
+        var conn = d.connection(try d.principal(x.grants, null));
+        defer conn.deinit();
+        try d.expectCode(&conn, "session.env", params, x.want);
+    }
 }

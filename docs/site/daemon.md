@@ -151,7 +151,8 @@ after `cd`: the directory it last reported, else its process's on Linux; for
 any other program, the one it started in, the server's when none was given),
 tags and the values of the `env` variables named in its `restore_env`
 (`--restore-env '["PROJECT"]'`, changed later with `pane set-restore`) or in
-`recovery.env_keep` (default empty); other variables come from the new server.
+`recovery.env_keep` (default empty); other variables come from the new server
+and from the session's variables, which come back with the session.
 To start something in any other archive's place, in the same spot in the
 layout:
 
