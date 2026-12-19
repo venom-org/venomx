@@ -242,8 +242,27 @@ pub fn items(
 /// same app twice under another name.
 fn runsProgram(apps: []const desktop.App, program: []const u8) bool {
     const base = std.fs.path.basename(program);
-    for (apps) |x| if (std.mem.eql(u8, std.fs.path.basename(x.argv[0]), base)) return true;
+    for (apps) |x| {
+        const app_program = unwrappedProgram(x.argv) orelse continue;
+        if (std.mem.eql(u8, app_program, base)) return true;
+    }
     return false;
+}
+
+/// The basename of the program an app runs, looking through a leading `env`
+/// with its options and VAR=value words; null when nothing follows `env`.
+fn unwrappedProgram(argv: []const []const u8) ?[]const u8 {
+    if (argv.len == 0) return null;
+
+    if (!std.mem.eql(u8, std.fs.path.basename(argv[0]), "env"))
+        return std.fs.path.basename(argv[0]);
+
+    for (argv[1..]) |arg| {
+        if (arg.len > 0 and arg[0] == '-') continue;
+        if (std.mem.indexOfScalar(u8, arg, '=') != null) continue;
+        return std.fs.path.basename(arg);
+    }
+    return null;
 }
 
 pub fn find(list: []const Item, id: []const u8) ?*const Item {
@@ -526,9 +545,9 @@ test "desktop apps rank between entries and the catalogue, which skips their pro
     const apps = [_]desktop.App{
         .{
             .name = "Btop++",
-            .argv = &.{"/bin/sh"},
+            .argv = &.{ "/usr/bin/env", "FOO=1", "/bin/sh" },
             .description = "monitor",
-            .entry = .{ .name = "Btop++", .argv = &.{"/bin/sh"} },
+            .entry = .{ .name = "Btop++", .argv = &.{ "/usr/bin/env", "FOO=1", "/bin/sh" } },
         },
         .{ .name = "mine", .argv = &.{"/bin/sh"}, .entry = .{ .name = "mine" } },
     };
@@ -556,6 +575,13 @@ test "desktop apps rank between entries and the catalogue, which skips their pro
     try testing.expectEqual(@as(usize, 2), without.len);
     try testing.expectEqualStrings("btop", without[0].id);
     try testing.expectEqual(Kind.catalogue, without[0].kind);
+}
+
+test "a bare env desktop app does not hide the env catalogue item" {
+    const apps = [_]desktop.App{
+        .{ .name = "Environment", .argv = &.{"/usr/bin/env"}, .entry = .{ .name = "Environment" } },
+    };
+    try testing.expect(!runsProgram(&apps, "env"));
 }
 
 test "an entry needs exactly one of argv and cmd, and a unique name" {
