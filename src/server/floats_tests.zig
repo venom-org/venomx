@@ -2023,6 +2023,98 @@ fn setRightDrawer(d: *Daemon) ![]u8 {
     return a.dupe(u8, set.value.object.get("ok").?.object.get("pane").?.string);
 }
 
+fn setPercentDrawer(d: *Daemon, slot: []const u8) !void {
+    const params = try std.fmt.allocPrint(
+        a,
+        "{{\"session\":\"s0\",\"slot\":\"{s}\",\"width\":\"30%\",\"argv\":[\"sleep\",\"30\"]}}",
+        .{slot},
+    );
+    defer a.free(params);
+    try d.ok(&d.owner, "drawer.set", params);
+}
+
+/// Opens the session's drawer in `slot` on `c`'s screen and places it.
+fn openDrawer(c: *harness.Screen, slot: @import("../core/float_geometry.zig").Slot) !void {
+    try c.app.showGlobal(c.app.sessionDrawer(slot).?, true);
+    try c.app.place();
+}
+
+test "a second drawer that would leave a tile under 40 columns is drawn over the panes; the one opened earlier pushes" {
+    var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 157, .rows = 32 } });
+    defer scene.deinit();
+    const d = scene.d;
+    const c = &scene.screen;
+    c.app.gaps = .{};
+    try setPercentDrawer(d, "left");
+    try setPercentDrawer(d, "right");
+    try c.sync(d);
+    const p0 = "p0";
+    const lone = c.app.pane(p0).?.rect;
+
+    // The left drawer alone pushes: 47 columns at 30%.
+    try openDrawer(c, .left);
+    const left_only = c.app.pane(p0).?.rect;
+    try expect(c.app.pushing(c.app.sessionDrawer(.left).?));
+    try expect(left_only.x > lone.x);
+    var widest_right: u16 = 0;
+    for (c.app.panes.items) |p| {
+        if (c.app.overlay(p.stream.pane) != null) continue;
+        widest_right = @max(widest_right, p.rect.x + p.rect.width);
+    }
+
+    // Opening the right one would leave the tiles 26 and 27 wide: it
+    // overlays them, and nothing is resized.
+    try openDrawer(c, .right);
+    try expect(c.app.pushing(c.app.sessionDrawer(.left).?));
+    try expect(!c.app.pushing(c.app.sessionDrawer(.right).?));
+    try expectEqual(left_only, c.app.pane(p0).?.rect);
+    const over = c.app.sessionDrawer(.right).?;
+    try expectEqual(@as(u16, 157), over.outer.x + over.outer.width);
+
+    // Closing the left one makes the right one, alone now, push.
+    try c.app.showGlobal(c.app.sessionDrawer(.left).?, false);
+    try c.app.place();
+    try expect(c.app.pushing(c.app.sessionDrawer(.right).?));
+    for (c.app.panes.items) |p| {
+        if (c.app.overlay(p.stream.pane) != null) continue;
+        try expect(p.rect.x + p.rect.width < over.outer.x);
+    }
+
+    // Opened in the other order, the right one is earlier and pushes.
+    try c.app.showGlobal(c.app.sessionDrawer(.right).?, false);
+    try c.app.place();
+    try openDrawer(c, .right);
+    try openDrawer(c, .left);
+    try expect(c.app.pushing(c.app.sessionDrawer(.right).?));
+    try expect(!c.app.pushing(c.app.sessionDrawer(.left).?));
+
+    // Under 100 columns neither pushes; widening decides again.
+    try c.app.resize(99, 32);
+    try expect(!c.app.pushing(c.app.sessionDrawer(.right).?));
+    try c.app.resize(157, 32);
+    try expect(c.app.pushing(c.app.sessionDrawer(.right).?));
+    try expect(!c.app.pushing(c.app.sessionDrawer(.left).?));
+}
+
+test "two drawers both push while every tile keeps 40 columns" {
+    var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 240, .rows = 32 } });
+    defer scene.deinit();
+    const d = scene.d;
+    const c = &scene.screen;
+    c.app.gaps = .{};
+    try setPercentDrawer(d, "left");
+    try setPercentDrawer(d, "right");
+    try c.sync(d);
+    try openDrawer(c, .left);
+    try openDrawer(c, .right);
+    try expect(c.app.pushing(c.app.sessionDrawer(.left).?));
+    try expect(c.app.pushing(c.app.sessionDrawer(.right).?));
+    for (c.app.panes.items) |p| {
+        if (c.app.overlay(p.stream.pane) != null) continue;
+        try expect(p.rect.width >= 40);
+    }
+}
+
 test "a pushing right drawer sits inside the outer gap, one inner gap from the tiles, and resizes by its inner line" {
     var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 120, .rows = 32 } });
     defer scene.deinit();

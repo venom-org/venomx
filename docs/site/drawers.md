@@ -17,7 +17,7 @@ tool or an agent's log, kept one key away on every workspace.
 | `alt+e`, then `h` or `←` | Open or close the left drawer on this screen |
 | `alt+e`, then `l` or `→` | Open or close the right drawer on this screen |
 | `alt+h` / `alt+l` (`alt+←` / `alt+→`) | Past the edge of the tiles, focus the open drawer on that side |
-| `esc` | Close a drawer drawn over the panes (on a narrow screen, see below) |
+| `esc` | Close a drawer drawn over the panes (on a narrow screen or as a second drawer, see below) |
 
 Opened, a drawer takes the focus; closed, the focus goes back to the pane
 you came from. Each screen opens and closes the session's drawers on its
@@ -53,6 +53,18 @@ and the tiles lie one inner gap away from its edge line. The status line
 keeps its margins. On a narrower screen the same panel is drawn over the
 panes at its edge, with a moat of empty space on its inner side like a popup,
 and `esc` closes it; the panes keep their size.
+
+With both drawers open, the one opened earlier pushes. The other pushes too
+only if every tile of every workspace of the session keeps at least 40
+columns inside its frame with both pushing; otherwise it is drawn over the
+panes like a drawer on a narrow screen (the panes keep their size, it takes
+the focus and `esc` closes it). With two tiles side by side on a 157-column
+screen, a left drawer at 30% leaves them 50 columns each, and a right drawer
+at 30% would leave 26 and 27, so it opens over them. The 40-column check
+applies only to a second drawer: a drawer alone pushes whenever the screen
+is 100 columns or more. It is decided again when a drawer opens or closes,
+when a drawer's width changes and when the screen resizes, not when you
+split a tile: close the first drawer and the other, now alone, pushes.
 
 ## Width
 

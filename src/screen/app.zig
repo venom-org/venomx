@@ -75,6 +75,9 @@ const SessionClose = struct {
 /// Session drawers push the tiled area aside from this many columns of
 /// workspace area; narrower, they are drawn over the panes.
 pub const drawer_push_cols = 100;
+/// A second drawer pushes only while every tile keeps this many columns
+/// inside its frame.
+pub const drawer_min_tile = 40;
 /// Screens narrower than this many columns fold the gaps: tiles share their
 /// lines and the outer frame sits at the screen's edge.
 pub const fold_cols = 100;
@@ -785,6 +788,10 @@ pub const App = struct {
     float_drag: ?float_place.FloatDrag = null,
     /// A drawer's gutter held by the mouse (`drawer_resize.grab`).
     drawer_drag: ?drawer_resize.Drag = null,
+    /// What the drawers' push-or-overlay decision was last taken from, and
+    /// the count of drawer openings that orders them (`decideDrawers`).
+    drawer_key: ?DrawerKey = null,
+    drawer_seq: u64 = 0,
     /// A gap between two tiles held by the mouse (`split_resize.grab`).
     split_drag: ?split_resize.Drag = null,
     /// The key line's row when floats and popups were last placed: they
@@ -2463,13 +2470,14 @@ pub const App = struct {
     /// The workspace area less the session drawers that push it aside.
     pub fn paneArea(self: *const App) Rect {
         var r = self.fullArea();
-        if (!self.pushes()) return r;
-        if (self.shownDrawer(.left)) |o| {
+        if (self.shownDrawer(.left)) |o| if (self.pushing(o)) {
             const lost = self.drawerLoss(o);
             r.x += lost;
             r.width -|= lost;
-        }
-        if (self.shownDrawer(.right)) |o| r.width -|= self.drawerLoss(o);
+        };
+        if (self.shownDrawer(.right)) |o| if (self.pushing(o)) {
+            r.width -|= self.drawerLoss(o);
+        };
         return r;
     }
 
@@ -2481,10 +2489,59 @@ pub const App = struct {
         return self.drawerCols(o) +| gaps.inner.cols -| gaps.outer.cols;
     }
 
-    /// Whether session drawers push the tiled area aside (at
-    /// `drawer_push_cols` and wider) rather than overlay it.
-    pub fn pushes(self: *const App) bool {
-        return self.fullArea().width >= drawer_push_cols;
+    /// Whether drawer `o` pushes the tiled area aside rather than being
+    /// drawn over it: the workspace area is `drawer_push_cols` wide or
+    /// more, and `o` was not drawn as an overlay by `decideDrawers`.
+    pub fn pushing(self: *const App, o: *const Overlay) bool {
+        return self.fullArea().width >= drawer_push_cols and !o.overlaid;
+    }
+
+    /// What `decideDrawers` decides from: the area's width and, per slot,
+    /// a shown drawer's opening order and width.
+    const DrawerKey = struct {
+        cols: u16,
+        left: ?struct { seq: u64, width: float_geometry.Size },
+        right: ?struct { seq: u64, width: float_geometry.Size },
+    };
+
+    /// Decides again which shown drawers push. A lone drawer pushes at
+    /// `drawer_push_cols` or more. With two, the one opened earlier pushes
+    /// and the other pushes only if every tile of every workspace keeps
+    /// `drawer_min_tile` columns inside its frame with both pushing; else
+    /// it is drawn as an overlay. It is taken when the screen's width, or
+    /// a drawer's opening, closing or width changes, and kept while a
+    /// split changes.
+    fn decideDrawers(self: *App) !void {
+        if (self.target != .session) return;
+        const slots = [_]float_geometry.Slot{ .left, .right };
+        for (slots) |slot| if (self.shownDrawer(slot)) |o| if (o.seq == 0) {
+            self.drawer_seq += 1;
+            o.seq = self.drawer_seq;
+        };
+        const l = self.shownDrawer(.left);
+        const r = self.shownDrawer(.right);
+        const key: DrawerKey = .{
+            .cols = self.fullArea().width,
+            .left = if (l) |o| .{ .seq = o.seq, .width = o.geometry.width } else null,
+            .right = if (r) |o| .{ .seq = o.seq, .width = o.geometry.width } else null,
+        };
+        if (std.meta.eql(self.drawer_key, key)) return;
+        self.drawer_key = key;
+        for (self.overlays.list.items) |*o| o.overlaid = false;
+        const first = l orelse return;
+        const last = r orelse return;
+        if (key.cols < drawer_push_cols) return;
+        const second = if (first.seq < last.seq) last else first;
+        // With both pushing, as the flags stand now.
+        const area = self.tiledArea();
+        for (self.workspaces.items) |w| {
+            var lay = try geometry.compute(self.a, w.nodes, area, self.liveGaps());
+            defer lay.deinit(self.a);
+            for (lay.leaves.items) |leaf| if (leaf.rect.width < drawer_min_tile) {
+                second.overlaid = true;
+                return;
+            };
+        }
     }
 
     /// The newest drawer of this session in `slot`, shown here or not.
@@ -2529,7 +2586,7 @@ pub const App = struct {
     fn clampDrawer(self: *const App, o: *const Overlay, want: u16) u16 {
         const full = self.fullArea();
         const gaps = self.liveGaps();
-        const most = if (self.pushes())
+        const most = if (self.pushing(o))
             full.width +| gaps.outer.cols -| gaps.inner.cols -| drawer_min_rest
         else
             full.width;
@@ -2600,6 +2657,7 @@ pub const App = struct {
         // places everything again.
         if (self.belowFloor()) return;
 
+        try self.decideDrawers();
         self.key_row_placed = self.keyLineRow();
         if (self.target == .pane) {
             const p = self.pane(self.target.pane) orelse return;
@@ -2657,7 +2715,7 @@ pub const App = struct {
             // A pushing drawer keeps its full height, so its program is not
             // resized for the key line; the line covers its last rows.
             const pushed = if (self.overlay(p.stream.pane)) |o| o.layer == .drawer and o.shown and
-                self.pushes() else false;
+                self.pushing(o) else false;
             p.setLift(if (tiled and self.overlay(p.stream.pane) == null)
                 self.frameLift(p.rect)
             else if (pushed)
@@ -2678,7 +2736,7 @@ pub const App = struct {
             float_geometry.rect(float_place.shownGeometry(self, o), self.overlayArea(o));
         const y = line orelse return r;
         // A pushing drawer keeps its size (`drawerLift`).
-        if (drawer and self.pushes()) return r;
+        if (drawer and self.pushing(o)) return r;
         var out = float_geometry.clearOfLine(r, y, self.paneArea().y, drawer);
         // A drawer cut above the line keeps its strip and edge line.
         if (drawer) out.inner = drawer_panel.inside(out.outer, o.drawer.?.slot == .left);
@@ -4191,7 +4249,7 @@ pub const App = struct {
     /// closes; a pushing one hands the focus back.
     fn leaveDrawer(self: *App, o: *Overlay, d: Direction) !void {
         if (d != (if (o.drawer.?.slot == .left) Direction.right else Direction.left)) return;
-        if (!self.pushes()) return self.showGlobal(o, false);
+        if (!self.pushing(o)) return self.showGlobal(o, false);
         if (o.back) |b| if (self.visibleNow(b) and self.overlay(b) == null) return self.setFocus(b);
         const w = self.activeWorkspace() orelse return;
         try self.setFocus(lowest(w.nodes) orelse return);
@@ -5597,7 +5655,7 @@ pub const App = struct {
                     const moated = !o.full and o.geometry.border != .none and
                         o.outer.width >= 3 and o.outer.height >= 3;
                     const covers = if (o.layer == .drawer)
-                        (if (self.pushes()) o.outer else unionRect(o.outer, self.drawerMoatRect(o)))
+                        (if (self.pushing(o)) o.outer else unionRect(o.outer, self.drawerMoatRect(o)))
                     else if (moated)
                         surface_frame.moatRect(o.outer, self.fullArea())
                     else
@@ -5658,7 +5716,7 @@ pub const App = struct {
             if (o.layer == .drawer) {
                 const p = self.pane(o.pane) orelse continue;
                 if (o.outer.width == 0 or o.outer.height == 0) continue;
-                if (!self.pushes()) try surface.clear(self.drawerMoatRect(o).region(), self.groundStyle());
+                if (!self.pushing(o)) try surface.clear(self.drawerMoatRect(o).region(), self.groundStyle());
                 try self.drawDrawer(surface, o, p);
                 continue;
             }
