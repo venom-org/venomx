@@ -966,16 +966,17 @@ fn hiddenBlock(self: *const App, a: std.mem.Allocator, o: *const Overlay) !PaneB
 
 /// One pane's taskbar block: its border title (`borderTitle`, as
 /// `attach.host_title` writes it), cleaned like a title line and cut
-/// with `…` past `process_cells`; the pane ID when it has none.
+/// with `…` past `process_cells`; shell prompt paths are cut from the left.
 fn titleBlock(self: *const App, a: std.mem.Allocator, p: *const PaneView) !PaneBlock {
     const title = self.borderTitle(p);
     var text = trimBlank(edges.clean(try a.alloc(u8, title.len), title));
-    if (text_width.width(text) > process_cells)
-        text = try std.fmt.allocPrint(
-            a,
-            "{s}…",
-            .{trimBlank(text_width.fitPrefix(text, process_cells - 1))},
-        );
+    if (shellPromptPath(text)) |path| {
+        text = try tailCells(a, path, process_cells);
+    } else if (text_width.width(text) > process_cells) text = try std.fmt.allocPrint(
+        a,
+        "{s}…",
+        .{trimBlank(text_width.fitPrefix(text, process_cells - 1))},
+    );
     if (text.len == 0) text = p.stream.pane;
     const is_focus = if (barFocus(self)) |f| std.mem.eql(u8, f, p.stream.pane) else false;
     return .{ .cwd = "", .process = text, .focus = is_focus, .pane = p.stream.pane };
@@ -1721,6 +1722,52 @@ fn tailCells(a: std.mem.Allocator, s: []const u8, limit: usize) ![]const u8 {
         start = prev;
     }
     return std.fmt.allocPrint(a, "…{s}", .{s[start..]});
+}
+
+/// The path in a shell-like title, or null for an ordinary title.
+fn shellPromptPath(title: []const u8) ?[]const u8 {
+    if (title.len > 0 and (title[0] == '/' or title[0] == '~')) return title;
+
+    const at = std.mem.indexOfScalar(u8, title, '@') orelse return null;
+    if (at == 0) return null;
+    const colon = std.mem.indexOfScalarPos(u8, title, at + 1, ':') orelse return null;
+    if (colon == at + 1 or colon + 1 == title.len) return null;
+    return title[colon + 1 ..];
+}
+
+test shellPromptPath {
+    const t = std.testing;
+    try t.expectEqualStrings("/home/user/project", shellPromptPath("user@host:/home/user/project").?);
+    try t.expectEqualStrings("~/project", shellPromptPath("~/project").?);
+    try t.expectEqualStrings("/var/log", shellPromptPath("/var/log").?);
+    try t.expect(shellPromptPath("ordinary title") == null);
+    try t.expectEqualStrings("project", shellPromptPath("user@host:project").?);
+    try t.expect(shellPromptPath("user@:~/project") == null);
+}
+
+test "shell prompt titles keep different long paths distinct at 157 columns" {
+    const t = std.testing;
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+
+    const first = try tailCells(arena.allocator(), shellPromptPath(
+        "user@host:/home/user/work/venomx",
+    ).?, process_cells);
+    const second = try tailCells(arena.allocator(), shellPromptPath(
+        "user@host:/home/user/work/venom-term",
+    ).?, process_cells);
+    const blocks = [_]PaneBlock{
+        .{ .cwd = "", .process = first, .focus = false },
+        .{ .cwd = "", .process = second, .focus = false },
+    };
+    const text = try blocksText(arena.allocator(), &blocks);
+
+    try t.expect(blocksWidth(&blocks) <= 157);
+    try t.expect(std.mem.endsWith(u8, first, "venomx"));
+    try t.expect(std.mem.endsWith(u8, second, "venom-term"));
+    try t.expect(!std.mem.eql(u8, first, second));
+    try t.expect(std.mem.indexOf(u8, text, first) != null);
+    try t.expect(std.mem.indexOf(u8, text, second) != null);
 }
 
 const Tm = extern struct {
