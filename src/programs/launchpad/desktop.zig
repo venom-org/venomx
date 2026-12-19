@@ -113,8 +113,11 @@ fn appOf(a: std.mem.Allocator, app: *const xdg.apps.App) !?App {
         else => return null,
     };
     if (!launchpad.validArgv(argv)) return null;
-    // The argv is drawn when there is no description, and run.
-    for (argv) |x| if (plain(a, x) catch null) |p| if (!std.mem.eql(u8, p, x)) return null;
+    // The argv is drawn when there is no description, and run, and it travels
+    // as JSON: an argument that is not valid UTF-8 or holds a control
+    // character leaves the entry out. Any other argument is run as written,
+    // even with blanks around it.
+    for (argv) |x| if (!usableArg(x)) return null;
 
     var words: std.ArrayList([]const u8) = .empty;
     inline for (.{ e.keywords, e.categories }) |list| for (list) |k| {
@@ -176,8 +179,42 @@ pub fn argvIn(
 /// character.
 fn absolute(p: []const u8) ?[]const u8 {
     if (p.len == 0 or p[0] != '/' or !launchpad.clean(p)) return null;
-    for (p) |ch| if (ch < 0x20 or ch == 0x7f) return null;
+    if (hasControl(p)) return null;
     return p;
+}
+
+fn isControl(cp: u21) bool {
+    return cp < 0x20 or cp == 0x7f or (cp >= 0x80 and cp <= 0x9f);
+}
+
+/// Whether `s` is an argument to run as written: valid UTF-8 without a
+/// control character.
+fn usableArg(s: []const u8) bool {
+    return std.unicode.utf8ValidateSlice(s) and !hasControl(s);
+}
+
+/// Whether `s` holds a terminal control character: C0, DEL or C1, the last
+/// as the UTF-8 encoding of U+0080..U+009F. Bytes that are not valid UTF-8
+/// are skipped.
+fn hasControl(s: []const u8) bool {
+    var i: usize = 0;
+    while (i < s.len) {
+        const len = std.unicode.utf8ByteSequenceLength(s[i]) catch {
+            i += 1;
+            continue;
+        };
+        if (i + len > s.len) {
+            i += 1;
+            continue;
+        }
+        const cp = std.unicode.utf8Decode(s[i..][0..len]) catch {
+            i += 1;
+            continue;
+        };
+        if (isControl(cp)) return true;
+        i += len;
+    }
+    return false;
 }
 
 /// `s` without terminal control characters (C0, DEL and C1) and without the
@@ -200,7 +237,7 @@ pub fn plain(a: std.mem.Allocator, s: []const u8) std.mem.Allocator.Error![]cons
             i += 1;
             continue;
         };
-        if (cp >= 0x20 and cp != 0x7f and !(cp >= 0x80 and cp <= 0x9f)) {
+        if (!isControl(cp)) {
             @memcpy(buf[n..][0..len], s[i..][0..len]);
             n += len;
         }
@@ -222,6 +259,55 @@ test "control characters are stripped from text drawn from a desktop file" {
     try testing.expectEqualStrings("[31mred[0m", try plain(a, "\x1b[31mred\x1b[0m"));
     try testing.expectEqualStrings("ab", try plain(a, "a\x07\u{9b}\x7fb"));
     try testing.expectEqualStrings("a\u{e9}b", try plain(a, " a\xff\u{e9}\x00b "));
+}
+
+test "an argument is checked for control characters only" {
+    try testing.expect(hasControl("a\x1b[2J"));
+    try testing.expect(hasControl("a\x7f"));
+    try testing.expect(hasControl("a\u{9b}"));
+    try testing.expect(!hasControl("--sep= "));
+    try testing.expect(!hasControl(" \xe9\xff\x9b caf\u{e9}"));
+    try testing.expect(usableArg("--sep= "));
+    try testing.expect(usableArg("/tmp/caf\u{e9}"));
+    try testing.expect(!usableArg("/tmp/caf\xe9"));
+    try testing.expect(!usableArg("a\x1b"));
+    try testing.expect(!usableArg("a\u{85}"));
+}
+
+test "an entry with a trailing blank in an argument is listed unchanged" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    try tmp.dir.createDirPath(io, "data/applications");
+    try tmp.dir.createDirPath(io, "empty");
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "data/applications/blank.desktop",
+        .data = "[Desktop Entry]\nType=Application\nName=Blank\nExec=/bin/sh \"--sep= \" \"caf\u{e9} \"\nTerminal=true\n",
+    });
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "data/applications/esc.desktop",
+        .data = "[Desktop Entry]\nType=Application\nName=Esc\nExec=/bin/sh \"a\x1bb\"\nTerminal=true\n",
+    });
+    const data = try std.fmt.allocPrintSentinel(a, "XDG_DATA_HOME={s}/empty", .{root}, 0);
+    const dirs = try std.fmt.allocPrintSentinel(a, "XDG_DATA_DIRS={s}/data", .{root}, 0);
+    const env = [_:null]?[*:0]const u8{ data, dirs };
+    const environ: std.process.Environ = .{ .block = .{ .slice = &env } };
+    const apps = try load(a, io, .{ .environ = environ, .path = "/bin" });
+    // The system's own entries on PATH prefixes may be listed too.
+    var found = false;
+    for (apps) |x| {
+        try testing.expect(!std.mem.eql(u8, x.name, "Esc"));
+        if (!std.mem.eql(u8, x.name, "Blank")) continue;
+        found = true;
+        try testing.expectEqual(@as(usize, 3), x.argv.len);
+        try testing.expectEqualStrings("--sep= ", x.argv[1]);
+        try testing.expectEqualStrings("caf\u{e9} ", x.argv[2]);
+    }
+    try testing.expect(found);
 }
 
 test "terminal apps are listed from the data dirs and from PATH prefixes" {
