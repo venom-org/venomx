@@ -1952,7 +1952,7 @@ pub const App = struct {
         defer arena.deinit();
         const a = arena.allocator();
         const area = self.surfaceArea();
-        try dimArea(surface, area);
+        try self.dimArea(surface, area);
         if (area.width < 8 or area.height < 3) return;
         const m = try self.overlayModel(a);
         const lay = try leader_overlay.layout(a, m.groups, m.title, area.width, area.height);
@@ -4531,7 +4531,7 @@ pub const App = struct {
     ) !void {
         if (r.width < 12 or r.height < 3) return;
         surface.setCursor(null);
-        try dimArea(surface, self.paneArea());
+        try self.dimArea(surface, self.paneArea());
         const outer = surface_frame.place(.s, r, 1);
         try self.drawFrame(surface, outer, title, right);
         const inner = surface_frame.inner(outer).width;
@@ -5211,25 +5211,25 @@ pub const App = struct {
         if (self.popup.visible()) try self.drawLeader(surface);
         if (self.picker) |*picker| {
             surface.setCursor(null);
-            try dimArea(surface, area);
+            try self.dimArea(surface, area);
             try pickers.draw(self, surface, picker);
         }
 
         if (self.rename) |*r| {
             surface.setCursor(null);
-            try dimArea(surface, area);
+            try self.dimArea(surface, area);
             try self.drawRenameBox(surface, r);
         }
 
         if (self.new_session_box) |*b| {
             surface.setCursor(null);
-            try dimArea(surface, area);
+            try self.dimArea(surface, area);
             try self.drawNewSessionBox(surface, b);
         }
 
         if (self.prompt.line != null) {
             surface.setCursor(null);
-            try dimArea(surface, area);
+            try self.dimArea(surface, area);
             try prompt_box.drawPrompt(self, surface);
         }
 
@@ -5397,10 +5397,17 @@ pub const App = struct {
                         try shown.append(al, .{ .p = p, .covers = p.rect });
                     };
                 } else if (self.overlays.list.items.len == 0) return false;
-                for (try self.overlayOrder(al)) |o| if (self.pane(o.pane)) |p| try shown.append(
-                    al,
-                    .{ .p = p, .covers = o.outer },
-                );
+                for (try self.overlayOrder(al)) |o| if (self.pane(o.pane)) |p| {
+                    // An overlay with a moat covers it too: a tile damaged
+                    // under the ring must not patch text into it.
+                    const moated = o.layer != .drawer and !o.full and
+                        o.geometry.border != .none and o.outer.width >= 3 and o.outer.height >= 3;
+                    const covers = if (moated)
+                        surface_frame.moatRect(o.outer, self.fullArea())
+                    else
+                        o.outer;
+                    try shown.append(al, .{ .p = p, .covers = covers });
+                };
             },
         }
 
@@ -5434,7 +5441,7 @@ pub const App = struct {
         for (shown.items, 0..) |s, i| if (s.p.damaged) {
             if (self.focus) |f| if (std.mem.eql(u8, f, s.p.stream.pane)) surface.setCursor(null);
             try pane_draw.drawPaneWith(self, surface, s.p, .changed);
-            if (i < dim_below) try dimArea(surface, s.p.rect);
+            if (i < dim_below) try self.dimArea(surface, s.p.rect);
         };
 
         return true;
@@ -5479,7 +5486,7 @@ pub const App = struct {
             if (r.width == 0 or r.height == 0) continue;
             // A popup is a floating surface: everything behind it is dimmed.
             if (o.layer == .popup and !dimmed) {
-                try dimArea(surface, self.paneArea());
+                try self.dimArea(surface, self.paneArea());
                 dimmed = true;
             }
             if (!o.full and o.geometry.border != .none and r.width >= 3 and r.height >= 3) {
@@ -5497,6 +5504,7 @@ pub const App = struct {
                 var nbuf: [256]u8 = undefined;
                 const name = edges.clean(&nbuf, self.frameTitle(o, p));
                 var rbuf: [160]u8 = undefined;
+                try self.drawMoat(surface, r);
                 try surface_frame.draw(surface, r, look, name, edges.clean(&rbuf, self.noteOf(p)));
                 // A changed title or note needs a full redraw, as a tile's does.
                 p.drawn_title = self.lineKey(p);
@@ -5532,6 +5540,7 @@ pub const App = struct {
             var nbuf: [256]u8 = undefined;
             const name = edges.clean(&nbuf, self.frameTitle(o, p));
             var gbuf: [160]u8 = undefined;
+            try self.drawMoat(surface, r);
             try surface_frame.draw(surface, r, look, name, self.floatTag(&gbuf, p, i, n));
             // A changed title or tag needs a full redraw, as a tile's does.
             p.drawn_title = self.lineKey(p);
@@ -5677,6 +5686,17 @@ pub const App = struct {
                 .code => |c| if (c == 0) term.theme.Status.ok else term.theme.Status.danger,
                 .signal => term.theme.Status.danger,
             } else self.reportedStatus(p.stream.pane),
+        };
+    }
+
+    /// Whether the pane shows `▲`: its attention is warn or urgent, or its
+    /// process reports waiting while nothing else marks it.
+    pub fn paneNeedsYou(self: *const App, pane_id: []const u8) bool {
+        return switch (self.level(pane_id)) {
+            .warn, .urgent => true,
+            .info => false,
+            .none => if (self.pane(pane_id)) |p| p.stream.exit == null and
+                self.reportedStatus(pane_id) == .warn else self.reportedStatus(pane_id) == .warn,
         };
     }
 
@@ -5961,6 +5981,40 @@ pub const App = struct {
         return x;
     }
 
+    /// Dims what is already in `r`, behind a modal surface: text in `faint`
+    /// and grounds in `bg`; with a transparent ground only the text dims.
+    pub fn dimArea(self: *const App, surface: *Surface, r: Rect) !void {
+        const faint = self.chrome.faintText();
+        const bg: ?term.Color = if (self.look.transparent) null else self.chrome.color(
+            self.chrome.theme.roles.bg,
+        );
+        const right = @min(@as(u32, r.x) + r.width, surface.width);
+        const bottom = @min(@as(u32, r.y) + r.height, surface.height);
+        for (@min(r.y, surface.height)..bottom) |y| for (@min(r.x, surface.width)..right) |x| {
+            var cell = surface.get(@intCast(x), @intCast(y)).?;
+            cell.style.fg = faint.fg;
+            cell.style.dim = faint.dim;
+            cell.style.reverse = false;
+            if (bg) |b| cell.style.bg = b;
+            try surface.put(@intCast(x), @intCast(y), cell);
+        };
+    }
+
+    /// Clears the moat of an overlay at `outer`: one row above and below,
+    /// two columns each side, in `bg`, clipped to the workspace area. Draw
+    /// it before the overlay itself.
+    pub fn drawMoat(self: *const App, surface: *Surface, outer: Rect) !void {
+        try self.drawMoatIn(surface, outer, self.fullArea());
+    }
+
+    /// `drawMoat` clipped to `area`.
+    pub fn drawMoatIn(self: *const App, surface: *Surface, outer: Rect, area: Rect) !void {
+        const ground: Style = if (self.look.transparent) .{} else .{
+            .bg = self.chrome.color(self.chrome.theme.roles.bg),
+        };
+        try surface_frame.moat(surface, outer, area, ground);
+    }
+
     /// The frame of a modal surface (which-key, a picker, the prompt, a
     /// confirm, rename): it has the focus while it is open.
     pub fn drawFrame(
@@ -5971,6 +6025,7 @@ pub const App = struct {
         right: []const u8,
     ) !void {
         const look = styles.frameLook(self.chrome, self.look, .rounded, true);
+        try self.drawMoat(surface, outer);
         try surface_frame.draw(surface, outer, look, name, right);
     }
 
@@ -6102,18 +6157,6 @@ pub fn centered(surface: *Surface, r: term.Region, text: []const u8, style: Styl
         text,
         style,
     );
-}
-
-/// Draw what is already in `r` dimmed, behind a floating surface.
-fn dimArea(surface: *Surface, r: Rect) !void {
-    const right = @min(@as(u32, r.x) + r.width, surface.width);
-    const bottom = @min(@as(u32, r.y) + r.height, surface.height);
-    for (@min(r.y, surface.height)..bottom) |y| for (@min(r.x, surface.width)..right) |x| {
-        var cell = surface.get(@intCast(x), @intCast(y)).?;
-        if (cell.style.dim) continue;
-        cell.style.dim = true;
-        try surface.put(@intCast(x), @intCast(y), cell);
-    };
 }
 
 fn replaceTicket(a: std.mem.Allocator, v: Value, ticket: []const u8) !Value {

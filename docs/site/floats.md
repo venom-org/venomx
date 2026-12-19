@@ -22,7 +22,11 @@ with it; the launchpad, the settings and the notification centre are popups.
 
 A float is drawn by every screen showing the workspace, at a size and place
 resolved against that screen's own workspace area, and it never takes focus
-on its own. Nothing behind a float is dimmed. Its border is in the signal
+on its own. Nothing behind a float is dimmed. It sits in a moat: one row of
+empty space above and below it and two columns at each side, so text behind
+it never runs up to its edge. The moat is outside the float's size, is cut off
+at the edges of the workspace area and never covers the status line or the key
+line. Its rounded border is in the signal
 colour on the focused float and in the rule colour on the others, with its
 title at the left; at the right end are its size in resize mode, copy mode's
 state or its note, else which float it is (`2 of 3`) and the float keys.
@@ -70,7 +74,10 @@ your [configuration](configuration.md#floats).
 ## Popups
 
 A popup appears on one screen only, takes its focus, and closes when its
-process exits, when you dismiss it, or when the screen detaches. `alt+p`
+process exits, when you dismiss it, or when the screen detaches. Unlike a
+float, a popup dims everything behind it except the status line, the key line
+and toasts: text goes to the faint colour and grounds to the background (with
+a transparent theme only the text dims). It has the same moat as a float. `alt+p`
 (the [launchpad](launchpad.md)), `alt+n` (the
 [notification centre](notifications.md#the-notification-centre)) and `alt+,`
 ([settings](configuration.md#the-settings-popup)) each open one; press the

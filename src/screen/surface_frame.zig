@@ -163,6 +163,34 @@ pub fn title(
     }
 }
 
+/// Columns of empty space an overlay keeps on each side.
+pub const moat_cols: u16 = 2;
+/// Rows of empty space an overlay keeps above and below.
+pub const moat_rows: u16 = 1;
+
+/// The moat of `outer`: the box grown by `moat_rows` / `moat_cols` on every
+/// side, cut to `area`. It never changes with the screen size.
+pub fn moatRect(outer: Rect, area: Rect) Rect {
+    const x0 = @max(@as(i32, outer.x) - moat_cols, area.x);
+    const y0 = @max(@as(i32, outer.y) - moat_rows, area.y);
+    const x1 = @min(@as(i32, outer.x) + outer.width + moat_cols, @as(i32, area.x) + area.width);
+    const y1 = @min(@as(i32, outer.y) + outer.height + moat_rows, @as(i32, area.y) + area.height);
+    if (x1 <= x0 or y1 <= y0) return .{};
+    return .{
+        .x = @intCast(x0),
+        .y = @intCast(y0),
+        .width = @intCast(x1 - x0),
+        .height = @intCast(y1 - y0),
+    };
+}
+
+/// Clears the moat of `outer` within `area` to `ground`.
+pub fn moat(surface: *Surface, outer: Rect, area: Rect, ground: Style) !void {
+    const r = moatRect(outer, area);
+    if (r.width == 0 or r.height == 0) return;
+    try surface.clear(r.region(), ground);
+}
+
 /// A box border of `kind` around `r` in `style`.
 pub fn border(surface: *Surface, r: Rect, kind: Border, style: Style) !void {
     const glyphs: [6][]const u8 = switch (kind) {
@@ -255,4 +283,23 @@ test "a frame: rounded border, name left, count right, ground inside" {
     try expectEqual(look.right, s.get(16, 0).?.style);
     try expectEqual(look.edge, s.get(0, 0).?.style);
     try expectEqual(look.ground, s.get(5, 2).?.style);
+}
+
+test "the moat is one row and two columns around the box, cut to the area" {
+    const area: Rect = .{ .x = 0, .y = 1, .width = 100, .height = 30 };
+    try expectEqual(
+        Rect{ .x = 8, .y = 9, .width = 24, .height = 12 },
+        moatRect(.{ .x = 10, .y = 10, .width = 20, .height = 10 }, area),
+    );
+    // At the edges it stops at the area; a box against the edge has none there.
+    try expectEqual(
+        Rect{ .x = 0, .y = 1, .width = 22, .height = 11 },
+        moatRect(.{ .x = 0, .y = 1, .width = 20, .height = 10 }, area),
+    );
+    try expectEqual(
+        Rect{ .x = 78, .y = 20, .width = 22, .height = 11 },
+        moatRect(.{ .x = 80, .y = 21, .width = 20, .height = 10 }, area),
+    );
+    // A box filling the area leaves no moat outside it.
+    try expectEqual(area, moatRect(area, area));
 }
