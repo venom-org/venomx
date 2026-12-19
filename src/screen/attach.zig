@@ -163,6 +163,7 @@ fn launchpad(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
     defer client.deinit();
     var menu: @import("../programs/launchpad/root.zig").cli.Ctx = .{
         .a = local.allocator,
+        .io = ctx.io,
         .environ = ctx.environ,
         .call = .{ .client = &client, .stopped = ctx.stopped },
     };
@@ -176,6 +177,7 @@ fn launchpadMenu(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
     defer client.deinit();
     var app_ctx: @import("../programs/launchpad/root.zig").cli.Ctx = .{
         .a = local.allocator,
+        .io = ctx.io,
         .environ = ctx.environ,
         .call = .{ .client = &client, .stopped = ctx.stopped },
     };

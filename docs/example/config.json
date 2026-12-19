@@ -179,7 +179,7 @@
     ]
   },
   "launchpad": {
-    "sources": ["entries", "recent", "catalogue"],
+    "sources": ["entries", "recent", "desktop", "catalogue"],
     "cwd": "focused",
     "on_exit": "keep_failed",
     "history": 500,

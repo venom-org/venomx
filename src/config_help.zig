@@ -377,7 +377,7 @@ pub const descriptions = [_]cfg.FieldPolicy{
 
     .{
         .key = "launchpad.sources",
-        .description = "What the launchpad lists: entries, recent and catalogue.",
+        .description = "What the launchpad lists: entries, recent, desktop and catalogue.",
     },
     .{
         .key = "launchpad.cwd",

@@ -1,7 +1,8 @@
 //! The launchpad (`venomx launchpad`): what it lists and in which order.
-//! Its items are the config's `launchpad.entries` and a small catalogue of
-//! known terminal apps (a data file, `catalogue.zig`), listed only
-//! when their program is on PATH; the run mode lists PATH's programs. A query
+//! Its items are the config's `launchpad.entries`, the terminal apps of the
+//! installed desktop entries (`desktop.zig`) and a small catalogue of known
+//! terminal apps (a data file, `catalogue.zig`), listed only when their
+//! program is on PATH, in that order of precedence; the run mode lists PATH's programs. A query
 //! ranks them with the fuzzy matcher over name, keywords and program, plus
 //! a boost for apps launched often and lately (the launch history); an
 //! empty query lists by that history, then in config order. Pure but for
@@ -12,13 +13,14 @@ const cfg = @import("cfg");
 const fuzzy = @import("../../core/root.zig").fuzzy;
 const History = @import("history.zig").History;
 pub const catalogue = @import("catalogue.zig");
+pub const desktop = @import("desktop.zig");
 
 pub const max_entries = 256;
 pub const max_name = 128;
 pub const max_arg = 4096;
 pub const max_icon = 16;
 
-pub const Source = enum { entries, recent, catalogue };
+pub const Source = enum { entries, recent, desktop, catalogue };
 pub const Layer = enum { tile, float };
 const OnExit = @import("../../core/root.zig").pane_policy.OnExit;
 const Restore = @import("../../core/root.zig").pane_policy.Restore;
@@ -51,11 +53,12 @@ pub const Entry = struct {
     restore: ?Restore = null,
 };
 
-const all_sources = [_]Source{ .entries, .recent, .catalogue };
+const all_sources = [_]Source{ .entries, .recent, .desktop, .catalogue };
 
 /// The `launchpad` config key.
 pub const Config = struct {
-    /// What is listed: config entries, the history's ranking, the catalogue.
+    /// What is listed: config entries, the history's ranking, the terminal
+    /// apps of the desktop entries, the catalogue.
     sources: []const Source = &all_sources,
     /// Where an entry without its own cwd starts.
     cwd: []const u8 = "focused",
@@ -145,7 +148,7 @@ fn validCwd(x: []const u8) bool {
         validPath(x);
 }
 
-pub const Kind = enum { entry, catalogue };
+pub const Kind = enum { entry, desktop, catalogue };
 
 /// A listed app.
 pub const Item = struct {
@@ -158,17 +161,20 @@ pub const Item = struct {
     keywords: []const []const u8 = &.{},
     /// Its program was found (a `cmd` entry always counts).
     installed: bool = true,
-    /// The config entry; null for a catalogue item.
+    /// The config entry, or the one a desktop item runs as; null for a
+    /// catalogue item.
     entry: ?*const Entry = null,
 };
 
 /// The items `config` lists, entries first, in config order, then the
-/// apps of `known` (the catalogue) whose program is on `path` (the caller's
-/// PATH) and that no entry names. Caller owns the slice (allocated with
-/// `a`); items borrow `config` and `known`.
+/// terminal apps of the desktop entries (`apps`) that no earlier item names,
+/// then the apps of `known` (the catalogue) whose program is on `path` (the
+/// caller's PATH) and that no item names or runs. Caller owns the slice
+/// (allocated with `a`); items borrow `config`, `apps` and `known`.
 pub fn items(
     a: std.mem.Allocator,
     config: *const Config,
+    apps: []const desktop.App,
     known: []const catalogue.App,
     path: []const u8,
 ) ![]Item {
@@ -193,9 +199,25 @@ pub fn items(
         );
     };
 
+    if (config.has(.desktop)) for (apps) |*x| {
+        if (find(out.items, x.name) != null) continue;
+        try out.append(
+            a,
+            .{
+                .id = x.name,
+                .kind = .desktop,
+                .argv = x.argv,
+                .description = x.description,
+                .keywords = x.keywords,
+                .entry = &x.entry,
+            },
+        );
+    };
+
     if (config.has(.catalogue)) for (known) |*k| {
         if (find(out.items, k.name) != null) continue;
         const argv = k.command();
+        if (config.has(.desktop) and runsProgram(apps, argv[0])) continue;
         if (!onPath(argv[0], path)) continue;
         try out.append(
             a,
@@ -210,6 +232,15 @@ pub fn items(
     };
 
     return out.toOwnedSlice(a);
+}
+
+/// Whether a desktop app (listed or hidden behind an entry of the same name)
+/// runs `program`, compared by basename, so the catalogue does not list the
+/// same app twice under another name.
+fn runsProgram(apps: []const desktop.App, program: []const u8) bool {
+    const base = std.fs.path.basename(program);
+    for (apps) |x| if (std.mem.eql(u8, std.fs.path.basename(x.argv[0]), base)) return true;
+    return false;
 }
 
 pub fn find(list: []const Item, id: []const u8) ?*const Item {
@@ -475,16 +506,53 @@ test "the catalogue lists its installed apps after the entries, and sources can 
     };
     const mine = [_]Entry{.{ .name = "mine", .cmd = "true" }};
     const on: Config = .{ .entries = &mine };
-    const listed = try items(a, &on, &known, "");
+    const listed = try items(a, &on, &.{}, &known, "");
     defer a.free(listed);
     defer a.free(listed[0].argv);
     try testing.expectEqual(@as(usize, 2), listed.len);
     try testing.expectEqual(Kind.entry, listed[0].kind);
     try testing.expectEqualStrings("sh-app", listed[1].id);
     const off: Config = .{ .sources = &.{.entries} };
-    const none = try items(a, &off, &known, "");
+    const none = try items(a, &off, &.{}, &known, "");
     defer a.free(none);
     try testing.expectEqual(@as(usize, 0), none.len);
+}
+
+test "desktop apps rank between entries and the catalogue, which skips their programs" {
+    const a = testing.allocator;
+    const apps = [_]desktop.App{
+        .{
+            .name = "Btop++",
+            .argv = &.{"/bin/sh"},
+            .description = "monitor",
+            .entry = .{ .name = "Btop++", .argv = &.{"/bin/sh"} },
+        },
+        .{ .name = "mine", .argv = &.{"/bin/sh"}, .entry = .{ .name = "mine" } },
+    };
+    const known = [_]catalogue.App{
+        .{ .name = "btop", .argv = &.{"sh"} },
+        .{ .name = "other", .argv = &.{"/bin/sh"} },
+        .{ .name = "Btop++" },
+    };
+    const mine = [_]Entry{.{ .name = "mine", .cmd = "true" }};
+    const on: Config = .{ .entries = &mine };
+    const listed = try items(a, &on, &apps, &known, "");
+    defer a.free(listed);
+    defer a.free(listed[0].argv);
+    try testing.expectEqual(@as(usize, 2), listed.len);
+    try testing.expectEqual(Kind.entry, listed[0].kind);
+    try testing.expectEqualStrings("Btop++", listed[1].id);
+    try testing.expectEqual(Kind.desktop, listed[1].kind);
+    try testing.expectEqualStrings("monitor", listed[1].description.?);
+
+    // Without `desktop` in the sources they are hidden, and the catalogue
+    // lists the apps it knew.
+    const hidden: Config = .{ .sources = &.{ .entries, .catalogue } };
+    const without = try items(a, &hidden, &apps, &known, "/bin");
+    defer a.free(without);
+    try testing.expectEqual(@as(usize, 2), without.len);
+    try testing.expectEqualStrings("btop", without[0].id);
+    try testing.expectEqual(Kind.catalogue, without[0].kind);
 }
 
 test "an entry needs exactly one of argv and cmd, and a unique name" {

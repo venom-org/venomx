@@ -16,13 +16,29 @@ over `venomx launchpad list --json` and `venomx launchpad run`).
 The apps of the `launchpad` config section (see
 [Configuration](configuration.md)): your `launchpad.entries`, ranked by how
 often and how lately you launched them, and a few well-known terminal apps
-when they are on your `PATH` (the catalogue, below). Typing filters them: every space-separated word
+when they are on your `PATH` (the catalogue, below). Between the two come the terminal
+apps of your installed desktop entries (below). Typing filters them: every space-separated word
 must match the name, a keyword or the program, and the matched letters are
 bold. An app whose program is not on `PATH` is listed last, marked
 `not installed`. The right end of a row says when an entry opens as a float
 or in a named workspace. Under 60 columns rows drop their description; under
 60x14 cells the popup fills the workspace. When nothing matches what you
 typed, `enter` runs it in a shell, as the run mode does.
+
+The desktop entries are the `*.desktop` files with `Terminal=true` in the
+`applications` directory of each XDG data directory, then of the `share`
+directory next to each `bin` directory on your `PATH` (so Homebrew, MacPorts
+and Nix apps are found too, on every OS). An app's name is the entry's `Name`,
+its description the `Comment`, its keywords the `Keywords`, `GenericName` and
+`Categories`, and it starts in `Path` when that is an absolute directory. `Exec`
+is split into arguments with the field codes dropped; it is never run through a
+shell. An entry whose program is not on `PATH`, that is hidden, or whose command
+holds control characters is left out, and text taken from a file has its control
+characters (so any escape sequence) removed before it is drawn. The files are
+read when the launchpad lists, not when you attach. An app with the name of a
+`launchpad.entries` item is not listed twice (your entry wins), and the
+catalogue skips apps a desktop entry already runs. Leave `desktop` out of
+`launchpad.sources` to hide them.
 
 The catalogue is a JSON file. The first one found is used whole:
 `$XDG_CONFIG_HOME/venomx/launchpad-catalogue.json` (else
