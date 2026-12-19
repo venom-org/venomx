@@ -490,6 +490,29 @@ try:
     c.stop()
     print('ok split ratios survive checkpoint and restore')
 
+    # ---- Session variables are checkpointed with their session and reach
+    # the panes relaunched on restore.
+    c = case(recovery=ENABLED)
+    c.serve()
+    c.cli('session', 'create', '--name=lane')                                          # s0
+    assert c.cli('session', 'env', '--session=s0', '--env=[{"name":"LANE","value":"pay"}]')['env_names'] == ['LANE']
+    started = c.workspace('s0', ['/bin/sleep', '105'], restore='relaunch')             # w0 p0
+    HELPERS.append(started['pid'])
+    written = c.cli('recovery', 'checkpoint')['checkpoint']
+    payload = json.loads(json.loads((c.store / f'{written}.json').read_text())['payload'])
+    assert payload['sessions'][0]['env'] == [{'name': 'LANE', 'value': 'pay'}], payload['sessions']
+    c.stop()
+    c.serve()
+    newest = max((x for x in c.cli('recovery', 'list')['checkpoints'] if x['status'] == 'valid'), key=lambda x: x['generation'])
+    restored = c.cli('recovery', 'restore', f"--checkpoint={newest['checkpoint']}")
+    sid = restored['sessions'][0]['current']
+    assert c.cli('session', 'get', f'--session={sid}')['env_names'] == ['LANE']
+    pid = {p['pane']: p for p in c.cli('pane', 'list')['panes']}[restored['panes'][0]['current']]['pid']
+    HELPERS.append(pid)
+    assert b'LANE=pay' in Path(f'/proc/{pid}/environ').read_bytes().split(b'\0')
+    c.stop()
+    print('ok session variables survive restore and reach relaunched panes')
+
     # ---- Corrupt / partial / version / limits / filesystem security: one
     # fixture per status. The decoder's and the store's own tests hold the
     # rest of each table.

@@ -45,6 +45,13 @@ pub fn appLabel(argv0: []const u8) ?[]const u8 {
 pub const max_entries = 256;
 pub const max_total = 262144;
 
+/// One environment variable: a session's, or a saved spawn's.
+pub const Var = struct { name: []const u8, value: []const u8 };
+
+/// The most variables a session holds: the bound of an environment list in
+/// a checkpoint.
+pub const max_session = 64;
+
 /// The `data` of an `invalid_params.env` / `invalid_params.cwd` failure.
 /// `param` is a dotted path (`env.3.name`); never a name or value.
 pub const Failure = struct { param: []const u8, reason: []const u8 };
@@ -159,6 +166,82 @@ pub fn check(a: std.mem.Allocator, r: Request) !?Failure {
     );
 
     return null;
+}
+
+/// Names a session may not set, though a spawn request may: the dynamic
+/// loader's, `PATH`, the shells' startup hooks, and git's command and
+/// configuration overrides. A session's variables reach every later pane,
+/// survive restarts and are chosen by someone other than the pane's
+/// creator, so these would quietly change what runs there.
+const session_denied = [_][]const u8{
+    "PATH",
+    "BASH_ENV",
+    "ENV",
+    "PROMPT_COMMAND",
+    "SHELLOPTS",
+    "BASHOPTS",
+    "GIT_SSH",
+    "GIT_SSH_COMMAND",
+    "GIT_EXEC_PATH",
+};
+const session_denied_prefixes = [_][]const u8{ "LD_", "DYLD_", "GIT_CONFIG" };
+
+/// Why a session may not set `name`, past the request rules, or null:
+/// `credential` for a name ending in `_TOKEN` or `_PRINCIPAL`, `reserved`
+/// for a loader, startup or git override name.
+pub fn sessionNameReason(name: []const u8) ?[]const u8 {
+    if (std.mem.endsWith(u8, name, "_TOKEN") or std.mem.endsWith(u8, name, "_PRINCIPAL"))
+        return "credential";
+    for (session_denied) |x| if (eq(u8, name, x)) return "reserved";
+    for (session_denied_prefixes) |x| if (std.mem.startsWith(u8, name, x)) return "reserved";
+    return null;
+}
+
+/// The bytes a list of variables takes in an environment block, counted as
+/// the request rules count `env`.
+pub fn size(vars: []const Var) usize {
+    var total: usize = 0;
+    for (vars) |v| total += v.name.len + v.value.len + 2;
+    return total;
+}
+
+/// `session.env`'s rules: the request rules, then the session's own. A
+/// session keeps its variables and writes them to checkpoints, so no
+/// `*_TOKEN` or `*_PRINCIPAL` name and no token-shaped value; it reaches
+/// every later pane, so no loader, startup or git override name
+/// (`sessionNameReason`). Last, once `r` is applied to `current`, at most
+/// `max_session` variables of at most `max_total` bytes.
+pub fn checkSession(a: std.mem.Allocator, r: Request, current: []const Var) !?Failure {
+    if (try check(a, r)) |f| return f;
+    for (0..r.env.len) |i| {
+        if (sessionNameReason(r.name(i))) |reason| return try failAt(a, "env.{d}.name", i, reason);
+        if (containsToken(r.value(i))) return try failAt(a, "env.{d}.value", i, "credential");
+    }
+    const next = try applied(a, current, r);
+    if (next.len > max_session) return .{ .param = "env", .reason = "count" };
+    if (size(next) > max_total) return .{ .param = "env", .reason = "size" };
+    return null;
+}
+
+/// `current` with `r` applied: `env_unset` names removed, then each `env`
+/// entry replacing the variable of its name in place or added at the end.
+/// The strings are borrowed from both; the slice is allocated from `a`.
+pub fn applied(a: std.mem.Allocator, current: []const Var, r: Request) ![]Var {
+    var out: std.ArrayList(Var) = .empty;
+    for (current) |v| {
+        for (r.unset) |u| {
+            if (eq(u8, u.string, v.name)) break;
+        } else try out.append(a, v);
+    }
+    next: for (0..r.env.len) |i| {
+        const v: Var = .{ .name = r.name(i), .value = r.value(i) };
+        for (out.items) |*x| if (eq(u8, x.name, v.name)) {
+            x.* = v;
+            continue :next;
+        };
+        try out.append(a, v);
+    }
+    return out.items;
 }
 
 fn failAt(a: std.mem.Allocator, comptime fmt: []const u8, i: usize, reason: []const u8) !Failure {
@@ -328,12 +411,25 @@ pub const Built = struct {
     term: []const u8 = "",
 };
 
-/// The child environment build steps and the PWD rule. All storage lives in `scratch`.
-pub fn build(scratch: *Scratch, base: Base, r: Request, id: Identity, cwd: ?[]const u8) !Built {
+/// The child environment build steps and the PWD rule: the base, the
+/// session's variables, then the request's `env_unset` and `env`, so the
+/// request wins. All storage lives in `scratch`.
+pub fn build(
+    scratch: *Scratch,
+    base: Base,
+    session: []const Var,
+    r: Request,
+    id: Identity,
+    cwd: ?[]const u8,
+) !Built {
     const a = scratch.a;
     var list: std.ArrayList([*:0]const u8) = .empty;
     defer list.deinit(a);
     try list.appendSlice(a, base.entries);
+    for (session) |v| {
+        remove(&list, v.name);
+        try list.append(a, try scratch.printZ("{s}={s}", .{ v.name, v.value }));
+    }
     for (r.unset) |u| remove(&list, u.string);
     for (0..r.env.len) |i| {
         remove(&list, r.name(i));
@@ -594,6 +690,7 @@ test "environment build order, PWD and candidates" {
     const built = try build(
         &scratch,
         base,
+        &.{ .{ .name = "LANE", .value = "a" }, .{ .name = "NEW", .value = "s" } },
         r,
         .{ .token = "tok", .principal = "g2", .pane = "p1", .socket = "/s" },
         "/real",
@@ -604,8 +701,9 @@ test "environment build order, PWD and candidates" {
     var i: usize = 0;
     while (built.envp[i]) |e| : (i += 1) try got.print(testing.allocator, "{s};", .{e});
     try testing.expectEqualStrings(
-        "PATH=/usr/bin::rel:/bin/;TERM=xterm-256color;COLORTERM=truecolor;BASE=2;NEW=x=y;" ++
-            "PWD=/real;VENOMX_TOKEN=tok;VENOMX_PRINCIPAL=g2;VENOMX_PANE=p1;VENOMX_SOCKET=/s;",
+        "PATH=/usr/bin::rel:/bin/;TERM=xterm-256color;COLORTERM=truecolor;LANE=a;BASE=2;" ++
+            "NEW=x=y;PWD=/real;VENOMX_TOKEN=tok;VENOMX_PRINCIPAL=g2;VENOMX_PANE=p1;" ++
+            "VENOMX_SOCKET=/s;",
         got.items,
     );
 
@@ -620,6 +718,7 @@ test "environment build order, PWD and candidates" {
     const b2 = try build(
         &scratch,
         base,
+        &.{},
         r2,
         .{ .token = "t", .principal = "g", .pane = "p", .socket = "s" },
         "/real",
@@ -724,4 +823,98 @@ test "program and argv syntax, before any environment rule" {
         try testing.expectEqualStrings("invalid_params.argv", e.get("code").?.string);
         try testing.expectEqualStrings(case.param, e.get("data").?.object.get("param").?.string);
     }
+}
+
+test "session variables: credential rules, the count after applying, and apply order" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const x = arena.allocator();
+    const current = [_]Var{ .{ .name = "A", .value = "1" }, .{ .name = "B", .value = "2" } };
+    const Case = struct { json: []const u8, param: ?[]const u8 = null, reason: ?[]const u8 = null };
+    const cases = [_]Case{
+        .{ .json = "{\"env\":[{\"name\":\"LANE\",\"value\":\"x\"}],\"env_unset\":[\"A\"]}" },
+        .{
+            .json = "{\"env\":[{\"name\":\"GH_TOKEN\",\"value\":\"x\"}]}",
+            .param = "env.0.name",
+            .reason = "credential",
+        },
+        .{
+            .json = "{\"env\":[{\"name\":\"VENOM_PRINCIPAL\",\"value\":\"g7\"}]}",
+            .param = "env.0.name",
+            .reason = "credential",
+        },
+        .{
+            .json = "{\"env\":[{\"name\":\"OK\",\"value\":\"1\"},{\"name\":\"N\",\"value\":\"" ++
+                "a vnt1.venom.g7." ++ fake ++ "\"}]}",
+            .param = "env.1.value",
+            .reason = "credential",
+        },
+        .{
+            .json = "{\"env\":[{\"name\":\"LD_PRELOAD\",\"value\":\"/x.so\"}]}",
+            .param = "env.0.name",
+            .reason = "reserved",
+        },
+        // Unsetting a refused name is fine.
+        .{ .json = "{\"env_unset\":[\"PATH\",\"GIT_CONFIG_COUNT\"]}" },
+        // The request rules come first.
+        .{
+            .json = "{\"env\":[{\"name\":\"VENOMX_PANE\",\"value\":\"x\"}]}",
+            .param = "env.0.name",
+            .reason = "reserved",
+        },
+    };
+    for (cases) |c| {
+        const f = try checkSession(x, try parse(x, c.json), &current);
+        if (c.param) |want| {
+            try testing.expectEqualStrings(want, f.?.param);
+            try testing.expectEqualStrings(c.reason.?, f.?.reason);
+        } else try testing.expect(f == null);
+    }
+
+    // At most max_session once applied: replacing does not count twice.
+    var full: [max_session]Var = undefined;
+    for (&full, 0..) |*v, i| {
+        v.* = .{ .name = try std.fmt.allocPrint(x, "V{d}", .{i}), .value = "" };
+    }
+    const replace = try parse(x, "{\"env\":[{\"name\":\"V0\",\"value\":\"x\"}]}");
+    try testing.expect(try checkSession(x, replace, &full) == null);
+    const more = try parse(x, "{\"env\":[{\"name\":\"EXTRA\",\"value\":\"x\"}]}");
+    try testing.expectEqualStrings("count", (try checkSession(x, more, &full)).?.reason);
+
+    // At most max_total bytes once applied, over several calls.
+    const big = [_]Var{
+        .{ .name = "A", .value = rep(max_value - 3, "x") },
+        .{ .name = "B", .value = rep(max_value - 3, "x") },
+        .{ .name = "C", .value = rep(max_value - 3, "x") },
+        .{ .name = "D", .value = rep(max_value - 3, "x") },
+    };
+    try testing.expectEqual(@as(usize, max_total), size(&big));
+    // Replacing one with a shorter value fits.
+    const shrink = try parse(x, "{\"env\":[{\"name\":\"A\",\"value\":\"y\"}]}");
+    try testing.expect(try checkSession(x, shrink, &big) == null);
+    const over = try parse(x, "{\"env\":[{\"name\":\"E\",\"value\":\"\"}]}");
+    const f = (try checkSession(x, over, &big)).?;
+    try testing.expectEqualStrings("env", f.param);
+    try testing.expectEqualStrings("size", f.reason);
+
+    // The refused names, exactly and by prefix; their neighbours pass.
+    for ([_][]const u8{
+        "PATH",             "BASH_ENV",              "ENV",                   "PROMPT_COMMAND",
+        "SHELLOPTS",        "BASHOPTS",              "GIT_SSH",               "GIT_SSH_COMMAND",
+        "GIT_EXEC_PATH",    "LD_LIBRARY_PATH",       "DYLD_INSERT_LIBRARIES", "GIT_CONFIG",
+        "GIT_CONFIG_KEY_0", "GIT_CONFIG_PARAMETERS",
+    }) |n| try testing.expectEqualStrings("reserved", sessionNameReason(n).?);
+    for ([_][]const u8{ "PATHS", "MANPATH", "ENVIRONMENT", "GIT_AUTHOR_NAME", "OLD_PWD" }) |n|
+        try testing.expect(sessionNameReason(n) == null);
+
+    // Unset first, then set: replaced in place, new ones at the end.
+    const next = try applied(x, &current, try parse(
+        x,
+        "{\"env\":[{\"name\":\"B\",\"value\":\"3\"},{\"name\":\"C\",\"value\":\"4\"}]," ++
+            "\"env_unset\":[\"A\"]}",
+    ));
+    try testing.expectEqual(@as(usize, 2), next.len);
+    try testing.expectEqualStrings("B", next[0].name);
+    try testing.expectEqualStrings("3", next[0].value);
+    try testing.expectEqualStrings("C", next[1].name);
 }

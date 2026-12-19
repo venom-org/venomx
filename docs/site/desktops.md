@@ -95,6 +95,10 @@ border) in a role, a hue or `#rrggbb` (see [Themes](themes.md)): a desktop
 marks its sessions with it, never by changing the theme. `pane open` adds a
 pane later and lets the server place it.
 
+A desktop that wants every pane of a session, including those the person
+opens with their keys, to see some variables sets them once on the session
+with `session env` (see [Agents](agents.md#a-session-for-an-agent)).
+
 Look before you make: the server may already hold the session from a
 restore, or from the desktop's last run. `session list --json` answers.
 
@@ -207,8 +211,9 @@ became of each entry. The server stops it when the server stops.
 
 ## Restore
 
-A checkpoint keeps sessions, their tags, workspaces and layouts, and runtime
-rules. A restore brings panes back as exited archives, except those opened
+A checkpoint keeps sessions, their tags and
+[variables](agents.md#a-session-for-an-agent), workspaces and layouts, and
+runtime rules. A restore brings panes back as exited archives, except those opened
 with `restore=relaunch`: they start again in their place, with their argv,
 cwd and tags, and the values of the variables named in `restore_env`:
 

@@ -176,7 +176,8 @@ const notes =
     \\--cwd "$PWD". The CLI never resolves relative paths and `pane split` does
     \\not inherit the source pane's directory. The child's environment is the
     \\server's own, minus inherited *_TOKEN, *_PRINCIPAL, VENOMX_* and
-    \\token-shaped values; then --env-unset names are removed; then --env
+    \\token-shaped values; then the session's variables (`session env`) are
+    \\set; then --env-unset names are removed; then --env
     \\entries ([{"name":..,"value":..}]) are set; then venomx sets VENOMX_TOKEN,
     \\VENOMX_PRINCIPAL, VENOMX_PANE and VENOMX_SOCKET. VENOMX_* names are
     \\reserved. The executable is found on the child's final PATH (empty and
@@ -186,6 +187,13 @@ const notes =
     \\are rejected; another tool's token passes only as exactly <TOOL>_TOKEN.
     \\Values passed with --env are visible in your argv, shell history and MCP
     \\transcripts: pass only what the child needs. venomx never echoes them.
+    \\`session env --session <s> --env '[..]' --env-unset '[..]'` sets variables
+    \\every pane later started in that session gets (running panes keep theirs).
+    \\It needs write and spawn on the session. Values are written to disk in
+    \\checkpoints (0600), so keep secrets out: *_TOKEN and *_PRINCIPAL names and
+    \\token-shaped values are refused, and so are loader, startup and git override
+    \\names (LD_*, DYLD_*, PATH, BASH_ENV, ENV, PROMPT_COMMAND, SHELLOPTS,
+    \\BASHOPTS, GIT_SSH*, GIT_CONFIG*, GIT_EXEC_PATH). `session get` lists names only.
     \\Read output that scrolled off with `pane capture-rows` (prefer it to a
     \\pane stream client): `--tail N` for the N most recent rows. To read a range, page
     \\with --epoch, --start <next> and the first page's --end until done is true.

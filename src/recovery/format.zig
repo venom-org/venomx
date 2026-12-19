@@ -17,6 +17,7 @@ const max_tags = @import("term_chrome").tags.max_tags;
 const validKey = @import("term_chrome").tags.validKey;
 const validValue = @import("term_chrome").tags.validValue;
 const spec_mod = @import("spec.zig");
+const spawn_env = @import("../server/root.zig").spawn_env;
 const spawn_check = @import("../core/root.zig").spawn_check;
 const rules = @import("../server/root.zig").rules;
 const cfg = @import("cfg");
@@ -83,6 +84,9 @@ pub const SessionRec = struct {
     on_empty: OnEmpty = .keep,
     /// Session tags, sorted by key.
     tags: []const Tag = &.{},
+    /// Session variables, in their order. Never credentials: the server
+    /// refuses those names and token-shaped values when they are set.
+    env: []const spec_mod.Env = &.{},
     /// Grants scoped to the session, its workspaces or its panes at capture,
     /// held by principals restore does not bring back. Only
     /// counted: nothing from disk grants authority.
@@ -331,6 +335,7 @@ const SessionOut = struct {
     name: []const u8,
     on_empty: ?[]const u8 = null,
     tags: ?[]const Tag = null,
+    env: ?[]const spec_mod.Env = null,
     grants: ?u32 = null,
 };
 
@@ -417,6 +422,7 @@ pub fn encode(a: std.mem.Allocator, cp: Checkpoint) ![]u8 {
         .name = x.name,
         .on_empty = if (x.on_empty == .remove) "remove" else null,
         .tags = if (x.tags.len > 0) x.tags else null,
+        .env = if (x.env.len > 0) x.env else null,
         .grants = if (x.grants > 0) x.grants else null,
     };
 
@@ -638,10 +644,11 @@ fn decodeInner(a: std.mem.Allocator, bytes: []const u8, expect: Expect) Bad!Chec
     var last: ?u64 = null;
     for (sessions_v, sessions) |v, *s| {
         const o = try object(v);
-        try keys(o, &.{ "session", "name" }, &.{ "on_empty", "tags", "grants" });
+        try keys(o, &.{ "session", "name" }, &.{ "on_empty", "tags", "env", "grants" });
         s.* = .{ .session = try string(o.get("session").?), .name = try string(o.get("name").?) };
         if (o.get("on_empty")) |policy| s.on_empty = try removeOnly(policy);
         if (o.get("tags")) |tv| s.tags = try decodeTags(a, try array(tv));
+        if (o.get("env")) |ev| s.env = try decodeSessionEnv(a, try array(ev));
         if (o.get("grants")) |gv| s.grants = @intCast(try integer(gv, 1, std.math.maxInt(u32)));
         const n = resourceNumber('s', s.session) orelse return error.Corrupt;
         if (last != null and n <= last.?) return error.Corrupt;
@@ -870,6 +877,29 @@ fn decodeTags(a: std.mem.Allocator, items: []Value) Bad![]const Tag {
         if (!validKey(t.key) or !validValue(t.value)) return error.Corrupt;
         if (i > 0 and !std.mem.lessThan(u8, out[i - 1].key, t.key)) return error.Corrupt;
     }
+    return out;
+}
+
+/// Session variables as `session.env` accepts them: 1 to 64 of at most the
+/// request byte bound in all (more is a size failure), each name valid,
+/// not one a session may not set and given once, each value without NUL,
+/// within the size bound and not token-shaped. `a` is the decode arena.
+fn decodeSessionEnv(a: std.mem.Allocator, items: []Value) Bad![]const spec_mod.Env {
+    if (items.len == 0) return error.Corrupt;
+    if (items.len > spawn_env.max_session) return error.Size;
+    const out = try a.alloc(spec_mod.Env, items.len);
+    for (items, out, 0..) |item, *e, i| {
+        const o = try object(item);
+        try keys(o, &.{ "name", "value" }, &.{});
+        e.* = .{ .name = try string(o.get("name").?), .value = try string(o.get("value").?) };
+        if (spec_mod.nameReason(e.name) != null or
+            spawn_env.sessionNameReason(e.name) != null or
+            std.mem.indexOfScalar(u8, e.value, 0) != null or
+            e.value.len > spawn_env.max_value or
+            spawn_env.containsToken(e.value)) return error.Corrupt;
+        for (out[0..i]) |prev| if (eq(u8, prev.name, e.name)) return error.Corrupt;
+    }
+    if (spawn_env.size(out) > spawn_env.max_total) return error.Size;
     return out;
 }
 
@@ -1749,6 +1779,38 @@ test "format: stashed panes round-trip with their slot, outside every tree" {
     try testing.expect(back.panes[2].slot == null);
 }
 
+test "format: a session's variables past 64 or the byte bound are a size failure" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const value = try a.alloc(u8, spawn_env.max_value - 4);
+    @memset(value, 'x');
+    var big: [5]spec_mod.Env = undefined;
+    for (&big, 0..) |*e, i| {
+        e.* = .{ .name = try std.fmt.allocPrint(a, "V{d}", .{i}), .value = value };
+    }
+    var many: [spawn_env.max_session + 1]spec_mod.Env = undefined;
+    for (&many, 0..) |*e, i| {
+        e.* = .{ .name = try std.fmt.allocPrint(a, "V{d}", .{i}), .value = "" };
+    }
+    const lists = [_][]const spec_mod.Env{ big[0..4], &big, &many };
+    for (lists, [_]bool{ true, false, false }) |env, fits| {
+        const cp: Checkpoint = .{
+            .checkpoint = sample_id,
+            .generation = 1,
+            .socket = expect_sample.socket,
+            .uid = 1000,
+            .captured_at_ms = 1500,
+            .shutdown = .open,
+            .sessions = &.{.{ .session = "s0", .name = "", .env = env }},
+            .workspaces = &.{},
+            .panes = &.{},
+        };
+        const got = try decode(a, try encode(a, cp), expect_sample);
+        if (fits) try testing.expect(got == .ok) else try testing.expect(got.bad == .size);
+    }
+}
+
 test "format: a relaunch spec round-trips; a broken one never decodes" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -1793,7 +1855,11 @@ test "format: a relaunch spec round-trips; a broken one never decodes" {
         .uid = 1000,
         .captured_at_ms = 1500,
         .shutdown = .open,
-        .sessions = &.{.{ .session = "s0", .name = "" }},
+        .sessions = &.{.{
+            .session = "s0",
+            .name = "",
+            .env = &.{.{ .name = "LANE_HOME", .value = "/srv/lane" }},
+        }},
         .workspaces = &.{
             .{ .workspace = "w0", .session = "s0", .name = "", .revision = 1, .nodes = &nodes },
         },
@@ -1802,6 +1868,7 @@ test "format: a relaunch spec round-trips; a broken one never decodes" {
 
     const bytes = try encode(a, cp);
     const back = (try decode(a, bytes, expect_sample)).ok;
+    try testing.expectEqualStrings("/srv/lane", back.sessions[0].env[0].value);
     const r = back.panes[0].relaunch.?;
     try testing.expectEqualStrings("--resume", r.argv[1]);
     try testing.expectEqualStrings("/tmp", r.cwd.?);
@@ -1822,6 +1889,12 @@ test "format: a relaunch spec round-trips; a broken one never decodes" {
         .{ "\"name\":\"LANE\"", "\"name\":\"1X\"" },
         .{ "\"restore_env\":[\"LANE\"]", "\"restore_env\":[\"GH_TOKEN\"]" },
         .{ "\"restore_env\":[\"LANE\"]", "\"restore_env\":[]" },
+        // Session variables are never credentials.
+        .{ "LANE_HOME", "LANE_TOKEN" },
+        .{ "/srv/lane", "vnt1.venom.g7.abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ" },
+        // Nor loader, startup or git override names.
+        .{ "LANE_HOME", "LD_PRELOAD" },
+        .{ "LANE_HOME", "GIT_CONFIG_COUNT" },
     }) |swap| {
         const bad = try std.mem.replaceOwned(u8, a, payload, swap[0], swap[1]);
         try testing.expect(!eq(u8, bad, payload));
