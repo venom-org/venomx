@@ -27,6 +27,8 @@ pub const App = struct {
     name: []const u8,
     /// What runs: `Exec`, without field codes.
     argv: []const []const u8,
+    /// The `Exec` value, for `argvIn`.
+    exec: []const u8 = "",
     description: ?[]const u8 = null,
     /// `Keywords`, `GenericName` and `Categories`, cleaned.
     keywords: []const []const u8 = &.{},
@@ -130,6 +132,7 @@ fn appOf(a: std.mem.Allocator, app: *const xdg.apps.App) !?App {
     return .{
         .name = name,
         .argv = argv,
+        .exec = try a.dupe(u8, exec),
         .description = description,
         .keywords = words.items,
         .entry = .{
@@ -140,6 +143,33 @@ fn appOf(a: std.mem.Allocator, app: *const xdg.apps.App) !?App {
             .cwd = if (e.path) |p| if (absolute(p)) |d| try a.dupe(u8, d) else null else null,
         },
     };
+}
+
+/// What runs when the app opens on the folder `dir` (absolute): its `Exec`
+/// with `%f` and `%F` becoming `dir` and `%u` and `%U` its `file://` URL, so
+/// an app without such a field code gets the same argument vector as
+/// listed. Never through a shell. Allocated in `a`.
+pub fn argvIn(
+    a: std.mem.Allocator,
+    exec: []const u8,
+    name: []const u8,
+    dir: []const u8,
+) ![]const []const u8 {
+    var url: std.ArrayList(u8) = .empty;
+    try url.appendSlice(a, "file://");
+    for (dir) |ch| {
+        if (std.ascii.isAlphanumeric(ch) or std.mem.indexOfScalar(u8, "/-._~", ch) != null)
+            try url.append(a, ch)
+        else
+            try url.print(a, "%{X:0>2}", .{ch});
+    }
+    const argv = try xdg.exec.argv(a, exec, .{
+        .files = &.{dir},
+        .urls = &.{url.items},
+        .name = name,
+    });
+    if (!launchpad.validArgv(argv)) return error.InvalidArgument;
+    return argv;
 }
 
 /// A working directory a desktop entry may ask for: absolute, no control

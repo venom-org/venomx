@@ -281,6 +281,9 @@ pub const Request = struct {
     near: ?[]const u8 = null,
     ticket: ?[]const u8 = null,
     split: Split = .beside,
+    /// Open the app on this folder (absolute): its working directory, and
+    /// the argument of a desktop app whose `Exec` takes a file or URL.
+    folder: ?[]const u8 = null,
 };
 
 /// Launch `req.id`: open it with `pane.split` beside the reference pane,
@@ -314,9 +317,15 @@ pub fn launch(
             },
         };
     }
-    const entry: launchpad.Entry = if (item.entry) |e| e.* else .{ .name = item.id };
-    const outcome = try start(ctx, config, item.id, null, item.argv, entry, req, true);
-    if (outcome == .result and config.history > 0) {
+    var entry: launchpad.Entry = if (item.entry) |e| e.* else .{ .name = item.id };
+    var argv = item.argv;
+    if (req.folder) |dir| {
+        entry.cwd = dir;
+        if (item.exec) |exec| argv = launchpad.desktop.argvIn(a, exec, item.id, dir) catch
+            return failure("invalid_params.target", "the folder cannot be passed to this app");
+    }
+    const outcome = try start(ctx, config, item.id, null, argv, entry, req, true);
+    if (outcome == .result and req.folder == null and config.history > 0) {
         try history.record(a, item.id, now);
         history.trim(a, config.history);
         history_mod.save(a, ctx.environ, history.*) catch {};
@@ -586,4 +595,83 @@ fn strings(a: std.mem.Allocator, xs: []const []const u8) !Value {
 fn toValue(a: std.mem.Allocator, x: anytype) !Value {
     const text = try proto.json.omitNull(a, x);
     return std.json.parseFromSliceLeaky(Value, a, text, .{ .allocate = .alloc_always });
+}
+
+/// Launches `item` on `/srv/my proj` against a daemon that answers one
+/// `pane.open`; the request the daemon got.
+fn openOnFolder(a: std.mem.Allocator, item: launchpad.Item) ![]const u8 {
+    const t = std.testing;
+    const c = std.c;
+    var fds: [2]c.fd_t = undefined;
+    try t.expectEqual(@as(c_int, 0), c.socketpair(c.AF.UNIX, c.SOCK.STREAM, 0, &fds));
+    defer _ = c.close(fds[1]);
+    const reply = "{\"id\":1,\"ok\":{\"pane\":\"p1\"}}\n";
+    try t.expectEqual(@as(isize, reply.len), c.write(fds[1], reply, reply.len));
+    var conn = proto.Connection.init(t.allocator, fds[0]);
+    conn.protocol = .ndjson;
+    var client: proto.Client = .{
+        .connection = conn,
+        .options = .{
+            .tool = "venomx",
+            .hello = .{ .identity = .{ .name = "test", .version = "0" } },
+        },
+    };
+    defer client.deinit();
+    const stopped: std.atomic.Value(bool) = .init(false);
+    var ctx: Ctx = .{
+        .a = a,
+        .io = undefined,
+        .environ = .empty,
+        .call = .{ .client = &client, .stopped = &stopped },
+    };
+    var history: history_mod.History = .{};
+    const outcome = try launch(
+        &ctx,
+        &.{},
+        &.{item},
+        &history,
+        0,
+        .{ .id = item.id, .folder = "/srv/my proj" },
+    );
+    try t.expect(outcome == .result);
+    const buf = try a.alloc(u8, 4096);
+    const n = c.read(fds[1], buf.ptr, buf.len);
+    try t.expect(n > 0);
+    return buf[0..@intCast(n)];
+}
+
+test "an app opens on a folder: its field code takes the folder, else only the cwd" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const entry: launchpad.Entry = .{ .name = "Ed", .cwd = "/elsewhere" };
+
+    const with_code = try openOnFolder(a, .{
+        .id = "Ed",
+        .kind = .desktop,
+        .argv = &.{"/bin/sh"},
+        .exec = "/bin/sh -e %f",
+        .entry = &entry,
+    });
+    try std.testing.expect(std.mem.indexOf(u8, with_code, "\"argv\":[\"/bin/sh\",\"-e\",\"/srv/my proj\"]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, with_code, "\"cwd\":\"/srv/my proj\"") != null);
+
+    const url = try openOnFolder(a, .{
+        .id = "Ed",
+        .kind = .desktop,
+        .argv = &.{"/bin/sh"},
+        .exec = "/bin/sh %U",
+        .entry = &entry,
+    });
+    try std.testing.expect(std.mem.indexOf(u8, url, "\"file:///srv/my%20proj\"") != null);
+
+    const without = try openOnFolder(a, .{
+        .id = "Ed",
+        .kind = .desktop,
+        .argv = &.{ "/bin/sh", "-e" },
+        .exec = "/bin/sh -e",
+        .entry = &entry,
+    });
+    try std.testing.expect(std.mem.indexOf(u8, without, "\"argv\":[\"/bin/sh\",\"-e\"]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, without, "\"cwd\":\"/srv/my proj\"") != null);
 }
