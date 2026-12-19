@@ -44,11 +44,12 @@ pub fn kindOf(categories: []const []const u8) Kind {
 pub fn glyph(mode: Mode, kind: Kind) ?[]const u8 {
     return switch (mode) {
         .off => null,
+        // Built-in glyphs avoid the status marks ◆ ▲ ● ✕ ○.
         .unicode => switch (kind) {
             .editor => "✎",
             .files => "▤",
             .monitor => "◔",
-            .game => "◆",
+            .game => "♟",
             .media => "♪",
             .terminal => "❯",
             .develop => "λ",
@@ -80,11 +81,16 @@ test "the first matching kind wins and unknown categories are other" {
 
 test "every kind has a one-cell glyph in each mode, and off has none" {
     const t = std.testing;
+    const status_marks = [_][]const u8{ "◆", "▲", "●", "✕", "○" };
     for (std.enums.values(Kind)) |kind| {
         try t.expect(glyph(.off, kind) == null);
         for ([_]Mode{ .unicode, .nerd }) |mode| {
             const g = glyph(mode, kind).?;
             try t.expectEqual(@as(usize, 1), try std.unicode.utf8CountCodepoints(g));
+
+            if (mode == .unicode) {
+                for (status_marks) |mark| try t.expect(!std.mem.eql(u8, g, mark));
+            }
         }
     }
 }
