@@ -467,6 +467,31 @@ test "a pane block shows its border title, is cut when narrow, and a format show
     try expect(std.mem.indexOf(u8, screenRow(t, 0), "a-very-long-program-name") == null);
 }
 
+test "shell-prompt pane titles keep their directory when cut, and a short one is shown whole" {
+    var c = try Screen.init(157, 6);
+    defer c.deinit();
+    try withPanes(&c);
+    try c.app.control(
+        events.workspaceCreated(.{ .workspace = "w0", .nodes = events.split("cols", "p0", "p1") }),
+    );
+    const p0 = try paneLive(&c.app, "p0", 78, 5);
+    const p1 = try paneLive(&c.app, "p1", 78, 5);
+    try p0.stream.vt.?.feed("\x1b]2;user@host:/home/user/work/some-long-directory/venomx\x07");
+    try p1.stream.vt.?.feed("\x1b]2;user@host:/home/user/work/some-long-directory/venom-term\x07");
+    const all = try c.drawn();
+    defer a.free(all);
+    const row = screenRow(all, 0);
+    try expect(harness.inOrder(row, &.{ "…", "/venomx ", "…", "/venom-term " }));
+    try expect(std.mem.indexOf(u8, row, "user@host") == null);
+
+    // A prompt title that fits is shown whole.
+    try p0.stream.vt.?.feed("\x1b]2;alice@web1:~\x07");
+    try p1.stream.vt.?.feed("\x1b]2;alice@web2:~\x07");
+    const short = try c.drawn();
+    defer a.free(short);
+    try expect(harness.inOrder(screenRow(short, 0), &.{ " alice@web1:~ ", " alice@web2:~ " }));
+}
+
 test "{pane.border_title} is the border title: the title tag, else the OSC title" {
     var c = try Screen.init(80, 6);
     defer c.deinit();

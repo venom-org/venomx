@@ -966,16 +966,20 @@ fn hiddenBlock(self: *const App, a: std.mem.Allocator, o: *const Overlay) !PaneB
 
 /// One pane's taskbar block: its border title (`borderTitle`, as
 /// `attach.host_title` writes it), cleaned like a title line and cut
-/// with `…` past `process_cells`; the pane ID when it has none.
+/// with `…` past `process_cells`; a title that looks like a shell prompt
+/// loses its start instead of its end, so the directory stays visible.
 fn titleBlock(self: *const App, a: std.mem.Allocator, p: *const PaneView) !PaneBlock {
     const title = self.borderTitle(p);
     var text = trimBlank(edges.clean(try a.alloc(u8, title.len), title));
-    if (text_width.width(text) > process_cells)
-        text = try std.fmt.allocPrint(
+    if (text_width.width(text) > process_cells) {
+        if (isShellPrompt(text)) {
+            text = try tailCells(a, text, process_cells);
+        } else text = try std.fmt.allocPrint(
             a,
             "{s}…",
             .{trimBlank(text_width.fitPrefix(text, process_cells - 1))},
         );
+    }
     if (text.len == 0) text = p.stream.pane;
     const is_focus = if (barFocus(self)) |f| std.mem.eql(u8, f, p.stream.pane) else false;
     return .{ .cwd = "", .process = text, .focus = is_focus, .pane = p.stream.pane };
@@ -1721,6 +1725,34 @@ fn tailCells(a: std.mem.Allocator, s: []const u8, limit: usize) ![]const u8 {
         start = prev;
     }
     return std.fmt.allocPrint(a, "…{s}", .{s[start..]});
+}
+
+/// Whether `title` looks like a shell prompt: `user@host:path` (a space
+/// after the colon is allowed) or a bare path starting with `/` or `~`.
+fn isShellPrompt(title: []const u8) bool {
+    if (title.len > 0 and (title[0] == '/' or title[0] == '~')) return true;
+    const at = std.mem.indexOfScalar(u8, title, '@') orelse return false;
+    if (at == 0) return false;
+    const colon = std.mem.indexOfScalarPos(u8, title, at + 1, ':') orelse return false;
+    if (colon == at + 1) return false;
+    if (std.mem.indexOfAny(u8, title[0..colon], " \t") != null) return false;
+    var rest = title[colon + 1 ..];
+    if (rest.len > 0 and rest[0] == ' ') rest = rest[1..];
+    return rest.len > 0 and (rest[0] == '/' or rest[0] == '~');
+}
+
+test isShellPrompt {
+    const t = std.testing;
+    try t.expect(isShellPrompt("user@host:/home/user/project"));
+    try t.expect(isShellPrompt("user@host:~"));
+    try t.expect(isShellPrompt("user@host: ~/dir"));
+    try t.expect(isShellPrompt("~/project"));
+    try t.expect(isShellPrompt("/var/log"));
+    try t.expect(!isShellPrompt("ordinary title"));
+    try t.expect(!isShellPrompt("make @ 12:30"));
+    try t.expect(!isShellPrompt("alice@example.com: INBOX (3)"));
+    try t.expect(!isShellPrompt("user@host:project"));
+    try t.expect(!isShellPrompt("user@:~/project"));
 }
 
 const Tm = extern struct {
