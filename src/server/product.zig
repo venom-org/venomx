@@ -1347,6 +1347,7 @@ pub const Product = struct {
                 .attention = @tagName(p.attention.level),
                 .layer = floats.wireLayer(p),
                 .float = if (p.float) |f| f.preset else null,
+                .slot = if (p.float) |f| if (f.drawer) |dr| @as(?[]const u8, @tagName(dr.slot)) else null else null,
                 .stashed = if (p.layer == .stash) @as(?bool, true) else null,
                 .on_exit = @tagName(p.on_exit),
                 .pid = if (self.liveRoot(p)) |r| r.pid else null,

@@ -4286,6 +4286,7 @@ const pane_item = [_]s.Field{
     field("attention", level, true),
     field("layer", layer_type, true),
     field("float", str, false),
+    field("slot", slot_type, false),
     field("stashed", boolean, false),
     field("on_exit", .{ .kind = .string, .choices = on_exit_choices }, true),
     field("pid", int, false),
@@ -4527,8 +4528,8 @@ pub const product = [_]s.Verb{
             .read,
         ),
         "List panes, of one session or of all, with their title, process, tags, attention, " ++
-            "layer, exit state, the working directory their program last reported on this host " ++
-            "(OSC 7) and the screens whose focused pane each is (focused_by).",
+            "layer (a drawer also names its slot, left or right), exit state, the working " ++
+            "directory their program last reported on this host (OSC 7) and the screens whose focused pane each is (focused_by).",
     ),
     described(
         verb(
