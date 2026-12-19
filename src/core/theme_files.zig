@@ -14,6 +14,7 @@
 
 const std = @import("std");
 const cfg_json = @import("cfg").json;
+const sys = @import("sys");
 const term = @import("venom-term");
 const chrome_theme = @import("theme.zig");
 const theme = term.theme;
@@ -78,6 +79,7 @@ pub fn load(
     name: []const u8,
     failure: *Failure,
 ) Error!Loaded {
+    _ = io;
     var files: [max_depth]File = undefined;
     var names: [max_depth][]const u8 = undefined;
     var n: usize = 0;
@@ -118,7 +120,7 @@ pub fn load(
             );
         }
         const path = try pathOf(arena, dir, current);
-        const text = read(arena, io, path) catch |err| {
+        const text = read(arena, path) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             const why = if (err == error.FileNotFound)
                 "no built-in theme and no theme file of that name"
@@ -260,9 +262,11 @@ fn pathOf(arena: Allocator, dir: ?[]const u8, name: []const u8) Error![]const u8
     return std.fmt.allocPrint(arena, "{s}/{s}.json", .{ d, name });
 }
 
-fn read(arena: Allocator, io: std.Io, path: []const u8) ![]u8 {
+fn read(arena: Allocator, path: []const u8) ![]u8 {
     if (path.len == 0) return error.FileNotFound;
-    return std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(max_bytes));
+    const file = try sys.fs.openFile(sys.c.AT.FDCWD, path, .{ .follow_symlinks = true });
+    defer file.close();
+    return file.readAlloc(arena, max_bytes);
 }
 
 /// The themes `dir` holds beside the built-ins: built-ins first, then the
@@ -287,7 +291,6 @@ pub fn list(arena: Allocator, io: std.Io, dir: ?[]const u8) Error![]Listed {
     defer handle.close(io);
     var it = handle.iterate();
     while (it.next(io) catch null) |entry| {
-        if (entry.kind != .file and entry.kind != .sym_link) continue;
         if (!std.mem.endsWith(u8, entry.name, ".json")) continue;
         const stem = entry.name[0 .. entry.name.len - ".json".len];
         if (!chrome_theme.validName(stem) or theme.byName(stem) != null) continue;
@@ -314,6 +317,8 @@ pub fn list(arena: Allocator, io: std.Io, dir: ?[]const u8) Error![]Listed {
 }
 
 const testing = std.testing;
+
+extern "c" fn mkfifoat(dir: sys.c.fd_t, path: [*:0]const u8, mode: sys.c.mode_t) c_int;
 
 fn testDir(tmp: *std.testing.TmpDir) ![:0]u8 {
     return tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
@@ -443,4 +448,58 @@ test "the list has the built-ins, then the files by name" {
     try testing.expectEqualStrings("zed", got[n + 1].name);
     try testing.expectEqual(theme.Kind.light, got[n + 1].kind.?);
     try testing.expectEqual(n, (try list(arena.allocator(), testing.io, null)).len);
+}
+
+test "a FIFO theme is not loadable and is listed as an error" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try testDir(&tmp);
+    defer testing.allocator.free(dir);
+    try testing.expectEqual(@as(c_int, 0), mkfifoat(tmp.dir.handle, "pipe.json", 0o600));
+
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    var failure: Failure = .{};
+    try testing.expectError(
+        error.BadTheme,
+        load(arena.allocator(), testing.io, dir, "pipe", &failure),
+    );
+    try testing.expectEqualStrings("the theme file cannot be read", failure.why);
+
+    const got = try list(arena.allocator(), testing.io, dir);
+    var found: ?Listed = null;
+    for (got) |entry| {
+        if (std.mem.eql(u8, entry.name, "pipe")) found = entry;
+    }
+    try testing.expect(found != null);
+    try testing.expect(found.?.kind == null);
+    try testing.expectEqualStrings("the theme file cannot be read", found.?.@"error".?);
+}
+
+test "a symlinked theme file loads and lists with its kind; a link to a FIFO does not" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try testDir(&tmp);
+    defer testing.allocator.free(dir);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "real.json", .data = "{\"kind\":\"light\"}" });
+    try tmp.dir.symLink(testing.io, "real.json", "linked.json", .{});
+    try testing.expectEqual(@as(c_int, 0), mkfifoat(tmp.dir.handle, "pipe", 0o600));
+    try tmp.dir.symLink(testing.io, "pipe", "bad.json", .{});
+
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    var failure: Failure = .{};
+    _ = try load(arena.allocator(), testing.io, dir, "linked", &failure);
+    try testing.expectError(
+        error.BadTheme,
+        load(arena.allocator(), testing.io, dir, "bad", &failure),
+    );
+
+    for (try list(arena.allocator(), testing.io, dir)) |entry| {
+        if (std.mem.eql(u8, entry.name, "linked")) {
+            try testing.expectEqual(theme.Kind.light, entry.kind.?);
+            try testing.expect(entry.@"error" == null);
+        }
+        if (std.mem.eql(u8, entry.name, "bad")) try testing.expect(entry.@"error" != null);
+    }
 }
