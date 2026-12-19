@@ -8,6 +8,57 @@ pub const Axis = enum { cols, rows };
 /// the equal value, so a layout nobody resized reads as it always did.
 pub const ratio_scale: u32 = 10000;
 
+/// The empty cells between and around tiles, per axis: `rows` between tiles
+/// stacked on each other, `cols` between tiles side by side.
+pub const Gap = struct { rows: u8 = 1, cols: u8 = 2 };
+
+/// The `layout` config section: `inner` is the gap between two neighbouring
+/// frames, `outer` the one between the frames and the workspace area's edges.
+/// A cell is about twice as tall as wide, so 1 row by 2 columns looks even.
+pub const Config = struct {
+    gaps: Gaps = .{},
+
+    /// The key of the first value out of range, or null.
+    pub fn failure(self: Config) ?[]const u8 {
+        const g = self.gaps;
+        if (g.inner.rows > Gaps.max) return "layout.gaps.inner.rows";
+        if (g.inner.cols > Gaps.max) return "layout.gaps.inner.cols";
+        if (g.outer.rows > Gaps.max) return "layout.gaps.outer.rows";
+        if (g.outer.cols > Gaps.max) return "layout.gaps.outer.cols";
+        return null;
+    }
+};
+
+pub const Gaps = struct {
+    inner: Gap = .{},
+    outer: Gap = .{},
+
+    pub const max: u8 = 16;
+    /// No gaps: neighbouring frames share their lines.
+    pub const none: Gaps = .{ .inner = .{ .rows = 0, .cols = 0 }, .outer = .{ .rows = 0, .cols = 0 } };
+
+    /// The cells a split along `axis` spends on its separator: the inner gap
+    /// and the two frame lines it parts, or the one shared line when the gap
+    /// is 0.
+    pub fn separator(self: Gaps, axis: Axis) u32 {
+        const gap: u32 = if (axis == .cols) self.inner.cols else self.inner.rows;
+        return if (gap == 0) 1 else gap + 2;
+    }
+};
+
+/// The cells a separator takes along `axis`. A `sizes` value passed to the
+/// functions below may declare `separator(axis)` to say; without it a
+/// separator is one cell.
+pub fn separator(sizes: anytype, axis: Axis) u32 {
+    const T = @TypeOf(sizes);
+    const S = switch (@typeInfo(T)) {
+        .pointer => |p| p.child,
+        else => T,
+    };
+    if (@hasDecl(S, "separator")) return sizes.separator(axis);
+    return 1;
+}
+
 pub const Node = struct {
     kind: enum { pane, split },
     pane: ?[]const u8 = null,
@@ -121,9 +172,9 @@ pub fn flip(a: std.mem.Allocator, old: []const Node, pane: []const u8, sizes: an
         const axis: Axis = if (n.axis.? == .cols) .rows else .cols;
         out[i].axis = axis;
         const cells = clampPath(old, out, i, sizes);
-        const avail = cells[@backingInt(axis)] -| 1;
-        const min_first = minExtent(old, n.first.?, axis);
-        const min_second = minExtent(old, n.second.?, axis);
+        const avail = cells[@backingInt(axis)] -| separator(sizes, axis);
+        const min_first = minExtent(old, n.first.?, axis, sizes);
+        const min_second = minExtent(old, n.second.?, axis, sizes);
         const share = firstShare(n.ratio, avail);
         if (share < min_first or avail - share < min_second) {
             out[i].ratio = if (avail < min_first + min_second)
@@ -350,8 +401,8 @@ pub fn moveDivider(
     const split = nearestSplit(nodes, pane, axis) orelse return null;
     const n = nodes[split];
     const avail = extent(nodes, n.first.?, axis, sizes) + extent(nodes, n.second.?, axis, sizes);
-    const min_first = minExtent(nodes, n.first.?, axis);
-    const min_second = minExtent(nodes, n.second.?, axis);
+    const min_first = minExtent(nodes, n.first.?, axis, sizes);
+    const min_second = minExtent(nodes, n.second.?, axis, sizes);
     if (avail < min_first + min_second) return null;
     const current = firstShare(n.ratio, avail);
     const limit = if (delta < 0)
@@ -411,15 +462,15 @@ fn clampPath(old: []const Node, out: []Node, t: usize, sizes: anytype) [2]u32 {
         const n = old[i];
         const axis = n.axis.?;
         const in_first = t < n.second.?;
-        const avail = cells[@backingInt(axis)] -| 1;
+        const avail = cells[@backingInt(axis)] -| separator(sizes, axis);
         var share = firstShare(n.ratio, avail);
         if (n.ratio != null) {
-            const min_first = minExtent(out, out[i].first.?, axis);
-            const min_second = minExtent(out, out[i].second.?, axis);
+            const min_first = minExtent(out, out[i].first.?, axis, sizes);
+            const min_second = minExtent(out, out[i].second.?, axis, sizes);
             const raised = if (in_first)
-                min_first > minExtent(old, n.first.?, axis)
+                min_first > minExtent(old, n.first.?, axis, sizes)
             else
-                min_second > minExtent(old, n.second.?, axis);
+                min_second > minExtent(old, n.second.?, axis, sizes);
             const short = if (in_first) share < min_first else avail - share < min_second;
             if (raised and short) {
                 out[i].ratio = if (avail < min_first + min_second)
@@ -485,15 +536,15 @@ fn extent(nodes: []const Node, index: usize, axis: Axis, sizes: anytype) u32 {
     if (n.kind == .pane) return sizes.extent(n.pane.?, axis);
     const one = extent(nodes, n.first.?, axis, sizes);
     const two = extent(nodes, n.second.?, axis, sizes);
-    return if (n.axis.? == axis) one + 1 + two else @max(one, two);
+    return if (n.axis.? == axis) one + separator(sizes, axis) + two else @max(one, two);
 }
 
-fn minExtent(nodes: []const Node, index: usize, axis: Axis) u32 {
+fn minExtent(nodes: []const Node, index: usize, axis: Axis, sizes: anytype) u32 {
     const n = nodes[index];
     if (n.kind == .pane) return 1;
-    const one = minExtent(nodes, n.first.?, axis);
-    const two = minExtent(nodes, n.second.?, axis);
-    return if (n.axis.? == axis) one + 1 + two else @max(one, two);
+    const one = minExtent(nodes, n.first.?, axis, sizes);
+    const two = minExtent(nodes, n.second.?, axis, sizes);
+    return if (n.axis.? == axis) one + separator(sizes, axis) + two else @max(one, two);
 }
 
 test "nested topology edits, collapse, empty workspace and allocation rollback" {
@@ -1094,4 +1145,44 @@ test "flip clamps the ratio so both sides keep their minimum on the new axis" {
     try std.testing.expect(valid(four));
     try expectEqual(Axis.rows, four[1].axis.?);
     try expectEqual(@as(u32, 3), firstShare(four[0].ratio, 80));
+}
+
+test "separators of more than one cell count in minimums, clamping and resize" {
+    const expectEqual = std.testing.expectEqual;
+    const Wide = struct {
+        sep: u32,
+
+        pub fn separator(self: @This(), _: Axis) u32 {
+            return self.sep;
+        }
+
+        pub fn extent(_: @This(), _: []const u8, _: Axis) u32 {
+            return 20;
+        }
+    };
+
+    // p0 | (p1 | p2)
+    const nodes = [_]Node{
+        .{ .kind = .split, .axis = .cols, .first = 1, .second = 2 },
+        .{ .kind = .pane, .pane = "p0" },
+        .{ .kind = .split, .axis = .cols, .first = 3, .second = 4 },
+        .{ .kind = .pane, .pane = "p1" },
+        .{ .kind = .pane, .pane = "p2" },
+    };
+
+    // A pane keeps one cell inside its frame; the inner split holds a separator.
+    try expectEqual(@as(u32, 3), minExtent(&nodes, 2, .cols, Wide{ .sep = 1 }));
+    try expectEqual(@as(u32, 6), minExtent(&nodes, 2, .cols, Wide{ .sep = 4 }));
+    try expectEqual(@as(u32, 11), minExtent(&nodes, 0, .cols, Wide{ .sep = 4 }));
+    // The cells of the whole tree: three 20-cell panes and two separators.
+    try expectEqual(@as(u32, 68), extent(&nodes, 0, .cols, Wide{ .sep = 4 }));
+
+    // Moving the outer divider right as far as it goes leaves the second child its minimum.
+    const far = moveDivider(&nodes, "p0", .cols, 1000, Wide{ .sep = 4 }).?;
+    // The two children share 20 + 44 cells and the second keeps 6: p0 gets 58 of 64, from 32.
+    try expectEqual(@as(u32, 26), far.moved);
+    try expectEqual(@as(u32, 58), firstShare(far.ratio, 64));
+    // With one-cell separators it keeps 3 of 61.
+    const one = moveDivider(&nodes, "p0", .cols, 1000, Wide{ .sep = 1 }).?;
+    try expectEqual(@as(u32, 58), firstShare(one.ratio, 61));
 }

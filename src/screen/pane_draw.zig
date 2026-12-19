@@ -298,11 +298,10 @@ fn commandBlock(self: *App, surface: *Surface, p: *PaneView, top: u64) !void {
     const ground = self.chrome.color(self.chrome.theme.roles.bg_bar);
     var mark = self.chrome.text(self.chrome.signalSwatch());
     mark.bg = ground;
-    // A tiled pane right of another always has a separator column at
-    // `r.x - 1` (attach_layout.walk); a zoomed pane, a float, a lone pane
-    // and a pane-target screen have none.
-    const on_separator = self.target == .session and self.zoomed() == null and
-        self.overlay(p.stream.pane) == null and r.x > self.tiledArea().x;
+    // A tiled pane has its frame's left line at `r.x - 1`; a float and a
+    // pane-target screen have none.
+    const on_separator = self.target == .session and
+        self.overlay(p.stream.pane) == null and r.x > 0;
 
     for (0..r.height) |y| {
         const row = top + y;

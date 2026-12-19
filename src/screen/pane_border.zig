@@ -1,14 +1,12 @@
-//! Pane borders: hairlines in tmux's `pane-border-status top` model. A
-//! pane's top border is the line above it, which is the separator between
-//! it and the pane above, or the workspace's title row for a top-row pane. It
-//! holds the pane's title and a dim detail on the left, and an app-set note
-//! on the right. Vertical separators are one cell and carry no title.
-//! Free of App state so it can be tested on a bare surface.
+//! Pane frames: every tiled pane is a box of line cells around its
+//! rectangle, with its title and a dim detail on the left of the top border and
+//! an app-set note on the right. Frames that share a line (no gap between
+//! them) meet in junctions. Free of App state so it can be tested on a bare
+//! surface.
 
 const std = @import("std");
 const term = @import("venom-term");
 const text_width = term.widgets.text;
-const geometry = @import("layout.zig");
 const Surface = term.Surface;
 const Style = term.Style;
 const Rect = @import("../core/root.zig").geometry.Rect;
@@ -23,7 +21,7 @@ pub const Mark = struct { glyph: []const u8, style: Style };
 
 /// One pane's title line.
 pub const Line = struct {
-    /// The pane's rectangle; its title line is the row above.
+    /// The pane's rectangle, the inside of its frame; its title line is the row above.
     rect: Rect,
     title: []const u8 = "",
     /// Drawn dim after the title, e.g. the cwd.
@@ -47,45 +45,45 @@ pub const Styles = struct {
 };
 
 pub const Input = struct {
+    /// Every tiled pane with its frame; a pane's `rect` is the inside.
     lines: []const Line,
-    separators: []const geometry.Separator = &.{},
-    /// The workspace's title row (a full-width rectangle of height 1), null for
-    /// a lone pane.
-    title_row: ?Rect = null,
     styles: Styles,
     support: Support = .{},
-    /// Resize mode: the line under a focused pane is the focus look too, so
-    /// every separator of the focused pane is in the signal.
-    focus_edges: bool = false,
 };
 
-fn isV(in: Input, x: i32, y: i32) bool {
-    for (in.separators) |s| if (s.vertical and s.rect.contains(x, y)) return true;
-    return false;
+/// A frame: the cells around a pane's rectangle.
+const Frame = struct { x0: i32, y0: i32, x1: i32, y1: i32 };
+
+fn frameOf(l: Line) Frame {
+    return .{
+        .x0 = @as(i32, l.rect.x) - 1,
+        .y0 = @as(i32, l.rect.y) - 1,
+        .x1 = @as(i32, l.rect.x) + l.rect.width,
+        .y1 = @as(i32, l.rect.y) + l.rect.height,
+    };
 }
 
-fn isH(in: Input, x: i32, y: i32) bool {
-    if (in.title_row) |t| if (t.contains(x, y)) return true;
-    for (in.separators) |s| if (!s.vertical and s.rect.contains(x, y)) return true;
-    return false;
+fn onFrame(f: Frame, x: i32, y: i32) bool {
+    if (x < f.x0 or x > f.x1 or y < f.y0 or y > f.y1) return false;
+    return x == f.x0 or x == f.x1 or y == f.y0 or y == f.y1;
 }
 
-fn lookAt(in: Input, x: i32, y: i32) Look {
-    for (in.lines) |l| if (l.rect.contains(x, y)) return l.look;
-    return .rule;
+fn drawn(l: Line) bool {
+    return l.rect.width > 0 and l.rect.height > 0;
+}
+
+/// The strongest look of the frames that have a line cell at `x`, `y`, or
+/// null when none does. Where frames share a line (no gap) it is one cell.
+fn lookAt(in: Input, x: i32, y: i32) ?Look {
+    var found: ?Look = null;
+    for (in.lines) |l| if (drawn(l) and onFrame(frameOf(l), x, y)) {
+        found = if (found) |f| maxLook(f, l.look) else l.look;
+    };
+    return found;
 }
 
 fn maxLook(a: Look, b: Look) Look {
     return if (@backingInt(a) >= @backingInt(b)) a else b;
-}
-
-/// A border cell belongs to the pane it is the title line of; a vertical
-/// cell is shared by the panes on either side.
-fn cellLook(in: Input, x: i32, y: i32) Look {
-    if (isV(in, x, y)) return maxLook(lookAt(in, x - 1, y), lookAt(in, x + 1, y));
-    if (isV(in, x, y + 1)) return maxLook(lookAt(in, x - 1, y + 1), lookAt(in, x + 1, y + 1));
-    if (in.focus_edges and lookAt(in, x, y - 1) == .focus) return .focus;
-    return lookAt(in, x, y + 1);
 }
 
 const light = [16][]const u8{
@@ -134,44 +132,23 @@ fn styleOf(in: Input, look: Look) Style {
     };
 }
 
-fn lineCell(in: Input, surface: *Surface, x: i32, y: i32, vertical: bool) !void {
-    const look = cellLook(in, x, y);
+/// One line cell of a frame. Its arms reach the neighbouring line cells, so
+/// frames that share a line meet in junctions. A junction takes the strongest
+/// look of the frames it touches, and a cell has one colour: an arm toward a
+/// weaker line would carry that look half a cell into it, so it is dropped
+/// (`┳` becomes `┓`).
+fn lineCell(in: Input, surface: *Surface, x: i32, y: i32, look: Look) !void {
+    const Arm = struct { bit: u4, dx: i32, dy: i32 };
+    const arms = [_]Arm{
+        .{ .bit = 1, .dx = 0, .dy = -1 },
+        .{ .bit = 2, .dx = 0, .dy = 1 },
+        .{ .bit = 4, .dx = -1, .dy = 0 },
+        .{ .bit = 8, .dx = 1, .dy = 0 },
+    };
     var mask: u4 = 0;
-    if (vertical) {
-        if (isV(in, x, y - 1) or isH(in, x, y - 1)) mask |= 1;
-        if (isV(in, x, y + 1) or isH(in, x, y + 1)) mask |= 2;
-        // A vertical cell with no vertical neighbours is still a vertical line.
-        if (mask == 0) mask = 3;
-    } else {
-        if (isV(in, x, y - 1)) mask |= 1;
-        if (isV(in, x, y + 1)) mask |= 2;
-        if (isH(in, x - 1, y)) mask |= 4;
-        if (isH(in, x + 1, y)) mask |= 8;
-        if (mask & 12 == 0) mask |= 12;
-    }
-
-    if (vertical) {
-        if (isH(in, x - 1, y)) mask |= 4;
-        if (isH(in, x + 1, y)) mask |= 8;
-    }
-
-    // A junction takes the strongest look of the panes it touches, and a
-    // cell has one colour: an arm toward a weaker line would carry that look
-    // half a cell into it. Drop such an arm: `┳` becomes `┓`.
-    if (mask & 3 != 0 and mask & 12 != 0) {
-        const Arm = struct { bit: u4, dx: i32, dy: i32 };
-        const arms = [_]Arm{
-            .{ .bit = 1, .dx = 0, .dy = -1 },
-            .{ .bit = 2, .dx = 0, .dy = 1 },
-            .{ .bit = 4, .dx = -1, .dy = 0 },
-            .{ .bit = 8, .dx = 1, .dy = 0 },
-        };
-        for (arms) |a| {
-            const nx = x + a.dx;
-            const ny = y + a.dy;
-            if (mask & a.bit == 0 or !(isV(in, nx, ny) or isH(in, nx, ny))) continue;
-            if (@backingInt(cellLook(in, nx, ny)) < @backingInt(look)) mask &= ~a.bit;
-        }
+    for (arms) |a| {
+        const near = lookAt(in, x + a.dx, y + a.dy) orelse continue;
+        if (@backingInt(near) >= @backingInt(look)) mask |= a.bit;
     }
 
     // Hairlines; the focused pane's are heavy too, a cue that needs no colour.
@@ -179,30 +156,20 @@ fn lineCell(in: Input, surface: *Surface, x: i32, y: i32, vertical: bool) !void 
     try surface.put(@intCast(x), @intCast(y), .{ .text = set[mask], .style = styleOf(in, look) });
 }
 
-/// Draws separators, junctions, the title row and every title line. Panes
-/// are drawn by the caller.
+/// Draws every pane's frame and its title line, in the top border. Panes are
+/// drawn by the caller, inside.
 pub fn draw(surface: *Surface, in: Input) !void {
-    if (in.title_row) |t| for (0..t.width) |dx| try lineCell(
-        in,
-        surface,
-        t.x + @as(i32, @intCast(dx)),
-        t.y,
-        false,
-    );
-    for (in.separators) |s| {
-        const r = s.rect;
-        for (0..r.height) |dy| for (0..r.width) |dx| try lineCell(
-            in,
-            surface,
-            r.x + @as(i32, @intCast(dx)),
-            r.y + @as(i32, @intCast(dy)),
-            s.vertical,
-        );
-        // Where the line above or below a vertical separator is a horizontal
-        // line, the cell there is a junction.
-        if (s.vertical and r.width > 0 and r.height > 0) {
-            for ([_]i32{ @as(i32, r.y) - 1, @as(i32, r.y) + r.height }) |y| {
-                if (isH(in, r.x, y) and !isV(in, r.x, y)) try lineCell(in, surface, r.x, y, false);
+    for (in.lines) |l| {
+        if (!drawn(l)) continue;
+        const f = frameOf(l);
+        var y = f.y0;
+        while (y <= f.y1) : (y += 1) {
+            var x = f.x0;
+            // Between the vertical edges only the edges themselves are line cells.
+            const step: i32 = if (y == f.y0 or y == f.y1) 1 else f.x1 - f.x0;
+            while (x <= f.x1) : (x += step) {
+                if (x < 0 or y < 0) continue;
+                try lineCell(in, surface, x, y, lookAt(in, x, y) orelse l.look);
             }
         }
     }
@@ -498,157 +465,107 @@ test "fit drops the right part, the detail, the title, then the lead cell; the m
     try t.expect(!f.lead);
 }
 
-test "two panes: titles on the title row, one separator, junction on top" {
-    const a = std.testing.allocator;
-    var sink: std.Io.Writer.Allocating = .init(a);
-    defer sink.deinit();
-    var s = try Surface.init(a, 21, 5);
-    defer s.deinit(&sink.writer);
-    const lines = [_]Line{
-        .{
-            .rect = .{ .x = 0, .y = 1, .width = 10, .height = 4 },
-            .title = "zsh",
-            .look = .focus,
-            .mark = .{ .glyph = "●", .style = .{} },
-        },
-        .{ .rect = .{ .x = 11, .y = 1, .width = 10, .height = 4 }, .title = "vim", .look = .rule },
-    };
-
-    const seps = [_]geometry.Separator{
-        .{ .rect = .{ .x = 10, .y = 1, .width = 1, .height = 4 }, .vertical = true },
-    };
-
-    try draw(
-        &s,
-        .{
-            .lines = &lines,
-            .separators = &seps,
-            .title_row = .{ .x = 0, .y = 0, .width = 21, .height = 1 },
-            .styles = testStyles(),
-        },
-    );
-
-    const top = try term.widgets.testing.rowText(a, &s, 0);
-    defer a.free(top);
-    // The junction has no arm into p1's weaker line.
-    try std.testing.expectEqualStrings("━ zsh ● ━━┓─ vim ────", top);
-    const mid = try term.widgets.testing.rowText(a, &s, 2);
-    defer a.free(mid);
-    try std.testing.expectEqualStrings("          ┃", mid);
-    // The focused pane's separator is heavy and in the signal.
-    try std.testing.expectEqual(Style{ .fg = .{ .index = 11 } }, s.get(10, 2).?.style);
+fn rowsOf(a: std.mem.Allocator, s: *Surface, from: u16, to: u16, out: *std.ArrayList([]u8)) !void {
+    for (from..to) |y| try out.append(a, try term.widgets.testing.rowText(a, s, @intCast(y)));
 }
 
-test "a nested split: junctions on the separators between panes" {
+test "two framed panes with a gap between them" {
     const a = std.testing.allocator;
     var sink: std.Io.Writer.Allocating = .init(a);
     defer sink.deinit();
-    var s = try Surface.init(a, 21, 8);
+    var s = try Surface.init(a, 22, 5);
     defer s.deinit(&sink.writer);
-    // p0 left; p1 top right; p2 bottom right (title on the horizontal separator).
     const lines = [_]Line{
-        .{ .rect = .{ .x = 0, .y = 1, .width = 10, .height = 7 }, .title = "zsh" },
-        .{ .rect = .{ .x = 11, .y = 1, .width = 10, .height = 3 }, .title = "vim" },
-        .{
-            .rect = .{ .x = 11, .y = 5, .width = 10, .height = 3 },
-            .title = "git",
-            .look = .urgent,
-        },
+        .{ .rect = .{ .x = 1, .y = 1, .width = 8, .height = 3 }, .title = "zsh", .look = .focus },
+        .{ .rect = .{ .x = 13, .y = 1, .width = 8, .height = 3 }, .title = "vim" },
     };
 
-    const seps = [_]geometry.Separator{
-        .{ .rect = .{ .x = 10, .y = 1, .width = 1, .height = 7 }, .vertical = true },
-        .{ .rect = .{ .x = 11, .y = 4, .width = 10, .height = 1 }, .vertical = false },
-    };
+    try draw(&s, .{ .lines = &lines, .styles = testStyles(), .support = .{ .heavy = false } });
+    var out: std.ArrayList([]u8) = .empty;
+    defer {
+        for (out.items) |r| a.free(r);
+        out.deinit(a);
+    }
 
-    try draw(
-        &s,
-        .{
-            .lines = &lines,
-            .separators = &seps,
-            .title_row = .{ .x = 0, .y = 0, .width = 21, .height = 1 },
-            .styles = testStyles(),
-            .support = .{ .heavy = false },
-        },
-    );
-
-    const top = try term.widgets.testing.rowText(a, &s, 0);
-    defer a.free(top);
-    try std.testing.expectEqualStrings("─ zsh ────┬─ vim ────", top);
-    const sep = try term.widgets.testing.rowText(a, &s, 4);
-    defer a.free(sep);
-    try std.testing.expectEqualStrings("          ├─ git ────", sep);
-    // The urgent pane's title line is in warn.
-    try std.testing.expectEqual(Style{ .fg = .{ .index = 3 } }, s.get(17, 4).?.style);
+    try rowsOf(a, &s, 0, 5, &out);
+    try std.testing.expectEqualStrings("┌─ zsh ──┐  ┌─ vim ──┐", out.items[0]);
+    try std.testing.expectEqualStrings("│        │  │        │", out.items[1]);
+    try std.testing.expectEqualStrings("└────────┘  └────────┘", out.items[4]);
+    // The focused frame is in the signal, the other in the rule colour.
+    try std.testing.expectEqual(Style{ .fg = .{ .index = 11 } }, s.get(0, 2).?.style);
+    try std.testing.expectEqual(Style{ .fg = .{ .index = 8 } }, s.get(12, 2).?.style);
 }
 
-test "a focused junction has no arm into a weaker line" {
+test "a focused frame is heavy" {
     const a = std.testing.allocator;
     var sink: std.Io.Writer.Allocating = .init(a);
     defer sink.deinit();
-    var s = try Surface.init(a, 21, 8);
+    var s = try Surface.init(a, 6, 4);
     defer s.deinit(&sink.writer);
-    // p0 left, focused; p1 top right; p2 bottom right.
+    const lines = [_]Line{
+        .{ .rect = .{ .x = 1, .y = 1, .width = 4, .height = 2 }, .look = .focus },
+    };
+
+    try draw(&s, .{ .lines = &lines, .styles = testStyles() });
+    try std.testing.expectEqualStrings("┏", s.get(0, 0).?.text);
+    try std.testing.expectEqualStrings("┓", s.get(5, 0).?.text);
+    try std.testing.expectEqualStrings("┃", s.get(0, 1).?.text);
+    try std.testing.expectEqualStrings("┗", s.get(0, 3).?.text);
+    try std.testing.expectEqualStrings("┛", s.get(5, 3).?.text);
+}
+
+test "frames that share their lines meet in junctions" {
+    const a = std.testing.allocator;
+    var sink: std.Io.Writer.Allocating = .init(a);
+    defer sink.deinit();
+    var s = try Surface.init(a, 13, 8);
+    defer s.deinit(&sink.writer);
+    // p0 left; p1 top right; p2 bottom right; no gaps.
+    const lines = [_]Line{
+        .{ .rect = .{ .x = 1, .y = 1, .width = 5, .height = 6 }, .title = "zsh" },
+        .{ .rect = .{ .x = 7, .y = 1, .width = 5, .height = 2 }, .title = "vim" },
+        .{ .rect = .{ .x = 7, .y = 4, .width = 5, .height = 3 }, .title = "git" },
+    };
+
+    try draw(&s, .{ .lines = &lines, .styles = testStyles(), .support = .{ .heavy = false } });
+    try std.testing.expectEqualStrings("┬", s.get(6, 0).?.text);
+    try std.testing.expectEqualStrings("├", s.get(6, 3).?.text);
+    try std.testing.expectEqualStrings("┤", s.get(12, 3).?.text);
+    try std.testing.expectEqualStrings("┴", s.get(6, 7).?.text);
+}
+
+test "a junction has no arm into a weaker line" {
+    const a = std.testing.allocator;
+    var sink: std.Io.Writer.Allocating = .init(a);
+    defer sink.deinit();
+    var s = try Surface.init(a, 13, 8);
+    defer s.deinit(&sink.writer);
     var lines = [_]Line{
-        .{ .rect = .{ .x = 0, .y = 1, .width = 10, .height = 7 }, .title = "zsh", .look = .focus },
-        .{ .rect = .{ .x = 11, .y = 1, .width = 10, .height = 3 }, .title = "vim" },
-        .{ .rect = .{ .x = 11, .y = 5, .width = 10, .height = 3 }, .title = "git" },
+        .{ .rect = .{ .x = 1, .y = 1, .width = 5, .height = 6 }, .look = .focus },
+        .{ .rect = .{ .x = 7, .y = 1, .width = 5, .height = 2 } },
+        .{ .rect = .{ .x = 7, .y = 4, .width = 5, .height = 3 } },
     };
-    const seps = [_]geometry.Separator{
-        .{ .rect = .{ .x = 10, .y = 1, .width = 1, .height = 7 }, .vertical = true },
-        .{ .rect = .{ .x = 11, .y = 4, .width = 10, .height = 1 }, .vertical = false },
-    };
-    try draw(
-        &s,
-        .{
-            .lines = &lines,
-            .separators = &seps,
-            .title_row = .{ .x = 0, .y = 0, .width = 21, .height = 1 },
-            .styles = testStyles(),
-        },
-    );
-    try std.testing.expectEqualStrings("┓", s.get(10, 0).?.text);
-    // The vertical stays whole where p2's line meets it.
-    try std.testing.expectEqualStrings("┃", s.get(10, 4).?.text);
 
-    // Focus on the right: the junction turns the other way.
-    lines[0].look = .rule;
-    lines[1].look = .focus;
-    try draw(
-        &s,
-        .{
-            .lines = &lines,
-            .separators = &seps,
-            .title_row = .{ .x = 0, .y = 0, .width = 21, .height = 1 },
-            .styles = testStyles(),
-        },
-    );
-    try std.testing.expectEqualStrings("┏", s.get(10, 0).?.text);
-    try std.testing.expectEqual(Style{ .fg = .{ .index = 11 } }, s.get(10, 0).?.style);
+    try draw(&s, .{ .lines = &lines, .styles = testStyles() });
+    try std.testing.expectEqualStrings("┓", s.get(6, 0).?.text);
+    // The vertical stays whole where p2's top line meets it.
+    try std.testing.expectEqualStrings("┃", s.get(6, 3).?.text);
     // Equal looks keep the full junction.
-    lines[1].look = .rule;
-    try draw(
-        &s,
-        .{
-            .lines = &lines,
-            .separators = &seps,
-            .title_row = .{ .x = 0, .y = 0, .width = 21, .height = 1 },
-            .styles = testStyles(),
-        },
-    );
-    try std.testing.expectEqualStrings("┬", s.get(10, 0).?.text);
-    try std.testing.expectEqualStrings("├", s.get(10, 4).?.text);
+    lines[0].look = .rule;
+    try draw(&s, .{ .lines = &lines, .styles = testStyles() });
+    try std.testing.expectEqualStrings("┬", s.get(6, 0).?.text);
+    try std.testing.expectEqualStrings("├", s.get(6, 3).?.text);
 }
 
 test "the top border holds title, dim detail and the note at the right" {
     const a = std.testing.allocator;
     var sink: std.Io.Writer.Allocating = .init(a);
     defer sink.deinit();
-    var s = try Surface.init(a, 40, 3);
+    var s = try Surface.init(a, 40, 4);
     defer s.deinit(&sink.writer);
     const lines = [_]Line{
         .{
-            .rect = .{ .x = 0, .y = 1, .width = 40, .height = 2 },
+            .rect = .{ .x = 1, .y = 1, .width = 38, .height = 2 },
             .title = "claude",
             .detail = "~/src",
             .tag = "B4 · 14m",
@@ -660,7 +577,6 @@ test "the top border holds title, dim detail and the note at the right" {
         &s,
         .{
             .lines = &lines,
-            .title_row = .{ .x = 0, .y = 0, .width = 40, .height = 1 },
             .styles = testStyles(),
             .support = .{ .heavy = false },
         },
@@ -668,11 +584,11 @@ test "the top border holds title, dim detail and the note at the right" {
 
     const top = try term.widgets.testing.rowText(a, &s, 0);
     defer a.free(top);
-    try std.testing.expectEqualStrings("─ claude ~/src ────────────── B4 · 14m ─", top);
+    try std.testing.expectEqualStrings("┌─ claude ~/src ──────────── B4 · 14m ─┐", top);
     // The title in the focused style, the detail dim, the line in the signal.
-    try std.testing.expect(s.get(2, 0).?.style.bold);
-    try std.testing.expect(s.get(9, 0).?.style.dim);
-    try std.testing.expectEqual(Style{ .fg = .{ .index = 11 } }, s.get(20, 0).?.style);
+    try std.testing.expect(s.get(3, 0).?.style.bold);
+    try std.testing.expect(s.get(10, 0).?.style.dim);
+    try std.testing.expectEqual(Style{ .fg = .{ .index = 11 } }, s.get(21, 0).?.style);
 }
 
 test "a one-column pane shows only its mark" {
@@ -683,20 +599,15 @@ test "a one-column pane shows only its mark" {
     defer s.deinit(&sink.writer);
     const lines = [_]Line{
         .{
-            .rect = .{ .x = 0, .y = 1, .width = 1, .height = 2 },
+            .rect = .{ .x = 1, .y = 1, .width = 1, .height = 1 },
             .title = "zsh",
             .mark = .{ .glyph = "▲", .style = .{} },
         },
     };
-    try draw(
-        &s,
-        .{
-            .lines = &lines,
-            .title_row = .{ .x = 0, .y = 0, .width = 5, .height = 1 },
-            .styles = testStyles(),
-        },
-    );
-    try std.testing.expectEqualStrings("▲", s.get(0, 0).?.text);
+    try draw(&s, .{ .lines = &lines, .styles = testStyles() });
+    try std.testing.expectEqualStrings("▲", s.get(1, 0).?.text);
+    try std.testing.expectEqualStrings("┌", s.get(0, 0).?.text);
+    try std.testing.expectEqualStrings("┐", s.get(2, 0).?.text);
 }
 
 test "clean drops only the bad bytes and the invisible characters" {

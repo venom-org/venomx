@@ -274,6 +274,23 @@ pub const descriptions = [_]cfg.FieldPolicy{
     },
 
     .{
+        .key = "layout.gaps.inner.rows",
+        .description = "Empty rows between tiles stacked on each other, 0 to 16. With 0 the two frames share one line.",
+    },
+    .{
+        .key = "layout.gaps.inner.cols",
+        .description = "Empty columns between tiles side by side, 0 to 16. With 0 the two frames share one line.",
+    },
+    .{
+        .key = "layout.gaps.outer.rows",
+        .description = "Empty rows between the tiles' frames and the top and bottom of the workspace area, 0 to 16.",
+    },
+    .{
+        .key = "layout.gaps.outer.cols",
+        .description = "Empty columns between the tiles' frames and the left and right of the workspace area, 0 to 16.",
+    },
+
+    .{
         .key = "screens.same_workspace",
         .description = "A screen asking for a workspace another screen shows: swap them, or " ++
             "mirror it on both.",

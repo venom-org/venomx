@@ -17,6 +17,7 @@ const Emitter = @import("../server/root.zig").principal_events.Emitter;
 const attach = @import("../screen/root.zig").attach;
 const app_mod = @import("../screen/root.zig").app;
 const keys = @import("../core/root.zig").keys;
+const layout = @import("../core/root.zig").layout;
 const App = app_mod.App;
 const a = std.testing.allocator;
 const Value = std.json.Value;
@@ -44,6 +45,7 @@ pub fn leaderApp(
 ) !App {
     var app = try App.init(alloc, target, size, options);
     errdefer app.deinit();
+    app.gaps = layout.Gaps.none;
     var arena = std.heap.ArenaAllocator.init(alloc);
     errdefer arena.deinit();
     const all = try keys.collect(arena.allocator(), try leaderLayers(arena.allocator()), &.{});
@@ -103,6 +105,8 @@ pub const Daemon = struct {
             .events = &d.events,
             .environ = .empty,
             .leaders = &d.leaders,
+            // Tests that are not about gaps count in shared lines.
+            .gaps = layout.Gaps.none,
         };
         // Screen tests key by the leader `ctrl+b`.
         d.product.keytables.source = .{ .ptr = d, .f = leaderKeys };

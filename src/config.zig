@@ -14,6 +14,7 @@ const notify = @import("notify/root.zig").notify;
 const status_config = @import("status/root.zig").config;
 const status_layout = @import("core/root.zig").status_layout;
 const keys = @import("core/root.zig").keys;
+const layout = @import("core/root.zig").layout;
 const floats = @import("server/root.zig").floats;
 const screens = @import("server/root.zig").screens;
 const chrome_theme = @import("core/root.zig").theme;
@@ -35,6 +36,7 @@ pub const Config = struct {
     floats: floats.Config = .{},
     screens: screens.Config = .{},
     theme: chrome_theme.Settings = .{},
+    layout: layout.Config = .{},
     notify: notify.Config = .{},
     clipboard: @import("server/root.zig").clipboard.Config = .{},
     autostart: autostart.Config = .{},
@@ -124,9 +126,22 @@ pub fn validate(config: Config) ?cfg.Validation {
         .why = why,
     };
     if (config.theme.failure()) |key| return .{ .key = key };
+    if (config.layout.failure()) |key| return .{ .key = key };
     if (config.launchpad.failure()) |key| return .{ .key = key };
     if (rules.failure(config.rules)) |key| return .{ .key = key };
     return null;
+}
+
+test "layout gaps above 16 cells are refused, naming the key" {
+    var config: Config = .{};
+    try std.testing.expect(validate(config) == null);
+    config.layout.gaps.inner.cols = 16;
+    try std.testing.expect(validate(config) == null);
+    config.layout.gaps.inner.cols = 17;
+    try std.testing.expectEqualStrings("layout.gaps.inner.cols", validate(config).?.key);
+    config.layout.gaps.inner.cols = 2;
+    config.layout.gaps.outer.rows = 200;
+    try std.testing.expectEqualStrings("layout.gaps.outer.rows", validate(config).?.key);
 }
 
 test "the example config parses and is valid" {

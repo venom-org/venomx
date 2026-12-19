@@ -301,9 +301,9 @@ test "the focused pane's border and title are in the session's signal" {
     const ch = c.app.chrome;
     const blue = ch.color(ch.theme.hues.blue);
     try expectEqual(blue, surface.get(0, 1).?.style.fg);
-    try expectEqualStrings("z", surface.get(2, 1).?.text);
-    try expectEqual(blue, surface.get(2, 1).?.style.fg);
-    try expect(surface.get(2, 1).?.style.bold);
+    try expectEqualStrings("z", surface.get(3, 1).?.text);
+    try expectEqual(blue, surface.get(3, 1).?.style.fg);
+    try expect(surface.get(3, 1).?.style.bold);
 }
 
 test "the pane blocks, when listed, are the active workspace's panes in layout order, the focused one marked" {
@@ -498,7 +498,7 @@ test "status line config: position and slot overrides (.show, .priority) replace
     try c.app.shared.applyConfig("status", "{ \"position\": \"off\" }");
     try c.app.resize(40, 6);
     // Every row: no key line at the root map.
-    try expectEqual(@as(u16, 5), c.app.pane("p0").?.rect.height);
+    try expectEqual(@as(u16, 4), c.app.pane("p0").?.rect.height);
 }
 
 /// Answer the screen's queued `config.get status` the way the daemon does.
@@ -548,7 +548,7 @@ test "the status line is the top row by default and config changes move it live"
     try expectEqual(@as(?u16, 0), c.app.statusRow());
     // Below the status line and the pane's border.
     try expectEqual(@as(u16, 2), p0.rect.y);
-    try expectEqual(@as(u16, 4), p0.rect.height);
+    try expectEqual(@as(u16, 3), p0.rect.height);
     {
         const all = try c.drawn();
         defer a.free(all);
@@ -566,7 +566,7 @@ test "the status line is the top row by default and config changes move it live"
     // The last row.
     try expectEqual(@as(?u16, 5), c.app.statusRow());
     try expectEqual(@as(u16, 1), p0.rect.y);
-    try expectEqual(@as(u16, 4), p0.rect.height);
+    try expectEqual(@as(u16, 3), p0.rect.height);
     {
         const all = try c.drawn();
         defer a.free(all);

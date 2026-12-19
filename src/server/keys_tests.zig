@@ -2223,8 +2223,8 @@ fn escape(text: []const u8) ![]const u8 {
 
 test "pane.resize moves a split's shared divider from either side of it, for every screen" {
     var screens = try harness.TwoScreens.init(.{
-        .one = .{ .cols = 161, .rows = 25 },
-        .two = .{ .cols = 81, .rows = 25 },
+        .one = .{ .cols = 163, .rows = 26 },
+        .two = .{ .cols = 83, .rows = 26 },
     });
     defer screens.deinit();
     const d = screens.d; // w0 = p0 | p1, each 80 wide until a screen attaches.
@@ -2375,7 +2375,7 @@ test "pane.resize needs write on the workspace, a valid direction and count, and
 }
 
 test "splitting a pane at the minimum clamps the ratio, and pane.resize never moves against the direction" {
-    var scene = try harness.Scene.init(161, 25);
+    var scene = try harness.Scene.init(163, 26);
     defer scene.deinit();
     const d = scene.d;
     const c = &scene.screen;
@@ -2418,7 +2418,7 @@ test "splitting a pane at the minimum clamps the ratio, and pane.resize never mo
 }
 
 test "leader r opens the resize map of h j k l and the arrows, sent as pane.resize, until esc" {
-    var scene = try leaderScene(161);
+    var scene = try leaderScene(163);
     defer scene.deinit();
     const d = scene.d;
     const c = &scene.screen;
@@ -2429,7 +2429,7 @@ test "leader r opens the resize map of h j k l and the arrows, sent as pane.resi
         }
     }.f;
 
-    var other = try Screen.init(161, 24);
+    var other = try Screen.init(163, 25);
     defer other.deinit();
     try other.sync(d);
     const step = struct {
@@ -2521,8 +2521,8 @@ test "queued resize presses each move the divider on the pressing screen, on bot
     // The tall screen has twice the narrow one's cells each way, so a PTY cell
     // is half a cell for it on both axes.
     var screens = try harness.TwoScreens.init(.{
-        .one = .{ .cols = 161, .rows = 49 },
-        .two = .{ .cols = 81, .rows = 25 },
+        .one = .{ .cols = 163, .rows = 50 },
+        .two = .{ .cols = 83, .rows = 26 },
         .sync = false,
     });
     defer screens.deinit();
@@ -2584,6 +2584,60 @@ test "queued resize presses each move the divider on the pressing screen, on bot
     }
 }
 
+fn mouseAt(
+    c: *Screen,
+    comptime code: []const u8,
+    comptime final: u8,
+    x: u16,
+    y: u16,
+) !void {
+    var buf: [32]u8 = undefined;
+    const bytes = try std.fmt.bufPrint(&buf, "\x1b[<{s};{d};{d}{c}", .{ code, x + 1, y + 1, final });
+    _ = try c.app.feedInput(bytes);
+}
+
+test "dragging the gap between two tiles moves the divider one press per cell" {
+    var scene = try harness.Scene.initWith(.{
+        .size = .{ .cols = 163, .rows = 26 },
+        .topology = resizeTopology,
+    });
+    defer scene.deinit();
+    const d = scene.d;
+    const c = &scene.screen;
+    // The default gaps: a frame line, two empty columns, a frame line.
+    d.product.gaps = .{};
+    c.app.gaps = .{};
+    try c.app.place();
+    try liveAtDaemonSize(d, &c.app);
+    const left = c.app.pane("p0").?.rect;
+    const y = left.y + left.height / 2;
+    const frame_x = left.x + left.width;
+
+    // The frame line belongs to the tile: a press on it takes nothing.
+    try mouseAt(c, "0", 'M', frame_x, y);
+    try expect(c.app.split_drag == null);
+    try mouseAt(c, "0", 'm', frame_x, y);
+
+    try mouseAt(c, "0", 'M', frame_x + 1, y);
+    try expect(c.app.split_drag != null);
+    try mouseAt(c, "32", 'M', frame_x + 3, y);
+    try mouseAt(c, "32", 'M', frame_x + 4, y);
+    try mouseAt(c, "0", 'm', frame_x + 4, y);
+    try expect(c.app.split_drag == null);
+    try expectEqual(@as(usize, 3), c.app.presses.items.len);
+    for (0..3) |_| try harness.answerFirst(d, &d.owner, &c.app);
+    try c.sync(d);
+    try expectEqual(left.width + 3, c.app.pane("p0").?.rect.width);
+
+    // Back to the left, past where it began.
+    try mouseAt(c, "0", 'M', frame_x + 4, y);
+    try mouseAt(c, "32", 'M', frame_x + 1, y);
+    try mouseAt(c, "0", 'm', frame_x + 1, y);
+    for (0..3) |_| try harness.answerFirst(d, &d.owner, &c.app);
+    try c.sync(d);
+    try expectEqual(left.width, c.app.pane("p0").?.rect.width);
+}
+
 test "a refused press among queued ones leaves the next presses moving, with no double count" {
     var scene = try harness.Scene.init(81, 25);
     defer scene.deinit();
@@ -2619,7 +2673,7 @@ test "a refused press among queued ones leaves the next presses moving, with no 
 
 test "another screen's layout change between presses neither drops a queued press nor counts it twice" {
     var scene = try harness.Scene.initWith(.{
-        .size = .{ .cols = 81, .rows = 25 },
+        .size = .{ .cols = 83, .rows = 26 },
         .topology = resizeTopology,
     });
     defer scene.deinit();
@@ -2785,7 +2839,7 @@ fn resizeTopology(d: *Daemon) !void {
 /// daemon's sizes.
 fn resizeScene() !harness.Scene {
     var scene = try harness.Scene.initWith(.{
-        .size = .{ .cols = 81, .rows = 25 },
+        .size = .{ .cols = 83, .rows = 26 },
         .topology = resizeTopology,
     });
     errdefer scene.deinit();
