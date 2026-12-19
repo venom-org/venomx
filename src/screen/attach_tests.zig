@@ -269,8 +269,8 @@ test "session topology from events: staging, splits, focus fallback, empty state
 
     // Detached p1's CLOSE is queued; p0 and p2 are attached with half widths.
     try expect(app.pane("p2") != null);
-    try expectEqual(@as(u16, 40), app.pane("p0").?.rect.width);
-    try expectEqual(@as(u16, 40), app.pane("p2").?.rect.width);
+    try expectEqual(@as(u16, 39), app.pane("p0").?.rect.width);
+    try expectEqual(@as(u16, 39), app.pane("p2").?.rect.width);
     try app.run(.{ .local = .focus_next });
     try std.testing.expectEqualStrings("p2", app.focus.?);
     // A stale revision never rolls the topology back.

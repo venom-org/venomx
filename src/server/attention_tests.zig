@@ -23,11 +23,11 @@ const topology = harness.topology;
 const withPanes = harness.withPanes;
 const screenHas = harness.screenHas;
 
-/// Two screens of 80 by 24: two on w1, one focused on p1.
+/// Two screens of 82 by 25 (80 by 24 inside the frames): two on w1, one focused on p1.
 fn twoViews() !harness.TwoScreens {
     var screens = try harness.TwoScreens.init(.{
-        .one = .{ .cols = 80, .rows = 24 },
-        .two = .{ .cols = 80, .rows = 24 },
+        .one = .{ .cols = 82, .rows = 25 },
+        .two = .{ .cols = 82, .rows = 25 },
     });
     errdefer screens.deinit();
     try expectEqualStrings("w0", screens.one.app.active.?);

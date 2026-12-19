@@ -73,7 +73,7 @@ pub const Section = struct { name: []const u8, prefixes: []const []const u8 };
 /// Grouped by what people change. A top-level key no section names goes to
 /// `advanced`, the last, so every key has a row.
 pub const sections = [_]Section{
-    .{ .name = "appearance", .prefixes = &.{"theme"} },
+    .{ .name = "appearance", .prefixes = &.{ "theme", "layout" } },
     .{ .name = "keys", .prefixes = &.{"keys"} },
     .{ .name = "status line", .prefixes = &.{ "status", "attention" } },
     .{ .name = "notifications", .prefixes = &.{"notify"} },

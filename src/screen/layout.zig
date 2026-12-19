@@ -1,7 +1,8 @@
 //! Screen-local geometry for the server's shared flat preorder tree. Splits
 //! divide by their shared ratio, equally by default (the first child takes the
-//! extra cell), with a one-cell separator. Too-small rectangles are clipped to
-//! zero, never deleted.
+//! extra cell), with a separator of the cells `Gaps.separator` gives. A leaf's
+//! rectangle is the inside of its frame; the frame lines and the gap are the
+//! separator's cells. Too-small rectangles are clipped to zero, never deleted.
 
 const std = @import("std");
 const shared = @import("../core/root.zig").layout;
@@ -9,7 +10,8 @@ const Node = shared.Node;
 
 const Rect = @import("../core/root.zig").geometry.Rect;
 pub const Leaf = struct { pane: []const u8, rect: Rect };
-pub const Separator = struct { rect: Rect, vertical: bool };
+/// The cells a split spends on its separator, and the split's index in the tree.
+pub const Separator = struct { rect: Rect, vertical: bool, split: usize };
 
 pub const Layout = struct {
     leaves: std.ArrayList(Leaf) = .empty,
@@ -21,20 +23,47 @@ pub const Layout = struct {
     }
 };
 
+/// The rectangle the layout tree divides: `area` less the outer gap and one
+/// frame line on each side. The panes' rectangles inside it are the insides of
+/// their frames, so a frame never covers what a program draws.
+pub fn tiledArea(area: Rect, gaps: shared.Gaps) Rect {
+    const dx: u16 = @as(u16, gaps.outer.cols) + 1;
+    const dy: u16 = @as(u16, gaps.outer.rows) + 1;
+    return .{
+        .x = area.x +| dx,
+        .y = area.y +| dy,
+        .width = area.width -| (2 * dx),
+        .height = area.height -| (2 * dy),
+    };
+}
+
 /// `nodes` must satisfy `layout.valid`; leaf pane IDs borrow from it.
-pub fn compute(a: std.mem.Allocator, nodes: []const Node, area: Rect) !Layout {
+pub fn compute(
+    a: std.mem.Allocator,
+    nodes: []const Node,
+    area: Rect,
+    gaps: shared.Gaps,
+) !Layout {
     var out: Layout = .{};
     errdefer out.deinit(a);
-    if (nodes.len > 0) try walk(a, &out, nodes, 0, area);
+    if (nodes.len > 0) try walk(a, &out, nodes, gaps, 0, area);
     return out;
 }
 
-fn walk(a: std.mem.Allocator, out: *Layout, nodes: []const Node, index: usize, r: Rect) !void {
+fn walk(
+    a: std.mem.Allocator,
+    out: *Layout,
+    nodes: []const Node,
+    gaps: shared.Gaps,
+    index: usize,
+    r: Rect,
+) !void {
     const n = nodes[index];
     if (n.kind == .pane) return out.leaves.append(a, .{ .pane = n.pane.?, .rect = r });
     const cols = n.axis.? == .cols;
     const total = if (cols) r.width else r.height;
-    const avail = total -| 1;
+    const width: u16 = @intCast(@min(gaps.separator(n.axis.?), std.math.maxInt(u16)));
+    const avail = total -| width;
     const first: u16 = @intCast(shared.firstShare(n.ratio, avail));
     const second = avail - first;
     var one = r;
@@ -43,43 +72,45 @@ fn walk(a: std.mem.Allocator, out: *Layout, nodes: []const Node, index: usize, r
     if (cols) {
         one.width = first;
         sep.x = r.x +| first;
-        sep.width = @min(total, 1);
+        sep.width = @min(total, width);
         two.x = sep.x +| sep.width;
         two.width = second;
     } else {
         one.height = first;
         sep.y = r.y +| first;
-        sep.height = @min(total, 1);
+        sep.height = @min(total, width);
         two.y = sep.y +| sep.height;
         two.height = second;
     }
     if (sep.width > 0 and sep.height > 0)
-        try out.separators.append(a, .{ .rect = sep, .vertical = cols });
-    try walk(a, out, nodes, n.first.?, one);
-    try walk(a, out, nodes, n.second.?, two);
+        try out.separators.append(a, .{ .rect = sep, .vertical = cols, .split = index });
+    try walk(a, out, nodes, gaps, n.first.?, one);
+    try walk(a, out, nodes, gaps, n.second.?, two);
 }
 
 /// Where the first child of `split` ends on `area` (its width or height along
 /// `axis`), or null when `split` is not laid out.
-fn dividerAt(nodes: []const Node, index: usize, split: usize, r: Rect) ?u16 {
+fn dividerAt(nodes: []const Node, index: usize, split: usize, r: Rect, sizes: anytype) ?u16 {
     const n = nodes[index];
     if (n.kind == .pane) return null;
     const cols = n.axis.? == .cols;
     const total = if (cols) r.width else r.height;
-    const first: u16 = @intCast(shared.firstShare(n.ratio, total -| 1));
+    const sep: u16 = @intCast(@min(shared.separator(sizes, n.axis.?), std.math.maxInt(u16)));
+    const first: u16 = @intCast(shared.firstShare(n.ratio, total -| sep));
     if (index == split) return first;
     var one = r;
     var two = r;
     if (cols) {
         one.width = first;
-        two.x = r.x +| first +| 1;
-        two.width = total -| 1 -| first;
+        two.x = r.x +| first +| sep;
+        two.width = total -| sep -| first;
     } else {
         one.height = first;
-        two.y = r.y +| first +| 1;
-        two.height = total -| 1 -| first;
+        two.y = r.y +| first +| sep;
+        two.height = total -| sep -| first;
     }
-    return dividerAt(nodes, n.first.?, split, one) orelse dividerAt(nodes, n.second.?, split, two);
+    return dividerAt(nodes, n.first.?, split, one, sizes) orelse
+        dividerAt(nodes, n.second.?, split, two, sizes);
 }
 
 /// `pane.resize` counts `cells` on the panes' PTY sizes, which
@@ -113,12 +144,12 @@ pub fn pressCells(
         if (move.moved == last_moved and n > 1) return 1;
         last_moved = move.moved;
         const was = before orelse blk: {
-            before = dividerAt(nodes, 0, move.split, area) orelse return 1;
+            before = dividerAt(nodes, 0, move.split, area, sizes) orelse return 1;
             break :blk before.?;
         };
         probe[move.split].ratio = move.ratio;
         defer probe[move.split].ratio = nodes[move.split].ratio;
-        if (dividerAt(probe, 0, move.split, area)) |now| if (now != was) return n;
+        if (dividerAt(probe, 0, move.split, area, sizes)) |now| if (now != was) return n;
     }
     return 1;
 }
@@ -133,7 +164,7 @@ test "equal shares, separators and clipping without dropping leaves" {
         .{ .kind = .pane, .pane = "p2" },
     };
 
-    var l = try compute(a, &nodes, .{ .width = 80, .height = 24 });
+    var l = try compute(a, &nodes, .{ .width = 80, .height = 24 }, shared.Gaps.none);
     defer l.deinit(a);
     try std.testing.expectEqual(@as(usize, 3), l.leaves.items.len);
     try std.testing.expectEqual(
@@ -152,11 +183,11 @@ test "equal shares, separators and clipping without dropping leaves" {
     );
 
     try std.testing.expectEqual(@as(usize, 2), l.separators.items.len);
-    var tiny = try compute(a, &nodes, .{ .width = 1, .height = 1 });
+    var tiny = try compute(a, &nodes, .{ .width = 1, .height = 1 }, shared.Gaps.none);
     defer tiny.deinit(a);
     try std.testing.expectEqual(@as(usize, 3), tiny.leaves.items.len);
     try std.testing.expectEqual(@as(u16, 0), tiny.leaves.items[0].rect.width);
-    var empty = try compute(a, &.{}, .{ .width = 10, .height = 10 });
+    var empty = try compute(a, &.{}, .{ .width = 10, .height = 10 }, shared.Gaps.none);
     defer empty.deinit(a);
     try std.testing.expectEqual(@as(usize, 0), empty.leaves.items.len);
 }
@@ -168,14 +199,14 @@ test "a split's ratio divides its cells, the same for every viewport share" {
         .{ .kind = .pane, .pane = "p0" },
         .{ .kind = .pane, .pane = "p1" },
     };
-    var wide = try compute(a, &nodes, .{ .width = 81, .height = 24 });
+    var wide = try compute(a, &nodes, .{ .width = 81, .height = 24 }, shared.Gaps.none);
     defer wide.deinit(a);
     try std.testing.expectEqual(Rect{ .width = 20, .height = 24 }, wide.leaves.items[0].rect);
     try std.testing.expectEqual(
         Rect{ .x = 21, .width = 60, .height = 24 },
         wide.leaves.items[1].rect,
     );
-    var narrow = try compute(a, &nodes, .{ .width = 41, .height = 24 });
+    var narrow = try compute(a, &nodes, .{ .width = 41, .height = 24 }, shared.Gaps.none);
     defer narrow.deinit(a);
     try std.testing.expectEqual(@as(u16, 10), narrow.leaves.items[0].rect.width);
     try std.testing.expectEqual(@as(u16, 30), narrow.leaves.items[1].rect.width);
@@ -201,12 +232,12 @@ test "every press moves the divider on the pressing screen's own viewport" {
         const area: Rect = .{ .width = width, .height = 24 };
         for (0..10) |_| {
             const cells = try pressCells(a, &nodes, "p0", .cols, 1, area, Sizes{ .pty = 80 });
-            const before = (try compute(a, &nodes, area));
+            const before = (try compute(a, &nodes, area, shared.Gaps.none));
             var b = before;
             defer b.deinit(a);
             const move = shared.moveDivider(&nodes, "p0", .cols, cells, Sizes{ .pty = 80 }).?;
             nodes[0].ratio = move.ratio;
-            var after = try compute(a, &nodes, area);
+            var after = try compute(a, &nodes, area, shared.Gaps.none);
             defer after.deinit(a);
             try std.testing.expect(after.leaves.items[0].rect.width > b.leaves.items[0].rect.width);
         }
@@ -255,9 +286,9 @@ test "pressCells with no split, at a limit, on rows, nested, and on a narrow vie
         for ([_]i64{ 1, -1 }) |sign| {
             const cells = try pressCells(a, &t, "p0", .cols, sign, area, sizes);
             most = @max(most, cells);
-            const was = dividerAt(&t, 0, 0, area).?;
+            const was = dividerAt(&t, 0, 0, area, sizes).?;
             t[0].ratio = shared.moveDivider(&t, "p0", .cols, sign * @as(i64, cells), sizes).?.ratio;
-            try std.testing.expect(dividerAt(&t, 0, 0, area).? != was);
+            try std.testing.expect(dividerAt(&t, 0, 0, area, sizes).? != was);
             t[0].ratio = ratio;
         }
     }
@@ -274,9 +305,9 @@ test "pressCells with no split, at a limit, on rows, nested, and on a narrow vie
         const cells = try pressCells(a, &stack, id, .rows, -1, area, sizes);
         try std.testing.expect(cells >= 1 and cells <= 2);
         var t = stack;
-        const was = dividerAt(&t, 0, 0, area).?;
+        const was = dividerAt(&t, 0, 0, area, sizes).?;
         t[0].ratio = shared.moveDivider(&t, id, .rows, -@as(i64, cells), sizes).?.ratio;
-        try std.testing.expect(dividerAt(&t, 0, 0, area).? < was);
+        try std.testing.expect(dividerAt(&t, 0, 0, area, sizes).? < was);
     }
 
     // Nested: p1 sits in a rows split inside the cols split; its cols press moves the outer
@@ -292,14 +323,83 @@ test "pressCells with no split, at a limit, on rows, nested, and on a narrow vie
     const outer = try pressCells(a, &nested, "p2", .cols, -1, area, sizes);
     var moved = nested;
     moved[0].ratio = shared.moveDivider(&nested, "p2", .cols, -@as(i64, outer), sizes).?.ratio;
-    try std.testing.expect(dividerAt(&moved, 0, 0, area).? < dividerAt(&nested, 0, 0, area).?);
+    try std.testing.expect(dividerAt(&moved, 0, 0, area, sizes).? < dividerAt(&nested, 0, 0, area, sizes).?);
     const inner = try pressCells(a, &nested, "p2", .rows, -1, area, sizes);
     moved = nested;
     moved[2].ratio = shared.moveDivider(&nested, "p2", .rows, -@as(i64, inner), sizes).?.ratio;
-    try std.testing.expect(dividerAt(&moved, 0, 2, area).? < dividerAt(&nested, 0, 2, area).?);
+    try std.testing.expect(dividerAt(&moved, 0, 2, area, sizes).? < dividerAt(&nested, 0, 2, area, sizes).?);
     // On the viewport the PTYs are, one cell is enough.
     try std.testing.expectEqual(
         @as(u32, 1),
         try pressCells(a, &nested, "p2", .cols, -1, .{ .width = 161, .height = 49 }, sizes),
     );
+}
+
+const Three = [_]Node{
+    .{ .kind = .split, .axis = .cols, .first = 1, .second = 2 },
+    .{ .kind = .pane, .pane = "p0" },
+    .{ .kind = .split, .axis = .rows, .first = 3, .second = 4 },
+    .{ .kind = .pane, .pane = "p1" },
+    .{ .kind = .pane, .pane = "p2" },
+};
+
+fn expectLeaves(l: Layout, want: [3]Rect) !void {
+    try std.testing.expectEqual(@as(usize, 3), l.leaves.items.len);
+    for (want, l.leaves.items) |w, got| try std.testing.expectEqual(w, got.rect);
+}
+
+test "default gaps: a 100x18 screen with the status line on top" {
+    const a = std.testing.allocator;
+    const gaps: shared.Gaps = .{};
+    const area = tiledArea(.{ .y = 1, .width = 100, .height = 17 }, gaps);
+    try std.testing.expectEqual(Rect{ .x = 3, .y = 3, .width = 94, .height = 13 }, area);
+    var l = try compute(a, &Three, area, gaps);
+    defer l.deinit(a);
+    try expectLeaves(l, .{
+        .{ .x = 3, .y = 3, .width = 45, .height = 13 },
+        .{ .x = 52, .y = 3, .width = 45, .height = 5 },
+        .{ .x = 52, .y = 11, .width = 45, .height = 5 },
+    });
+
+    // The separators are the gap and the two frame lines they part.
+    try std.testing.expectEqual(Rect{ .x = 48, .y = 3, .width = 4, .height = 13 }, l.separators.items[0].rect);
+    try std.testing.expectEqual(Rect{ .x = 52, .y = 8, .width = 45, .height = 3 }, l.separators.items[1].rect);
+}
+
+test "no gaps: frames share their lines, one cell between panes" {
+    const a = std.testing.allocator;
+    const gaps = shared.Gaps.none;
+    const area = tiledArea(.{ .y = 1, .width = 72, .height = 11 }, gaps);
+    try std.testing.expectEqual(Rect{ .x = 1, .y = 2, .width = 70, .height = 9 }, area);
+    var l = try compute(a, &Three, area, gaps);
+    defer l.deinit(a);
+    try expectLeaves(l, .{
+        .{ .x = 1, .y = 2, .width = 35, .height = 9 },
+        .{ .x = 37, .y = 2, .width = 34, .height = 4 },
+        .{ .x = 37, .y = 7, .width = 34, .height = 4 },
+    });
+}
+
+test "gaps of one row and one column" {
+    const a = std.testing.allocator;
+    const gaps: shared.Gaps = .{ .inner = .{ .rows = 1, .cols = 1 }, .outer = .{ .rows = 1, .cols = 1 } };
+    const area = tiledArea(.{ .width = 40, .height = 20 }, gaps);
+    try std.testing.expectEqual(Rect{ .x = 2, .y = 2, .width = 36, .height = 16 }, area);
+    var l = try compute(a, &Three, area, gaps);
+    defer l.deinit(a);
+    try expectLeaves(l, .{
+        .{ .x = 2, .y = 2, .width = 17, .height = 16 },
+        .{ .x = 22, .y = 2, .width = 16, .height = 7 },
+        .{ .x = 22, .y = 12, .width = 16, .height = 6 },
+    });
+}
+
+test "gaps on one axis only, and a tiny area still keeps every leaf" {
+    const a = std.testing.allocator;
+    const gaps: shared.Gaps = .{ .inner = .{ .rows = 0, .cols = 3 }, .outer = .{ .rows = 0, .cols = 0 } };
+    try std.testing.expectEqual(@as(u32, 5), gaps.separator(.cols));
+    try std.testing.expectEqual(@as(u32, 1), gaps.separator(.rows));
+    var tiny = try compute(a, &Three, tiledArea(.{ .width = 3, .height = 3 }, .{}), .{});
+    defer tiny.deinit(a);
+    try std.testing.expectEqual(@as(usize, 3), tiny.leaves.items.len);
 }

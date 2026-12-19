@@ -172,13 +172,13 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
         b = join('--session', 's0')
         b.shows('done-400')
         # With default config the status line is the
-        # top row and the pane area starts on row 2. The session block
+        # top row, then a gap row, then the pane's frame. The session block
         # shows the session's name, not its ID.
         rows = a.screen().split('\n')
         # The taskbar lists the pane by its border title.
         assert rows[0].startswith(' work ◤  1 ◤  sh '), rows
-        assert rows[1].startswith('━ sh '), rows
-        assert 'done-400' in rows[ROWS - 2] or 'done-400' in rows[ROWS - 3], rows
+        assert rows[2].strip().startswith('┏━ sh '), rows
+        assert any('done-400' in line for line in rows[ROWS - 6:]), rows
         # At the root map with nothing open there is no key line.
         assert not any('ctrl+b menu' in line for line in rows), rows
         assert not any(' work ◤' in line for line in rows[1:]), rows
@@ -190,10 +190,18 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
         cli('config', 'set', '--key=status.position', '--value=top')
         until(lambda: status_row(a) == [0] and status_row(b) == [0], 'status line back at the top')
         print('ok status line on the top row by default; config set moves it live')
+        # `layout.gaps` is hot: with no outer columns the frames reach the left edge, and a
+        # value out of range is refused.
+        assert cli('config', 'set', '--key=layout.gaps.outer.cols', '--value=17', code=2)['error']['code'].startswith('invalid_params')
+        cli('config', 'set', '--key=layout.gaps.outer.cols', '--value=0')
+        until(lambda: all(x.screen().split('\n')[2].startswith('┏━ sh ') for x in (a, b)), 'frames at the left edge')
+        cli('config', 'set', '--key=layout.gaps.outer.cols', '--value=2')
+        until(lambda: all(x.screen().split('\n')[2].startswith('  ┏━ sh ') for x in (a, b)), 'default gaps again')
+        print('ok layout.gaps is hot and checked')
         # A command that sets no title shows by its
         # sampled process name in the pane's border, and the shell's name after it exits.
         def middle(c):
-            return c.screen().split('\n')[1]
+            return c.screen().split('\n')[2]
         # The sleep runs until the test interrupts it, so a slow sample or
         # screen replay can't miss it; each client is checked on its own.
         cli('pane', 'send', f'--pane={pane}', '--text', 'sleep 60\n')
@@ -213,7 +221,7 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
             c.shows('● e2e segment')
             # The workspace with the pane is marked; the pane's mark is in its border.
             until(lambda: re.search(r'◤  1 ▲ ', c.screen().split('\n')[0]), 'workspace marked for attention')
-            until(lambda: re.match(r'━ sh ▲ ', c.screen().split('\n')[1]), 'lone pane with its mark in its border')
+            until(lambda: re.search(r'┏━ sh ▲ ', c.screen().split('\n')[2]), 'lone pane with its mark in its border')
             assert 'warn' not in ''.join(c.screen().split('\n')[1:]), c.screen()
             assert 'gone with conn' not in c.screen()
         cli('status', 'clear', '--id=user.e2e')
@@ -225,17 +233,17 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
 
         # Typing in one client reaches the shared PTY and shows in both.
         a.type(b'echo typed-in-a\r')
-        a.shows('\ntyped-in-a'); b.shows('\ntyped-in-a')
+        a.shows('┃typed-in-a'); b.shows('┃typed-in-a')
 
         # Scrolling is client-local: A moves back, B stays on the live screen.
         for _ in range(4):
             a.type(PREFIX + PAGE_UP)
         a.hides('typed-in-a')
-        a.shows('history-280'); a.shows(' -108 ')
+        a.shows('history-285'); a.shows(' -96 ')
         screen_b = b.screen()
-        assert 'typed-in-a' in screen_b and 'history-280' not in screen_b, screen_b
+        assert 'typed-in-a' in screen_b and 'history-285' not in screen_b, screen_b
         # Mouse selection in B is local too and is copied through OSC 52.
-        b.type(b'\x1b[<0;1;3M\x1b[<32;9;3M\x1b[<0;9;3m')
+        b.type(b'\x1b[<0;4;5M\x1b[<32;12;5M\x1b[<0;12;5m')
         until(lambda: (b.pump(), b'\x1b]52;c;' in b.out)[1], 'OSC 52 copy')
         a.pump()
         assert b'\x1b]52;c;' not in a.out
@@ -243,12 +251,12 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
         # Killing one client affects neither the pane nor the other client.
         a.kill(); clients.remove(a)
         b.type(b'echo from-b\r')
-        b.shows('\nfrom-b')
+        b.shows('┃from-b')
         assert 'from-b' in cli('pane', 'capture', f'--pane={pane}')['text']
 
         # Reattaching restores the screen from a fresh snapshot.
         a2 = join('--session', 's0')
-        a2.shows('\nfrom-b'); a2.shows('typed-in-a')
+        a2.shows('┃from-b'); a2.shows('typed-in-a')
         # Restored history is scrollable after backfill.
         a2.type(PREFIX + PAGE_UP)
         a2.hides('from-b')
@@ -262,7 +270,7 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
             if p['pane'] == pane:
                 assert p.get('argv0') == 'sh', p
         # The title line has no pane ID.
-        until(lambda: all(re.match('[━─] sh ', x.screen().split('\n')[1]) for x in (a2, b)), 'title line shows argv0')
+        until(lambda: all(re.search('[┏┌][━─] sh ', x.screen().split('\n')[2]) for x in (a2, b)), 'title line shows argv0')
         # A binding is a schema verb: split again from inside the client.
         b.type(PREFIX + b'-')
         until(lambda: len([n for n in cli('workspace', 'get', '--workspace=w0')['nodes'] if n['kind'] == 'pane']) == 3, 'binding split')

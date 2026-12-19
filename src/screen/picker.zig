@@ -25,6 +25,7 @@ const json = @import("proto").json;
 const Surface = term.Surface;
 const Style = term.Style;
 const Rect = @import("../core/root.zig").geometry.Rect;
+const core_layout = @import("../core/root.zig").layout;
 const App = app_mod.App;
 const idLess = app_mod.idLess;
 const keyChar = App.keyChar;
@@ -1069,7 +1070,7 @@ fn drawPreview(self: *App, surface: *Surface, view: Rect, picker: *const Picker)
     var arena = std.heap.ArenaAllocator.init(self.a);
     defer arena.deinit();
     const ar = arena.allocator();
-    const lay = try geometry.compute(ar, w.nodes, view);
+    const lay = try geometry.compute(ar, w.nodes, view, core_layout.Gaps.none);
     for (lay.separators.items) |sep| {
         const glyph: []const u8 = if (sep.vertical) "│" else "─";
         var y = sep.rect.y;

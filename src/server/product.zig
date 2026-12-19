@@ -387,6 +387,9 @@ pub const Product = struct {
     lifecycle: @import("lifecycle.zig").State = .{},
     /// `attention.*` config; the server reads `from_bell`.
     attention: attention.AttentionConfig = .{},
+    /// `layout.gaps`, which `pane.resize` and the clamping of splits measure
+    /// the separators with.
+    gaps: layout.Gaps = .{},
     /// `.notify` config: the exec hook on `notify.post`.
     notify: notify.Config = .{},
     /// `.clipboard` config: a pane's clipboard writes reach the host.
@@ -1421,6 +1424,12 @@ pub const Product = struct {
     /// A leaf's cells for `layout`: the size its PTY has now.
     pub const PaneSizes = struct {
         product: *Product,
+
+        /// The cells between two panes' PTYs along `on`, with the configured
+        /// gaps never folded: folding is a screen's own.
+        pub fn separator(ctx: @This(), on: layout.Axis) u32 {
+            return ctx.product.gaps.separator(on);
+        }
 
         pub fn extent(ctx: @This(), id: []const u8, on: layout.Axis) u32 {
             const leaf = ctx.product.pane(id) orelse return 1;

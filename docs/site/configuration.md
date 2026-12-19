@@ -116,6 +116,26 @@ any built-in (Catppuccin, Tokyo Night, gruvbox and Rosé Pine among them) or
 one of your own theme files in `themes/` beside the config file. See
 [Themes](themes.md).
 
+**`layout`** sets the empty space around the tiles: `{ "gaps": { "inner":
+{ "rows": 1, "cols": 2 }, "outer": { "rows": 1, "cols": 2 } } }`. Every
+tile is a framed box. `inner` is the gap between two neighbouring frames
+(`rows` between tiles stacked on each other, `cols` between tiles side by
+side) and `outer` is the gap between the frames and the edges of the
+workspace area. Each value is a whole number of cells from 0 to 16; a cell
+is about twice as tall as wide, so 1 row by 2 columns looks even. With an
+inner gap of 0 on an axis, two neighbouring frames share one line. A pane's
+size is the inside of its frame, so the gaps and the frame lines cost the
+programs in the panes columns and rows: the defaults take 3 columns off
+every side-by-side split and 2 rows off every stacked one, and 6 columns and
+3 rows off the workspace. A change applies at once and resizes the panes.
+`pane resize` counts the gaps between the panes it moves, as the screen
+draws them. The settings popup shows the four values under *appearance*.
+
+With the mouse, a left drag on the gap between two tiles moves the divider
+of that split, as the resize keys do; with an inner gap of 0 the shared line
+between the two frames is the grip. The frame lines belong to the tiles, and
+a float, popup or drawer over a gap takes the click.
+
 **`keys`** holds `mod`, the leader, the menu delay and your key maps. See
 [Keys](#keys) below.
 

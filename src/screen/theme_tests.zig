@@ -917,7 +917,7 @@ test "the program_status snapshot entity seeds the mark, and the lone pane's bor
     defer surface.deinit(&devnull.writer);
     const border = try rowString(&surface, 1);
     defer a.free(border);
-    try expect(std.mem.startsWith(u8, border, "━ ◆ ━"));
+    try expect(std.mem.startsWith(u8, border, "┏━ ◆ ━"));
 }
 
 test "one bad program_status entity is skipped, the rest of the snapshot applies" {
@@ -1107,26 +1107,27 @@ fn rowString(surface: *const term.Surface, y: u16) ![]u8 {
     return term.widgets.testing.rowText(a, surface, y);
 }
 
-test "a split workspace has a title row, and the panes are laid out below it" {
+test "a split workspace has framed panes, laid out inside the frames" {
     var app = try themedApp(.trve, .truecolor);
     defer app.deinit();
     var devnull: std.Io.Writer.Allocating = .init(a);
     defer devnull.deinit();
     var surface = try draw(&app);
     defer surface.deinit(&devnull.writer);
-    // Row 0 is the status line, row 1 the title row, the panes start on row 2.
+    // Row 0 is the status line, row 1 the frames' top lines, the panes start on row 2 and
+    // end above the bottom lines.
     try expectEqual(@as(u16, 2), app.pane("p0").?.rect.y);
-    try expectEqual(@as(u16, 8), app.pane("p0").?.rect.height);
+    try expectEqual(@as(u16, 7), app.pane("p0").?.rect.height);
     const title_row = try rowString(&surface, 1);
     defer a.free(title_row);
     // No pane IDs: each untitled pane shows its mark.
     // p0 is focused: its title line is heavy; p1's is light.
-    try expect(std.mem.startsWith(u8, title_row, "━ ○ ━"));
+    try expect(std.mem.startsWith(u8, title_row, "┏━ ○ ━"));
     // The junction turns into p0 only: no arm into p1's light line.
     try expect(std.mem.indexOf(u8, title_row, "┓") != null);
     try expect(std.mem.indexOf(u8, title_row, "┓─ ○ ─") != null);
-    // No bottom or outer side border: the last row and the first column are pane cells.
-    try std.testing.expect(find(&surface, "┗", 0) == null and find(&surface, "└", 0) == null);
+    // The frames have bottom and outer side lines.
+    try std.testing.expect(find(&surface, "┗", 0) != null and find(&surface, "┘", 0) != null);
 }
 
 test "a lone pane has its border with its mark, its workspace is marked in the top line; zoom keeps the title row" {
@@ -1146,14 +1147,14 @@ test "a lone pane has its border with its mark, its workspace is marked in the t
         defer surface.deinit(&devnull.writer);
         // The pane is below its border.
         try expectEqual(@as(u16, 2), app.pane("p2").?.rect.y);
-        try expectEqual(@as(u16, 8), app.pane("p2").?.rect.height);
+        try expectEqual(@as(u16, 7), app.pane("p2").?.rect.height);
         const status = try rowString(&surface, 0);
         defer a.free(status);
         try expect(std.mem.indexOf(u8, status, "1  2 ▲") != null);
         try expect(std.mem.indexOf(u8, status, " p2 ") != null);
         const border = try rowString(&surface, 1);
         defer a.free(border);
-        try expect(std.mem.startsWith(u8, border, "━ ▲ ━"));
+        try expect(std.mem.startsWith(u8, border, "┏━ ▲ ━") or std.mem.startsWith(u8, border, "┌─ ▲ ─"));
     }
 
     // Back in the split workspace, zoom keeps the title row and its other panes' titles are hidden.
@@ -1165,7 +1166,7 @@ test "a lone pane has its border with its mark, its workspace is marked in the t
     try expectEqual(@as(u16, 2), app.pane("p0").?.rect.y);
     const title_row = try rowString(&surface, 1);
     defer a.free(title_row);
-    try expect(std.mem.startsWith(u8, title_row, "━ ○ ━"));
+    try expect(std.mem.startsWith(u8, title_row, "┏━ ○ ━"));
     try expect(std.mem.count(u8, title_row, "○") == 1);
 }
 
@@ -1179,9 +1180,9 @@ test "16-colour mode draws the same lines, and the minimum pane sizes hold on a 
     const c = app.chrome;
     try expectEqual(c.focusedBorder(), find(&surface, "┃", 1).?.style);
     try expectEqual(c.inactiveBorder(), find(&surface, "─", 1).?.style);
-    // A 3-wide, 4-high terminal: the status line, the title row, and one row for each pane
-    // and one column for each pane and the separator.
-    try app.resize(3, 4);
+    // A 5-wide, 4-high terminal: the status line, the frames' two lines and one row, and one
+    // column for each pane with the three frame lines.
+    try app.resize(5, 4);
     try expectEqual(@as(u16, 1), app.pane("p0").?.rect.width);
     try expectEqual(@as(u16, 1), app.pane("p1").?.rect.width);
     try expect(app.pane("p0").?.rect.height >= 1);
@@ -1301,7 +1302,7 @@ test "a float in a split workspace stays on the damage-only render" {
     try expect(std.mem.indexOf(u8, row, "━ changed ○") != null);
 }
 
-test "a rows split keeps one row for each pane under the title row, and tiny terminals do not fail" {
+test "a rows split keeps one row for each pane inside its frame, and tiny terminals do not fail" {
     var app = try themedApp(.trve, .truecolor);
     defer app.deinit();
     try app.control(
@@ -1316,9 +1317,8 @@ test "a rows split keeps one row for each pane under the title row, and tiny ter
     try expectEqualStrings("w2", app.active.?);
     var devnull: std.Io.Writer.Allocating = .init(a);
     defer devnull.deinit();
-    // Status line, title row, a pane row, a separator (p8's title line), a
-    // pane row.
-    try app.resize(10, 5);
+    // Status line, p7's top line, a pane row, the shared line, a pane row, p8's bottom line.
+    try app.resize(10, 6);
     try expectEqual(@as(u16, 1), app.pane("p7").?.rect.height);
     try expectEqual(@as(u16, 1), app.pane("p8").?.rect.height);
     // One to three rows: the lines never draw outside the workspace and never fail.
@@ -1336,11 +1336,11 @@ test "a wide-character title is cut by cells, and a lone-cell pane shows a line"
     var out: std.Io.Writer.Allocating = .init(a);
     defer out.deinit();
     for (0..5) |w| {
-        var s = try term.Surface.init(a, 12, 3);
+        var s = try term.Surface.init(a, 12, 4);
         defer s.deinit(&out.writer);
         const lines = [_]border.Line{
             .{
-                .rect = .{ .x = 0, .y = 1, .width = @intCast(w), .height = 2 },
+                .rect = .{ .x = 1, .y = 1, .width = @intCast(w), .height = 1 },
                 .title = "日本語のタイトル",
                 .tag = "grp",
                 .mark = if (w % 2 == 0) .{ .glyph = "▲", .style = .{} } else null,
@@ -1350,7 +1350,6 @@ test "a wide-character title is cut by cells, and a lone-cell pane shows a line"
             &s,
             .{
                 .lines = &lines,
-                .title_row = .{ .x = 0, .y = 0, .width = 12, .height = 1 },
                 .styles = .{
                     .rule = .{},
                     .urgent = .{},
@@ -1363,20 +1362,19 @@ test "a wide-character title is cut by cells, and a lone-cell pane shows a line"
             },
         );
         // A one-column pane with no state shows its line cell, not the title.
-        if (w == 1) try expectEqualStrings("─", s.get(0, 0).?.text);
+        if (w == 1) try expectEqualStrings("─", s.get(1, 0).?.text);
     }
 
-    var s = try term.Surface.init(a, 12, 3);
+    var s = try term.Surface.init(a, 14, 3);
     defer s.deinit(&out.writer);
     const lines = [_]border.Line{
-        .{ .rect = .{ .x = 0, .y = 1, .width = 12, .height = 2 }, .title = "日本語のタイトル" },
+        .{ .rect = .{ .x = 1, .y = 1, .width = 12, .height = 1 }, .title = "日本語のタイトル" },
     };
 
     try border.draw(
         &s,
         .{
             .lines = &lines,
-            .title_row = .{ .x = 0, .y = 0, .width = 12, .height = 1 },
             .styles = .{
                 .rule = .{},
                 .urgent = .{},
@@ -1390,8 +1388,8 @@ test "a wide-character title is cut by cells, and a lone-cell pane shows a line"
     );
 
     // "─ " then 9 cells for the title: 4 wide characters and the ellipsis.
-    try expectEqualStrings("日", s.get(2, 0).?.text);
-    try expectEqualStrings("…", s.get(10, 0).?.text);
+    try expectEqualStrings("日", s.get(3, 0).?.text);
+    try expectEqualStrings("…", s.get(11, 0).?.text);
 }
 
 fn scrolledPane(app: *App, id: []const u8) !struct {
@@ -1418,7 +1416,7 @@ fn scrolledPane(app: *App, id: []const u8) !struct {
     return .{ .pv = pv, .first = first, .second = second, .vt = vt };
 }
 
-test "the held block is on grave; a pane at column 0 keeps its content and gets no mark" {
+test "the held block is on grave; the mark of a pane at the left edge is on its frame line" {
     var app = try themedApp(.trve, .truecolor);
     defer app.deinit();
     var out: std.Io.Writer.Allocating = .init(a);
@@ -1436,7 +1434,7 @@ test "the held block is on grave; a pane at column 0 keeps its content and gets 
     defer s.deinit(&out.writer);
     const grave = term.Color{ .rgb = app.chrome.theme.roles.bg_bar.rgb };
     const r = sc.pv.rect;
-    try expectEqual(@as(u16, 0), r.x);
+    try expectEqual(@as(u16, 1), r.x);
     const block_rows: u16 = @intCast(@min(sc.second - sc.first, r.height));
     try expect(block_rows >= 2);
     for (0..r.height) |y| {
@@ -1447,11 +1445,10 @@ test "the held block is on grave; a pane at column 0 keeps its content and gets 
             try expect(!std.meta.eql(grave, cell.style.bg));
     }
 
-    // The first column still holds the program's `$`.
+    // The first column still holds the program's `$`, and the prompt row's mark sits on the
+    // frame line left of it, not over the program's cells.
     try std.testing.expectEqualStrings("$", s.get(r.x, r.y).?.text);
-    for (0..s.height) |y| for (0..s.width) |x| try expect(
-        !std.mem.eql(u8, s.get(@intCast(x), @intCast(y)).?.text, "▌"),
-    );
+    try std.testing.expectEqualStrings("▌", s.get(r.x - 1, r.y).?.text);
 }
 
 test "beside a separator the signal marks the prompt row only" {
@@ -1782,7 +1779,7 @@ test "copy mode puts its position at the right of the pane's top border" {
     try expectEqual(rect, p.rect);
     const row = try titleRow(&app);
     defer a.free(row);
-    try expect(std.mem.indexOf(u8, row, " line 4 of 8 · 50% · following on ━") != null);
+    try expect(std.mem.indexOf(u8, row, " line 4 of 7 · 57% · following on ━") != null);
 }
 
 test "a float at the bottom moves above the shown key line; a full-height one folds it" {

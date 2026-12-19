@@ -49,6 +49,7 @@ const pickers = @import("picker.zig");
 const Picker = pickers.Picker;
 const float_place = @import("float_place.zig");
 const drawer_resize = @import("drawer_resize.zig");
+const split_resize = @import("split_resize.zig");
 const overlays = @import("overlays.zig");
 const prompt_box = @import("prompt_box.zig");
 const toast_stack = @import("toast_stack.zig");
@@ -278,7 +279,7 @@ pub const Reply = union(enum) {
     /// `screen.list` for a screen move (`screenMove`).
     screens: Local,
 
-    pub const Config = enum { status, attention, attach, screens, launchpad };
+    pub const Config = enum { status, attention, attach, screens, launchpad, layout };
     pub const Cycle = struct { forward: bool, here: bool };
 };
 
@@ -755,6 +756,9 @@ pub const App = struct {
     /// `screens.follow_move`: a pane this screen moves to another workspace
     /// takes the screen with it (`pane-to-workspace`).
     follow_move: bool = false,
+    /// `layout.gaps`: the empty cells between and around tiles. The place to
+    /// fold them on a narrow screen.
+    gaps: layout.Gaps = .{},
     input: term.Input = .{},
     keyboard: Keyboard = .{},
     /// Focus moved in steps that `reconcile` finishes: it calls `refocusLeader`.
@@ -775,6 +779,8 @@ pub const App = struct {
     float_drag: ?float_place.FloatDrag = null,
     /// A drawer's gutter held by the mouse (`drawer_resize.grab`).
     drawer_drag: ?drawer_resize.Drag = null,
+    /// A gap between two tiles held by the mouse (`split_resize.grab`).
+    split_drag: ?split_resize.Drag = null,
     /// The key line's row when floats and popups were last placed: they
     /// are placed again when it comes or goes (`keyLineRow`).
     key_row_placed: ?u16 = null,
@@ -1699,6 +1705,21 @@ pub const App = struct {
         if (on == .bool) self.host_title.on = on.bool;
     }
 
+    /// The screen's `layout` settings; an unreadable reply keeps them.
+    fn applyLayoutConfig(self: *App, content: []const u8) !void {
+        const parsed = std.json.parseFromSlice(layout.Config, self.a, content, .{
+            .ignore_unknown_fields = true,
+        }) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => return,
+        };
+        defer parsed.deinit();
+        if (parsed.value.failure() != null or std.meta.eql(self.gaps, parsed.value.gaps)) return;
+        self.gaps = parsed.value.gaps;
+        try self.place();
+        self.dirty = true;
+    }
+
     /// The screen's `screens` settings; an unreadable reply keeps them.
     fn applyScreensConfig(self: *App, content: []const u8) !void {
         const parsed = std.json.parseFromSlice(
@@ -2154,6 +2175,8 @@ pub const App = struct {
                     return self.applyAttachConfig(json.str(ok, "content") orelse return);
                 if (section == .screens)
                     return self.applyScreensConfig(json.str(ok, "content") orelse return);
+                if (section == .layout)
+                    return self.applyLayoutConfig(json.str(ok, "content") orelse return);
                 if (section == .launchpad) {
                     try self.app_glyphs.setEntries(json.str(ok, "content") orelse return);
                     self.dirty = true;
@@ -2439,25 +2462,11 @@ pub const App = struct {
         return .{ .y = top, .width = self.cols, .height = self.rows -| top -| below };
     }
 
-    /// The tiled panes' area: the workspace area less the title row, which a workspace with two or
-    /// more panes adds as its first row.
-    /// The layout tree divides what is left.
+    /// The area the layout tree divides: the workspace area less the outer
+    /// gap and one frame line on each side. The panes' rectangles in it are
+    /// the insides of their frames.
     pub fn tiledArea(self: *const App) Rect {
-        var a = self.paneArea();
-        if (self.hasTitleRow() and a.height > 0) {
-            a.y += 1;
-            a.height -= 1;
-        }
-        return a;
-    }
-
-    /// Every tiled pane has a border with its title, a lone pane too: a
-    /// pane's name is there, not in the top line.
-    fn hasTitleRow(self: *const App) bool {
-        if (self.target != .session) return false;
-        const w = self.activeWorkspace() orelse return false;
-        for (w.nodes) |node| if (node.kind == .pane) return true;
-        return false;
+        return geometry.tiledArea(self.paneArea(), self.gaps);
     }
 
     /// The zoomed pane, while it is still shown in the active workspace.
@@ -2486,7 +2495,7 @@ pub const App = struct {
         }
 
         const w = self.activeWorkspace() orelse return;
-        var l = try geometry.compute(self.a, w.nodes, self.tiledArea());
+        var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.gaps);
         defer l.deinit(self.a);
         // The zoomed pane's viewport (and so its PTY) takes the whole tiled
         // area; the panes it hides keep their tiled viewports but draw nothing.
@@ -3648,6 +3657,22 @@ pub const App = struct {
         }
     }
 
+    /// One press of a resize key on tiled pane `p`: `pane.resize` by the PTY
+    /// cells that move its divider one cell of this screen's viewport.
+    /// `screen_cells` presses at once (a drag) send one request with their summed cells.
+    pub fn resizePress(self: *App, p: []const u8, v: Verb, screen_cells: u32) !void {
+        const direction: []const u8 = switch (v) {
+            .resize_left => "left",
+            .resize_down => "down",
+            .resize_up => "up",
+            else => "right",
+        };
+        const id = self.next_request;
+        const cells = try self.pressCells(p, v, id, screen_cells);
+        errdefer self.dropPress(id);
+        try self.request(v.wire(), .{ .pane = p, .direction = direction, .cells = cells });
+    }
+
     fn runVerb(self: *App, v: Verb) !void {
         switch (v) {
             .split_right, .split_down => {
@@ -3674,16 +3699,7 @@ pub const App = struct {
                     if (o.layer == .drawer) return drawer_resize.key(self, o, v);
                     return float_place.resizeFloat(self, o, v);
                 };
-                const direction: []const u8 = switch (v) {
-                    .resize_left => "left",
-                    .resize_down => "down",
-                    .resize_up => "up",
-                    else => "right",
-                };
-                const id = self.next_request;
-                const cells = try self.pressCells(p, v, id);
-                errdefer self.dropPress(id);
-                try self.request(v.wire(), .{ .pane = p, .direction = direction, .cells = cells });
+                try self.resizePress(p, v, 1);
             },
             .close_pane => {
                 const p = self.focus orelse return self.say("no pane to close", .{});
@@ -3793,7 +3809,7 @@ pub const App = struct {
     /// workspace's with this screen's unanswered presses laid on it, so a press
     /// sent before the last one's `layout_changed` still moves.
     /// Records the press as `id` when it moves anything.
-    fn pressCells(self: *App, pane_id: []const u8, v: Verb, id: i64) !u32 {
+    fn pressCells(self: *App, pane_id: []const u8, v: Verb, id: i64, count: u32) !u32 {
         if (self.target == .pane) return 1;
         const w = self.activeWorkspace() orelse return 1;
         const sizes: ViewSizes = .{ .app = self };
@@ -3808,18 +3824,33 @@ pub const App = struct {
             tree[m.split].ratio = m.ratio;
         }
 
-        const cells = try geometry.pressCells(
-            self.a,
-            tree,
-            pane_id,
-            axis,
-            sign,
-            self.tiledArea(),
-            sizes,
-        );
+        var moved = false;
+        // `count` cells of this viewport, one after the other on the probe tree: the PTY cells
+        // a screen cell takes depend on where the divider is.
+        var cells: u32 = 0;
+        for (0..count) |_| {
+            const n = try geometry.pressCells(
+                self.a,
+                tree,
+                pane_id,
+                axis,
+                sign,
+                self.tiledArea(),
+                sizes,
+            );
+
+            const m = layout.moveDivider(tree, pane_id, axis, sign * @as(i64, n), sizes) orelse {
+                if (cells == 0) cells = n;
+                break;
+            };
+
+            tree[m.split].ratio = m.ratio;
+            cells +|= n;
+            moved = true;
+        }
 
         const delta = sign * @as(i64, cells);
-        if (layout.moveDivider(tree, pane_id, axis, delta, sizes) == null) return cells;
+        if (!moved) return cells;
         const win = try self.a.dupe(u8, w.id);
         errdefer self.a.free(win);
         const pid = try self.a.dupe(u8, pane_id);
@@ -3872,6 +3903,11 @@ pub const App = struct {
     /// resyncs), and before that this screen's own viewport.
     const ViewSizes = struct {
         app: *App,
+
+        /// The cells between two panes' insides along `on`.
+        pub fn separator(ctx: @This(), on: layout.Axis) u32 {
+            return ctx.app.gaps.separator(on);
+        }
 
         pub fn extent(ctx: @This(), id: []const u8, on: layout.Axis) u32 {
             const p = ctx.app.pane(id) orelse return 1;
@@ -3973,7 +4009,7 @@ pub const App = struct {
         if (self.target != .session) return null;
         const w = self.activeWorkspace() orelse return null;
         const f = self.focus orelse return null;
-        var l = try geometry.compute(self.a, w.nodes, self.tiledArea());
+        var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.gaps);
         defer l.deinit(self.a);
         const from = for (l.leaves.items) |leaf| {
             if (std.mem.eql(u8, leaf.pane, f)) break leaf.rect;
@@ -4911,12 +4947,20 @@ pub const App = struct {
             .press => try drawer_resize.drop(self),
         };
 
+        // So does a held gap between tiles.
+        if (self.split_drag != null) switch (m.action) {
+            .drag, .motion => return split_resize.dragTo(self, m),
+            .release => return split_resize.drop(self),
+            .press => split_resize.drop(self),
+        };
+
         // The key line is drawn over everything on its row.
         if (self.mouse_capture == null)
             if (self.keyLineRow()) |row| if (m.y == row) return;
         if (self.mouse_capture == null and try toast_stack.toastClick(self, m)) return;
         if (self.mouse_capture == null and try float_place.floatGrab(self, m)) return;
         if (self.mouse_capture == null and try drawer_resize.grab(self, m)) return;
+        if (self.mouse_capture == null and try split_resize.grab(self, m)) return;
         if (self.mouse_capture == null)
             if (self.statusRow()) |row| if (m.y == row) return top_line.click(self, m);
         const p = if (self.mouse_capture) |capture| self.pane(capture.pane) orelse {
@@ -5175,12 +5219,12 @@ pub const App = struct {
                         try self.drawEmpty(surface, area.region(), hint, !self.sessionHasPanes());
                     }
                     if (self.zoomed()) |z| {
-                        try self.drawBorders(surface, &.{}, z);
+                        try self.drawBorders(surface, z);
                         try pane_draw.drawPane(self, surface, z);
                     } else {
-                        var l = try geometry.compute(self.a, w.nodes, self.tiledArea());
+                        var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.gaps);
                         defer l.deinit(self.a);
-                        try self.drawBorders(surface, l.separators.items, null);
+                        try self.drawBorders(surface, null);
                         for (l.leaves.items) |leaf| {
                             const p = self.pane(leaf.pane) orelse continue;
                             try pane_draw.drawPane(self, surface, p);
@@ -5871,16 +5915,10 @@ pub const App = struct {
         };
     }
 
-    /// Draws the separators and title lines for the tiled panes, or for the
-    /// zoomed one alone.
-    fn drawBorders(
-        self: *App,
-        surface: *Surface,
-        separators: []const geometry.Separator,
-        zoomed_pane: ?*PaneView,
-    ) !void {
-        const tiled = self.tiledArea();
-        if (!self.hasTitleRow() or tiled.y == 0) return;
+    /// Draws the frames (with their title lines) of the tiled panes, or of
+    /// the zoomed one alone.
+    fn drawBorders(self: *App, surface: *Surface, zoomed_pane: ?*PaneView) !void {
+        if (self.target != .session) return;
         var arena = std.heap.ArenaAllocator.init(self.a);
         defer arena.deinit();
         var lines: std.ArrayList(edges.Line) = .empty;
@@ -5894,8 +5932,6 @@ pub const App = struct {
         };
         try edges.draw(surface, .{
             .lines = lines.items,
-            .separators = separators,
-            .title_row = .{ .x = tiled.x, .y = tiled.y - 1, .width = tiled.width, .height = 1 },
             .styles = self.borderStyles(),
             // A theme with light focus borders draws them as a terminal
             // without heavy lines would.
@@ -5903,7 +5939,6 @@ pub const App = struct {
                 .heavy = self.support.heavy and self.look.focus_border == .heavy,
                 .fang = self.support.fang,
             },
-            .focus_edges = self.resizing(),
         });
     }
 

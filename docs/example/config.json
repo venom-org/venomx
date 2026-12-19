@@ -121,6 +121,12 @@
     "signal": "orange",
     "transparent": false
   },
+  "layout": {
+    "gaps": {
+      "inner": { "rows": 1, "cols": 2 },
+      "outer": { "rows": 1, "cols": 2 }
+    }
+  },
   "notify": {
     "history": 256,
     "history_per_app": 32,
