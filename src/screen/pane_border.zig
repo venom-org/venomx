@@ -387,7 +387,7 @@ fn title(surface: *Surface, in: Input, l: Line) !void {
         var last = name_style;
         for (pieces[0..n], 0..) |p, i| {
             // A cut detail needs its separator, a cell of text and the `…`.
-            if (f.cut and i == detail_at and room < text_width.width(sep) + 1 + ell_w) break;
+            if (f.cut and i == detail_at and room < text_width.width(sep) + 1) break;
             const shown = if (f.cut) text_width.fitPrefix(p.text, room) else p.text;
             const sw: u16 = @intCast(text_width.width(shown));
             try surface.text(.{ .x = x, .y = y, .width = right - x, .height = 1 }, shown, p.style);
@@ -723,6 +723,7 @@ test "the detail is cut by cells: a separator and a cell of text, then the ellip
         .mark = mark_ok,
     };
     try expectTop(36, l, .{}, "┌─ ● opencode · ve… ─ done 2m ago ─┐");
+    try expectTop(35, l, .{}, "┌─ ● opencode · v… ─ done 2m ago ─┐");
 }
 
 test "ASCII frames use - and ... for the separator and the cut" {
@@ -735,7 +736,7 @@ test "ASCII frames use - and ... for the separator and the cut" {
     const o: Opts = .{ .ascii = true };
     try expectTop(64, l, o, "+- ● opencode - venom-terminal-themes ----------- done 2m ago -+");
     try expectTop(40, l, o, "+- ● opencode - veno... - done 2m ago -+");
-    try expectTop(24, l, o, "+- ● opencode... ------+");
+    try expectTop(24, l, o, "+- ● opencode - ve... -+");
     try expectTop(16, l, o, "+- ● openc... -+");
 }
 

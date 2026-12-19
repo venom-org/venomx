@@ -5170,8 +5170,7 @@ pub const App = struct {
         if (p.copy != null) return null;
         if (self.zoomed() == p) return c.fill(c.theme.roles.bg_bar, c.theme.roles.fg);
         // Only a tile's label says `needs you`; a float's text is its keys.
-        if (self.overlay(p.stream.pane) == null and p.stream.exit == null and
-            self.paneNeedsYou(p.stream.pane))
+        if (self.overlay(p.stream.pane) == null and self.paneNeedsYou(p.stream.pane))
             return c.text(c.theme.roles.warn);
         return null;
     }
@@ -5741,12 +5740,12 @@ pub const App = struct {
         return if (self.shared.pane(pane_id)) |info| info.level else .none;
     }
 
-    /// The state mark of a pane's title line: attention
-    /// `info` is `◆`, `warn` and `urgent` are `▲`; otherwise the exit of a
-    /// pane whose process ended, then its OSC 7501 report (busy `◆`, waiting
-    /// `▲`, done `●`, error `✕`; by summary priority), then the exit
-    /// of its last OSC 133 command (`●` or `✕`). A pane with no report is
-    /// idle `○`: the mark always stays.
+    /// The state mark of a pane's title line: the exit of a pane whose
+    /// process ended (`●` or `✕`), else attention (`info` is `◆`, `warn` and
+    /// `urgent` are `▲`), then its OSC 7501 report (busy `◆`, waiting `▲`,
+    /// done `●`, error `✕`; by summary priority), then the exit of its last
+    /// OSC 133 command (`●` or `✕`). A pane with no report is idle `○`: the
+    /// mark always stays.
     pub fn paneMark(self: *const App, p: *const PaneView) edges.Mark {
         const m = self.chrome.statusMark(self.paneStatus(p));
         return .{ .glyph = m.glyph, .style = m.style };
@@ -5784,14 +5783,15 @@ pub const App = struct {
         };
     }
 
-    /// Whether the pane shows `▲`: its attention is warn or urgent, or its
-    /// process reports waiting while nothing else marks it.
+    /// Whether the pane shows `▲`: it has not exited, and its attention is
+    /// warn or urgent or its process reports waiting.
     pub fn paneNeedsYou(self: *const App, pane_id: []const u8) bool {
+        // An exited pane no longer waits for anyone.
+        if (self.pane(pane_id)) |p| if (p.stream.exit != null) return false;
         return switch (self.level(pane_id)) {
             .warn, .urgent => true,
             .info => false,
-            .none => if (self.pane(pane_id)) |p| p.stream.exit == null and
-                self.reportedStatus(pane_id) == .warn else self.reportedStatus(pane_id) == .warn,
+            .none => self.reportedStatus(pane_id) == .warn,
         };
     }
 
@@ -5971,7 +5971,7 @@ pub const App = struct {
             // Focus wins over attention on the frame.
             .look = if (self.isFocus(p))
                 .focus
-            else if (p.stream.exit == null and self.paneNeedsYou(p.stream.pane))
+            else if (self.paneNeedsYou(p.stream.pane))
                 .needs
             else
                 .rule,

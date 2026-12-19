@@ -2036,6 +2036,18 @@ test "a toast about a pane that needs you has a warn border; others keep the rul
         try expectEqual(c.color(c.theme.roles.warn), st.fg);
     }
     {
+        // An exited pane no longer needs you, even with warn still set.
+        var app = try themedApp(.trve, .truecolor);
+        defer app.deinit();
+        const c = app.chrome;
+        try setPane(&app, "{\"pane\":\"p1\",\"session\":\"s0\"}");
+        try programRecords(&app, "[{\"id\":\"x\",\"state\":\"blocked\"}]");
+        app.pane("p1").?.stream.exit = .{ .code = 1 };
+        try expect(!app.paneNeedsYou("p1"));
+        const st = try toastEdge(&app, "p1");
+        try expectEqual(c.inactiveBorder().fg, st.fg);
+    }
+    {
         var app = try themedApp(.trve, .truecolor);
         defer app.deinit();
         const c = app.chrome;
