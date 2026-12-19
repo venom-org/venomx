@@ -113,7 +113,7 @@ pub fn keyEvent(self: *App, k: term.Input.Key) !void {
             App.isBareEscape(k) and
             !self.keyboard.router.pending() and
             !locked(self) and
-            !self.pushes()) if (self.focus) |f| if (self.overlay(f)) |o| if (o.layer == .drawer)
+            true) if (self.focus) |f| if (self.overlay(f)) |o| if (o.layer == .drawer and !self.pushing(o))
         {
             try self.suppress(k.codepoint);
             return self.showGlobal(o, false);

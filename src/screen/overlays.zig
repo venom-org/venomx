@@ -42,6 +42,11 @@ pub const Overlay = struct {
     /// it and shows it only while `shown` (`popup.toggle`, per screen).
     global: bool = false,
     shown: bool = false,
+    /// A shown drawer: the order it was opened in here (0 until counted),
+    /// and whether it is drawn over the panes though the screen is wide
+    /// enough to push (`App.decideDrawers`).
+    seq: u64 = 0,
+    overlaid: bool = false,
     /// The float preset it was opened with (owned), if any.
     preset: ?[]u8 = null,
     /// A session drawer (layer `drawer`, also `global`): its session
@@ -340,6 +345,7 @@ pub fn showGlobal(self: *App, o: *Overlay, show: bool) !void {
         return;
     }
     o.shown = show;
+    if (!show) o.seq = 0;
     self.dirty = true;
     if (show) {
         if (o.back) |b| self.a.free(b);
