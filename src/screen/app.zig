@@ -5166,7 +5166,7 @@ pub const App = struct {
             return edges.sizeTag(buf, p.rect.width, p.rect.height, true);
         const note = p.copyNote(buf);
         if (note.len > 0) return note;
-        if (self.zoomed() == p) return edges.zoomTag(buf, self.tiledCount() -| 1);
+        if (self.zoomed() == p) return edges.zoom_tag;
         if (p.stream.exit != null) {
             var kb: [32]u8 = undefined;
             const k = self.bindKeys(&kb, "close-pane", "");
@@ -5178,12 +5178,12 @@ pub const App = struct {
     }
 
     /// The fill of a border label that is a chip: the focused size in resize
-    /// mode in the signal, the zoom on `bg_bar`; `needs you` is in `warn`.
+    /// mode in the signal, the zoom in the signal too; `needs you` is in `warn`.
     fn borderTagStyle(self: *const App, p: *const PaneView) ?Style {
         const c = self.chrome;
         if (self.resizing() and self.isFocus(p)) return styles.signalFill(self.chrome);
         if (p.copy != null) return null;
-        if (self.zoomed() == p) return c.fill(c.theme.roles.bg_bar, c.theme.roles.fg);
+        if (self.zoomed() == p) return styles.signalFill(self.chrome);
         // Only a tile's label says `needs you`; a float's text is its keys.
         if (self.overlay(p.stream.pane) == null and self.paneNeedsYou(p.stream.pane))
             return c.text(c.theme.roles.warn);
@@ -5193,14 +5193,6 @@ pub const App = struct {
     fn isFocus(self: *const App, p: *const PaneView) bool {
         const f = self.focus orelse return false;
         return std.mem.eql(u8, f, p.stream.pane);
-    }
-
-    /// The active workspace's tiled panes.
-    fn tiledCount(self: *const App) usize {
-        const w = self.activeWorkspace() orelse return 0;
-        var n: usize = 0;
-        for (w.nodes) |node| n += @intFromBool(node.kind == .pane);
-        return n;
     }
 
     // ------------------------------------------------------------ drawing

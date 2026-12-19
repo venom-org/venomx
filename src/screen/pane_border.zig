@@ -426,15 +426,8 @@ pub fn sizeTag(buf: []u8, cols: u16, rows: u16, filled: bool) []const u8 {
     return std.fmt.bufPrint(buf, "{s}{d}×{d}{s}", .{ pad, cols, rows, pad }) catch "";
 }
 
-/// A zoomed pane's tag, a filled label: ` zoomed · n more panes `.
-pub fn zoomTag(buf: []u8, more: usize) []const u8 {
-    if (more == 0) return " zoomed ";
-    return std.fmt.bufPrint(
-        buf,
-        " zoomed · {d} more pane{s} ",
-        .{ more, if (more == 1) "" else "s" },
-    ) catch " zoomed ";
-}
+/// A zoomed pane's tag, a filled label like the size: ` ⤢ zoomed `.
+pub const zoom_tag = " ⤢ zoomed ";
 
 /// The top line's float count: `◰ n floats`, empty with none.
 pub fn floatCount(buf: []u8, n: usize) []const u8 {
@@ -468,9 +461,7 @@ test "resize and zoom tags" {
     var buf: [64]u8 = undefined;
     try std.testing.expectEqualStrings("94×47", sizeTag(&buf, 94, 47, false));
     try std.testing.expectEqualStrings(" 95×47 ", sizeTag(&buf, 95, 47, true));
-    try std.testing.expectEqualStrings(" zoomed · 2 more panes ", zoomTag(&buf, 2));
-    try std.testing.expectEqualStrings(" zoomed · 1 more pane ", zoomTag(&buf, 1));
-    try std.testing.expectEqualStrings(" zoomed ", zoomTag(&buf, 0));
+    try std.testing.expectEqualStrings(" ⤢ zoomed ", zoom_tag);
 }
 
 fn testStyles() Styles {
