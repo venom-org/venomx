@@ -16,6 +16,7 @@ pub const catalogue = @import("catalogue.zig");
 pub const max_entries = 256;
 pub const max_name = 128;
 pub const max_arg = 4096;
+pub const max_icon = 16;
 
 pub const Source = enum { entries, recent, catalogue };
 pub const Layer = enum { tile, float };
@@ -32,6 +33,9 @@ pub const Entry = struct {
     description: ?[]const u8 = null,
     /// More words a query matches.
     keywords: []const []const u8 = &.{},
+    /// The glyph the top line shows for a pane running this app: a few
+    /// characters, no control characters.
+    icon: ?[]const u8 = null,
     /// `focused`, `session`, `home` or a path (absolute, `~` or `~/...`);
     /// default: `launchpad.cwd`.
     cwd: ?[]const u8 = null,
@@ -93,6 +97,7 @@ fn entryValid(e: Entry) bool {
     if (e.float) |x| if (std.mem.indexOfScalar(u8, x, '.') == null or !clean(x)) return false;
     if (e.workspace) |x| if (x.len == 0 or !clean(x)) return false;
     for (e.keywords) |x| if (!clean(x)) return false;
+    if (e.icon) |x| if (!validIcon(x)) return false;
     for (e.env.entries) |x| if (x.name.len == 0 or
         std.mem.indexOfScalar(u8, x.name, '=') != null or
         !clean(x.name) or
@@ -110,6 +115,17 @@ pub fn validName(name: []const u8) bool {
     if (name.len == 0 or name.len > max_name) return false;
     if (!std.unicode.utf8ValidateSlice(name)) return false;
     for (name) |ch| if (ch < 0x20 or ch == 0x7f) return false;
+    return true;
+}
+
+/// An icon is at most `max_icon` bytes of valid UTF-8 with no control
+/// character (C0, DEL or C1), so it cannot carry an escape sequence.
+pub fn validIcon(icon: []const u8) bool {
+    if (icon.len == 0 or icon.len > max_icon) return false;
+    var it = (std.unicode.Utf8View.init(icon) catch return false).iterator();
+    while (it.nextCodepoint()) |cp| {
+        if (cp < 0x20 or (cp >= 0x7f and cp <= 0x9f)) return false;
+    }
     return true;
 }
 
@@ -482,4 +498,19 @@ test "an entry needs exactly one of argv and cmd, and a unique name" {
     const twice = [_]Entry{ .{ .name = "a", .argv = &.{"a"} }, .{ .name = "a", .cmd = "b" } };
     try testing.expect((Config{ .entries = &twice }).failure() != null);
     try testing.expect((Config{ .cwd = "relative" }).failure() != null);
+}
+
+test "an icon is a short run of printable characters" {
+    try testing.expect(validIcon("λ"));
+    try testing.expect(validIcon("\u{f121}"));
+    try testing.expect(!validIcon(""));
+    try testing.expect(!validIcon("\x1b[31mx"));
+    try testing.expect(!validIcon("a\x7f"));
+    try testing.expect(!validIcon("a\u{9b}"));
+    try testing.expect(!validIcon("\xff"));
+    try testing.expect(!validIcon("0123456789abcdefg"));
+    const bad = [_]Entry{.{ .name = "a", .argv = &.{"a"}, .icon = "\x1b" }};
+    try testing.expect((Config{ .entries = &bad }).failure() != null);
+    const good = [_]Entry{.{ .name = "a", .argv = &.{"a"}, .icon = "λ" }};
+    try testing.expect((Config{ .entries = &good }).failure() == null);
 }

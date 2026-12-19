@@ -33,10 +33,17 @@ empty it, or leave `catalogue` out of `launchpad.sources` to turn it off:
 
 ```json
 { "apps": [
-  { "name": "lazygit", "description": "git", "keywords": ["git"] },
+  { "name": "lazygit", "description": "git", "keywords": ["git"], "categories": ["Development"] },
   { "name": "notes", "argv": ["nvim", "~/notes"], "description": "my notes" }
 ] }
 ```
+
+An app may list `categories`, freedesktop category names such as `TextEditor`,
+`Monitor` or `Development`. They choose the glyph the top line shows in front
+of a pane running the app (see [Status line](status-line.md#app-glyphs)), so
+apps on a host without desktop entries still get one. The built-in catalogue
+has them for every app. An entry of `launchpad.entries` can name its own glyph
+with `icon`.
 
 `argv` defaults to the name; an app is listed only when its program is on
 `PATH` and no `launchpad.entries` has its name. A file that does not parse

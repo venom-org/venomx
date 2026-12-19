@@ -1,13 +1,16 @@
 {
   "apps": [
-    { "name": "btop", "description": "system monitor", "keywords": ["top", "processes"] },
-    { "name": "htop", "description": "process viewer", "keywords": ["top", "processes"] },
-    { "name": "k9s", "description": "Kubernetes clusters", "keywords": ["kubernetes"] },
-    { "name": "lazydocker", "description": "Docker containers", "keywords": ["docker"] },
-    { "name": "lazygit", "description": "git", "keywords": ["git"] },
-    { "name": "ncdu", "description": "disk usage", "keywords": ["disk"] },
-    { "name": "nvim", "description": "editor", "keywords": ["vim", "editor"] },
-    { "name": "tig", "description": "git history", "keywords": ["git"] },
-    { "name": "yazi", "description": "file manager", "keywords": ["files"] }
+    { "name": "btop", "description": "system monitor", "keywords": ["top", "processes"], "categories": ["System", "Monitor"] },
+    { "name": "hx", "description": "helix editor", "keywords": ["helix", "editor"], "categories": ["Utility", "TextEditor"] },
+    { "name": "htop", "description": "process viewer", "keywords": ["top", "processes"], "categories": ["System", "Monitor"] },
+    { "name": "k9s", "description": "Kubernetes clusters", "keywords": ["kubernetes"], "categories": ["Development"] },
+    { "name": "lazydocker", "description": "Docker containers", "keywords": ["docker"], "categories": ["Development"] },
+    { "name": "lazygit", "description": "git", "keywords": ["git"], "categories": ["Development", "RevisionControl"] },
+    { "name": "micro", "description": "editor", "keywords": ["editor"], "categories": ["Utility", "TextEditor"] },
+    { "name": "ncdu", "description": "disk usage", "keywords": ["disk"], "categories": ["System", "Filesystem"] },
+    { "name": "nvim", "description": "editor", "keywords": ["vim", "editor"], "categories": ["Utility", "TextEditor"] },
+    { "name": "nvtop", "description": "GPU monitor", "keywords": ["gpu", "top"], "categories": ["System", "Monitor"] },
+    { "name": "tig", "description": "git history", "keywords": ["git"], "categories": ["Development", "RevisionControl"] },
+    { "name": "yazi", "description": "file manager", "keywords": ["files"], "categories": ["Utility", "FileManager"] }
   ]
 }

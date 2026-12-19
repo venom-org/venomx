@@ -63,7 +63,8 @@
         }
       }
     ],
-    "keys_line": true
+    "keys_line": true,
+    "app_glyphs": "unicode"
   },
   "attention": {
     "sticky": false,

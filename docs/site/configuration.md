@@ -120,7 +120,8 @@ one of your own theme files in `themes/` beside the config file. See
 [Keys](#keys) below.
 
 **`status`** lays out the status line: its position, the segments on each
-side, your own segments and the key line. See [Status line](status-line.md).
+side, your own segments, the key line and the glyph before each pane's app
+(`app_glyphs`). See [Status line](status-line.md).
 
 **`floats`** sets the default float geometry and named presets. See
 [Floats](#floats) below.
@@ -464,7 +465,9 @@ server start.
 
 The apps of the launchpad. An entry has a unique `name` and exactly one of
 `argv` (run directly, no shell) or `cmd` (a string run with `/bin/sh -c`).
-It may add `description`, `keywords` (more words a query matches), `cwd`,
+It may add `description`, `keywords` (more words a query matches), `icon` (the
+glyph the top line shows before a pane running this app, up to 16 bytes of
+printable characters), `cwd`,
 `env`, `tags`, `layer` (`tile` or `float`), `float` (a preset), `workspace`
 (a number or name), `on_exit` and `restore`.
 

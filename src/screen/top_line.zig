@@ -174,6 +174,9 @@ const PaneBlock = struct {
     cwd: []const u8,
     process: []const u8,
     focus: bool,
+    /// The glyph of the app in the pane, drawn before the text with a space
+    /// after it; empty for none.
+    glyph: []const u8 = "",
     /// The pane a click on the block focuses; empty for none.
     pane: []const u8 = "",
     /// A float this screen hides (`leader f`): drawn dimmed, after
@@ -191,8 +194,15 @@ fn blocksText(a: std.mem.Allocator, blocks: []const PaneBlock) ![]const u8 {
         const sep = if (blk.cwd.len > 0 and blk.process.len > 0) block_sep else "";
         try line.print(
             a,
-            " {s}{s}{s}{s}",
-            .{ if (blk.hidden) hidden_glyph ++ " " else "", blk.cwd, sep, blk.process },
+            " {s}{s}{s}{s}{s}{s}",
+            .{
+                if (blk.hidden) hidden_glyph ++ " " else "",
+                blk.glyph,
+                if (blk.glyph.len > 0) " " else "",
+                blk.cwd,
+                sep,
+                blk.process,
+            },
         );
         try line.append(a, ' ');
     }
@@ -215,6 +225,7 @@ fn blockWidth(blk: PaneBlock) usize {
     const sep: usize = if (both) text_width.width(block_sep) else 0;
     var w = 2 + text_width.width(blk.cwd) + sep + text_width.width(blk.process);
     if (blk.hidden) w += text_width.width(hidden_glyph) + 1;
+    if (blk.glyph.len > 0) w += text_width.width(blk.glyph) + 1;
     return w;
 }
 
@@ -688,7 +699,7 @@ fn drawPanes(self: *const App, surface: *Surface, at: u16, y: u16, text: []const
         const parts = [_]struct { []const u8, Style }{ .{ " ", st }, .{
             if (blk.hidden) hidden_glyph ++ " " else "",
             st,
-        }, .{ blk.cwd, st }, .{ sep, st }, .{ blk.process, bold }, .{ " ", st } };
+        }, .{ blk.glyph, st }, .{ if (blk.glyph.len > 0) " " else "", st }, .{ blk.cwd, st }, .{ sep, st }, .{ blk.process, bold }, .{ " ", st } };
         for (parts) |part| if (part[0].len > 0) {
             if (x >= right) break;
             const w = cellsU16(part[0]);
@@ -969,6 +980,26 @@ fn paneBlock(self: *const App, a: std.mem.Allocator, p: *const PaneView) !PaneBl
     return .{ .cwd = cwd, .process = proc, .focus = is_focus };
 }
 
+/// The program a pane runs, for its app glyph: the server's sampled
+/// foreground process, else the pane's spawn `argv[0]`, else the first
+/// word of the active command line.
+fn programOf(self: *const App, p: *const PaneView) []const u8 {
+    const info = self.shared.pane(p.stream.pane) orelse return "";
+    if (info.process) |x| if (x.len > 0) return x;
+    if (info.argv0) |x| if (x.len > 0) return x;
+    const line = info.cmdline orelse return "";
+    return std.mem.sliceTo(std.mem.trimStart(u8, line, " \t"), ' ');
+}
+
+/// The glyph before a pane's block (`app_glyph.zig`); empty for none. A
+/// host that cannot draw the plain symbols (a non-UTF-8 locale or the Linux
+/// console) gets none in `unicode` mode.
+fn glyphOf(self: *const App, a: std.mem.Allocator, p: *const PaneView) ![]const u8 {
+    const mode = self.shared.status.app_glyphs;
+    if (mode == .unicode and !self.support.heavy) return "";
+    return try self.app_glyphs.resolve(a, mode, programOf(self, p)) orelse "";
+}
+
 /// The pane blocks' text, as wide as `drawPanes` draws them, and
 /// `pane_blocks` for it. With `fold`, the focused pane's block (else the
 /// first) and a `+n` block for the rest.
@@ -1017,6 +1048,8 @@ fn panesText(self: *App, a: std.mem.Allocator, fold: bool) ![]const u8 {
         .focus = if (barFocus(self)) |id| std.mem.eql(u8, id, p.stream.pane) else false,
         .pane = p.stream.pane,
     } else try titleBlock(self, a, p);
+
+    for (listed, blocks) |p, *blk| blk.glyph = try glyphOf(self, a, p);
 
     self.top_line.pane_blocks = if (fold) try foldBlocks(a, all) else all;
     return blocksText(a, self.top_line.pane_blocks);

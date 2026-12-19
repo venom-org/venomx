@@ -2,7 +2,8 @@
 //! program is on PATH and no config entry has their name, so a first run
 //! is not empty. It is data, not code: a strict JSON file
 //!
-//!     { "apps": [ { "name": "lazygit", "description": "git", "keywords": ["git"] },
+//!     { "apps": [ { "name": "lazygit", "description": "git", "keywords": ["git"],
+//!                   "categories": ["Development"] },
 //!                 { "name": "notes", "argv": ["nvim", "~/notes"] } ] }
 //!
 //! (`argv` defaults to the name). The first file found is the catalogue,
@@ -34,6 +35,9 @@ pub const App = struct {
     argv: ?[]const []const u8 = null,
     description: ?[]const u8 = null,
     keywords: []const []const u8 = &.{},
+    /// Freedesktop category names (`TextEditor`, `Monitor`, ...): they
+    /// choose the app's glyph in the top line.
+    categories: []const []const u8 = &.{},
 
     pub fn command(self: *const App) []const []const u8 {
         return self.argv orelse (&self.name)[0..1];
@@ -68,6 +72,7 @@ fn valid(x: *const App, before: []const App) bool {
     if (!launchpad.validName(x.name) or !launchpad.validArgv(x.command())) return false;
     if (x.description) |d| if (!launchpad.clean(d)) return false;
     for (x.keywords) |k| if (!launchpad.clean(k)) return false;
+    for (x.categories) |k| if (k.len == 0 or k.len > 64 or !launchpad.clean(k)) return false;
     for (before) |o| if (std.mem.eql(u8, o.name, x.name)) return false;
     return true;
 }
@@ -184,4 +189,19 @@ test "the first file found replaces the catalogue, and an empty one empties it" 
     );
 
     try testing.expect((try loadFrom(a, &.{user})) == .failure);
+}
+
+test "categories are read, checked and carried by every built-in app" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ((try loadFrom(a, &.{})).ok) |x| try testing.expect(x.categories.len > 0);
+
+    var why: []const u8 = "";
+    const apps = try parse(a, "{ \"apps\": [ { \"name\": \"x\", \"categories\": [\"Monitor\"] } ] }", &why);
+    try testing.expectEqualStrings("Monitor", apps[0].categories[0]);
+    try testing.expectError(
+        error.InvalidCatalogue,
+        parse(a, "{ \"apps\": [ { \"name\": \"x\", \"categories\": [\"\"] } ] }", &why),
+    );
 }
