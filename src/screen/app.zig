@@ -5142,24 +5142,35 @@ pub const App = struct {
         return buf[0..n];
     }
 
-    /// The right of a pane's top border: its size in resize mode, copy
-    /// mode's state while it is on, the zoom, else the app-set note.
+    /// The right label of a tile's top border, the first that applies: the
+    /// focused tile's size in resize mode, copy mode's position, the zoom,
+    /// an exited tile's close key, `needs you`, the pane's `note` tag, the
+    /// cwd its program reported.
     fn borderTag(self: *const App, buf: []u8, p: *const PaneView) []const u8 {
-        if (self.resizing())
-            return edges.sizeTag(buf, p.rect.width, p.rect.height, self.isFocus(p));
+        if (self.resizing() and self.isFocus(p))
+            return edges.sizeTag(buf, p.rect.width, p.rect.height, true);
         const note = p.copyNote(buf);
         if (note.len > 0) return note;
         if (self.zoomed() == p) return edges.zoomTag(buf, self.tiledCount() -| 1);
-        return self.noteOf(p);
+        if (p.stream.exit != null) {
+            var kb: [32]u8 = undefined;
+            const k = self.bindKeys(&kb, "close-pane", "");
+            if (k.len > 0) return std.fmt.bufPrint(buf, "{s} close", .{k}) catch "";
+        } else if (self.paneNeedsYou(p.stream.pane)) return "needs you";
+        if (self.shared.pane(p.stream.pane)) |info| if (info.tags.get("note")) |n|
+            if (n.len > 0) return n;
+        return "";
     }
 
-    /// The fill of a border tag that is a label: the focused size in resize
-    /// mode in the signal, the zoom on `bg_bar`.
+    /// The fill of a border label that is a chip: the focused size in resize
+    /// mode in the signal, the zoom on `bg_bar`; `needs you` is in `warn`.
     fn borderTagStyle(self: *const App, p: *const PaneView) ?Style {
         const c = self.chrome;
-        if (self.resizing()) return if (self.isFocus(p)) styles.signalFill(self.chrome) else null;
-        if (p.copy == null and self.zoomed() == p)
-            return c.fill(c.theme.roles.bg_bar, c.theme.roles.fg);
+        if (self.resizing() and self.isFocus(p)) return styles.signalFill(self.chrome);
+        if (p.copy != null) return null;
+        if (self.zoomed() == p) return c.fill(c.theme.roles.bg_bar, c.theme.roles.fg);
+        if (p.stream.exit == null and self.paneNeedsYou(p.stream.pane))
+            return c.text(c.theme.roles.warn);
         return null;
     }
 
@@ -5734,13 +5745,7 @@ pub const App = struct {
     /// `▲`, done `●`, error `✕`; by summary priority), then the exit
     /// of its last OSC 133 command (`●` or `✕`). A pane with no report is
     /// idle `○`: the mark always stays.
-    /// A pane's `mark` tag (with `mark_color`) replaces all of that.
     pub fn paneMark(self: *const App, p: *const PaneView) edges.Mark {
-        if (self.shared.pane(p.stream.pane)) |info| if (tagMark(
-            self.chrome,
-            info.tags.get("mark"),
-            info.tags.get("mark_color"),
-        )) |m| return m;
         const m = self.chrome.statusMark(self.paneStatus(p));
         return .{ .glyph = m.glyph, .style = m.style };
     }
@@ -5850,11 +5855,29 @@ pub const App = struct {
         return pane_name.name(serverParts(info));
     }
 
-    /// The right of a pane's top border: its app-set `note` tag, else its
+    /// The right of a float's top border: its app-set `note` tag, else its
     /// `group` tag, else empty.
     fn noteOf(self: *const App, p: *const PaneView) []const u8 {
         const info = self.shared.pane(p.stream.pane) orelse return "";
         if (info.tags.get("note")) |n| if (n.len > 0) return n;
+        return info.tags.get("group") orelse "";
+    }
+
+    /// A pane's own glyph after its name (tags `mark` and `mark_color`).
+    fn markTagOf(self: *const App, p: *const PaneView) ?edges.Mark {
+        const info = self.shared.pane(p.stream.pane) orelse return null;
+        return tagMark(self.chrome, info.tags.get("mark"), info.tags.get("mark_color"));
+    }
+
+    /// The muted detail after a tile's name: `exited <code>` or `killed
+    /// <signal>` once its process ended, else its `group` tag. Written to `buf`
+    /// or borrowed from the pane's tags.
+    fn detailOf(self: *const App, buf: []u8, p: *const PaneView) []const u8 {
+        if (p.stream.exit) |e| return switch (e) {
+            .code => |c| std.fmt.bufPrint(buf, "exited {d}", .{c}) catch "exited",
+            .signal => |sig| std.fmt.bufPrint(buf, "killed {s}", .{sig}) catch "killed",
+        };
+        const info = self.shared.pane(p.stream.pane) orelse return "";
         return info.tags.get("group") orelse "";
     }
 
@@ -5872,7 +5895,16 @@ pub const App = struct {
         var buf: [160]u8 = undefined;
         h.update(self.borderTag(&buf, p));
         h.update("\x00");
+        h.update(self.detailOf(&buf, p));
+        h.update("\x00");
         h.update(pwdOf(p) orelse "");
+        h.update(&.{
+            @intFromBool(self.paneNeedsYou(p.stream.pane)),
+            @intFromBool(p.stream.exit != null),
+            @intFromBool(self.isFocus(p)),
+            @backingInt(self.level(p.stream.pane)),
+        });
+        h.update(self.paneMark(p).glyph);
         if (self.shared.pane(p.stream.pane)) |info| {
             h.update("\x00");
             h.update(info.tags.get("mark") orelse "");
@@ -5885,9 +5917,9 @@ pub const App = struct {
         return h.final();
     }
 
-    /// The dim detail after the title: the cwd the pane reported by OSC 7,
-    /// else empty. Copied into `al`.
-    fn detailOf(self: *const App, al: std.mem.Allocator, p: *const PaneView) ![]const u8 {
+    /// The cwd the pane reported by OSC 7, shortened; empty when unset.
+    /// Copied into `al`.
+    fn cwdOf(self: *const App, al: std.mem.Allocator, p: *const PaneView) ![]const u8 {
         return pane_text.rightPart(al, pwdOf(p), self.home, self.local_host);
     }
 
@@ -5920,39 +5952,44 @@ pub const App = struct {
     }
 
     fn borderLine(self: *const App, al: std.mem.Allocator, p: *PaneView) !edges.Line {
-        const title = self.borderTitle(p);
-        var tag_buf: [160]u8 = undefined;
         p.drawn_title = self.lineKey(p);
         p.has_title_line = true;
-        const is_focus = if (self.focus) |f| std.mem.eql(u8, f, p.stream.pane) else false;
+        var tag_buf: [160]u8 = undefined;
+        var tag = self.borderTag(&tag_buf, p);
+        if (tag.len == 0) tag = try self.cwdOf(al, p);
+        var detail_buf: [64]u8 = undefined;
         return .{
             .rect = p.shown(),
-            .title = title,
-            .detail = try self.detailOf(al, p),
-            .tag = try al.dupe(u8, self.borderTag(&tag_buf, p)),
+            .title = self.borderTitle(p),
+            .detail = try al.dupe(u8, self.detailOf(&detail_buf, p)),
+            .tag = try al.dupe(u8, tag),
             .mark = self.paneMark(p),
-            .look = if (is_focus)
+            .mark_tag = self.markTagOf(p),
+            // Focus wins over attention on the frame.
+            .look = if (self.isFocus(p))
                 .focus
-            else if (self.level(p.stream.pane) == .urgent)
-                .urgent
+            else if (p.stream.exit == null and self.paneNeedsYou(p.stream.pane))
+                .needs
             else
                 .rule,
             .tag_style = self.borderTagStyle(p),
         };
     }
 
-    /// Hairlines in `border`; the focused pane's border and title in the
-    /// session's signal.
+    /// Hairlines in `border`; the focused pane's border and name in the
+    /// session's signal, a tile that needs you in `warn`.
     fn borderStyles(self: *const App) edges.Styles {
         const c = self.chrome;
-        var title_focus = c.focusedBorder();
-        title_focus.bold = true;
+        var name = c.text(c.theme.roles.fg);
+        name.bold = true;
+        var name_focus = c.focusedBorder();
+        name_focus.bold = true;
         return .{
             .rule = c.inactiveBorder(),
-            .urgent = c.text(c.theme.roles.warn),
+            .needs = c.text(c.theme.roles.warn),
             .focus = c.focusedBorder(),
-            .title = c.text(c.theme.roles.fg_dim),
-            .title_focus = title_focus,
+            .title = name,
+            .title_focus = name_focus,
             .detail = c.mutedText(),
             .tag = c.mutedText(),
         };
@@ -5978,10 +6015,8 @@ pub const App = struct {
             .styles = self.borderStyles(),
             // A theme with light focus borders draws them as a terminal
             // without heavy lines would.
-            .support = .{
-                .heavy = self.support.heavy and self.look.focus_border == .heavy,
-                .fang = self.support.fang,
-            },
+            .heavy = self.support.heavy and self.look.focus_border == .heavy,
+            .ascii = !self.support.heavy,
         });
     }
 

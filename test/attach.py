@@ -177,7 +177,7 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
         rows = a.screen().split('\n')
         # The taskbar lists the pane by its border title.
         assert rows[0].startswith('   work ◤  1 ◤  sh '), rows
-        assert rows[2].strip().startswith('┏━ sh '), rows
+        assert rows[2].strip().startswith('┏━ ○ sh '), rows
         assert any('done-400' in line for line in rows[ROWS - 6:]), rows
         # At the root map with nothing open there is no key line.
         assert not any('ctrl+b menu' in line for line in rows), rows
@@ -194,9 +194,9 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
         # value out of range is refused.
         assert cli('config', 'set', '--key=layout.gaps.outer.cols', '--value=17', code=2)['error']['code'].startswith('invalid_params')
         cli('config', 'set', '--key=layout.gaps.outer.cols', '--value=0')
-        until(lambda: all(x.screen().split('\n')[2].startswith('┏━ sh ') for x in (a, b)), 'frames at the left edge')
+        until(lambda: all(x.screen().split('\n')[2].startswith('┏━ ○ sh ') for x in (a, b)), 'frames at the left edge')
         cli('config', 'set', '--key=layout.gaps.outer.cols', '--value=2')
-        until(lambda: all(x.screen().split('\n')[2].startswith('  ┏━ sh ') for x in (a, b)), 'default gaps again')
+        until(lambda: all(x.screen().split('\n')[2].startswith('  ┏━ ○ sh ') for x in (a, b)), 'default gaps again')
         print('ok layout.gaps is hot and checked')
         # A command that sets no title shows by its
         # sampled process name in the pane's border, and the shell's name after it exits.
@@ -221,7 +221,7 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
             c.shows('● e2e segment')
             # The workspace with the pane is marked; the pane's mark is in its border.
             until(lambda: re.search(r'◤  1 ▲ ', c.screen().split('\n')[0]), 'workspace marked for attention')
-            until(lambda: re.search(r'┏━ sh ▲ ', c.screen().split('\n')[2]), 'lone pane with its mark in its border')
+            until(lambda: re.search(r'┏━ ▲ sh ', c.screen().split('\n')[2]), 'lone pane with its mark in its border')
             assert 'warn' not in ''.join(c.screen().split('\n')[1:]), c.screen()
             assert 'gone with conn' not in c.screen()
         cli('status', 'clear', '--id=user.e2e')
@@ -270,7 +270,7 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
             if p['pane'] == pane:
                 assert p.get('argv0') == 'sh', p
         # The title line has no pane ID.
-        until(lambda: all(re.search('[┏┌][━─] sh ', x.screen().split('\n')[2]) for x in (a2, b)), 'title line shows argv0')
+        until(lambda: all(re.search('[┏┌][━─] [○◆▲●✕] sh ', x.screen().split('\n')[2]) for x in (a2, b)), 'title line shows argv0')
         # A binding is a schema verb: split again from inside the client.
         b.type(PREFIX + b'-')
         until(lambda: len([n for n in cli('workspace', 'get', '--workspace=w0')['nodes'] if n['kind'] == 'pane']) == 3, 'binding split')

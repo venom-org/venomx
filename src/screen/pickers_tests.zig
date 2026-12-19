@@ -625,16 +625,15 @@ test "resize mode tags each pane with its size; resize mode and lock change no p
     const r0 = p0.rect;
     const r1 = p1.rect;
     const frames = p0.stream.outbox.items.len;
-    // Resize mode: each pane's size on its border.
+    // Resize mode: the focused pane's size, as a chip on its border.
     _ = try c.app.feedInput("\x02r");
     {
         const s = try c.drawn();
         defer a.free(s);
         var buf: [32]u8 = undefined;
-        for ([_]@TypeOf(r0){ r0, r1 }) |r| {
-            const tag = pane_border.sizeTag(&buf, r.width, r.height, false);
-            try expect(std.mem.indexOf(u8, s, tag) != null);
-        }
+        const focused = if (std.mem.eql(u8, c.app.focus.?, "p0")) r0 else r1;
+        const tag = pane_border.sizeTag(&buf, focused.width, focused.height, true);
+        try expect(std.mem.indexOf(u8, s, tag) != null);
     }
 
     _ = try c.app.feedInput("\x1b");
