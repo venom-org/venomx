@@ -1890,6 +1890,7 @@ pub const App = struct {
     /// notification expires, or the leader popup comes up or goes away.
     pub fn tick(self: *App) void {
         self.hold.tick(self.holdNow());
+        if (self.app_glyphs.tick()) self.dirty = true;
 
         if (self.focused()) |p| p.timed_gen = p.hold_gen;
         if (self.keyboard.router.tick(self.now())) self.dirty = true;

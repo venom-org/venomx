@@ -56,6 +56,9 @@ def sandbox(root, isolation=False, runtime=False, **extra):
         XDG_CONFIG_HOME=str(root / 'cfg'),
         XDG_CONFIG_DIRS=str(root / 'cfg' / 'xdg'),
         XDG_STATE_HOME=str(root / 'state'),
+        # No desktop entries from the host: a test that needs some makes its own.
+        XDG_DATA_HOME=str(root / 'data'),
+        XDG_DATA_DIRS=str(root / 'data' / 'dirs'),
     )
     if runtime:
         (root / 'run').mkdir(exist_ok=True, mode=0o700)

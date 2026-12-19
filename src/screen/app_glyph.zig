@@ -35,6 +35,26 @@ pub const AppGlyphs = struct {
     catalogue: []const catalogue.App = &.{},
     entries_arena: ?std.heap.ArenaAllocator = null,
     entries: []const model.Entry = &.{},
+    /// Where `load` reads from, set by `later`; null once loaded.
+    pending: ?struct { io: std.Io, environ: std.process.Environ } = null,
+    ticks: u8 = 0,
+
+    /// Asks for `load` to run from `tick`, after the screen's first frame, so
+    /// the scan never delays an attach.
+    pub fn later(self: *AppGlyphs, io: std.Io, environ: std.process.Environ) void {
+        self.pending = .{ .io = io, .environ = environ };
+    }
+
+    /// Called once per screen turn: loads what `later` asked for on the
+    /// second turn. True when something was loaded (the top line may change).
+    pub fn tick(self: *AppGlyphs) bool {
+        const p = self.pending orelse return false;
+        self.ticks +|= 1;
+        if (self.ticks < 2) return false;
+        self.pending = null;
+        self.load(p.io, p.environ) catch |err| std.log.warn("app glyphs: {s}", .{@errorName(err)});
+        return true;
+    }
 
     pub fn deinit(self: *AppGlyphs) void {
         if (self.desktop) |*d| d.deinit();
@@ -56,16 +76,25 @@ pub const AppGlyphs = struct {
             .uid = 0,
         }) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            else => return,
+            else => {
+                std.log.warn("app glyphs: data dirs: {s}", .{@errorName(err)});
+                return;
+            },
         };
         defer xdg.freePaths(self.gpa, dirs);
-        try self.setDesktop(io, dirs);
+        // A desktop scan that fails keeps the catalogue working.
+        self.setDesktop(io, dirs) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            std.log.warn("app glyphs: desktop entries: {s}", .{@errorName(err)});
+        };
 
         var arena = std.heap.ArenaAllocator.init(self.gpa);
         errdefer arena.deinit();
-        const loaded = catalogue.load(arena.allocator(), environ) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            else => return,
+        const loaded = catalogue.load(arena.allocator(), environ) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            std.log.warn("app glyphs: catalogue: {s}", .{@errorName(err)});
+            arena.deinit();
+            return;
         };
         switch (loaded) {
             .ok => |apps| {
@@ -73,7 +102,10 @@ pub const AppGlyphs = struct {
                 self.catalogue_arena = arena;
                 self.catalogue = apps;
             },
-            .failure => arena.deinit(),
+            .failure => |why| {
+                std.log.warn("app glyphs: catalogue: {s}", .{why});
+                arena.deinit();
+            },
         }
     }
 
