@@ -106,7 +106,8 @@ pub fn draw(surface: *Surface, in: Input) !void {
     const label_need = if (label_w > 0) label_w + 2 else 0;
     const show_label = label_w > 0 and
         (name_w + label_need <= room or (in.keep_label and label_need < room));
-    const name_room = if (show_label) room - label_need else room;
+    // One pad cell stays between the name and the edge line or screen edge.
+    const name_room = if (show_label) room - label_need else room -| 1;
     const ell = if (in.ascii) "..." else "…";
     const name_style = on(if (focus) in.styles.title_focus else in.styles.title, in.bar);
     if (name_w <= name_room) {
@@ -171,7 +172,8 @@ test "the strip has the slot glyph, the state mark and the name at the left, the
 
 test "a narrow strip drops the side label before it cuts the name" {
     try expectStrip(testInput(20, true, "files", "left drawer"), " ◧ ○ files         │");
-    try expectStrip(testInput(12, true, "longname", "left drawer"), " ◧ ○ longn…│");
+    try expectStrip(testInput(12, true, "longname", "left drawer"), " ◧ ○ long… │");
+    try expectStrip(testInput(12, false, "longname", "right drawer"), "│ ◨ ○ long…");
 }
 
 test "needs you stays while the name is cut" {

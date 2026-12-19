@@ -2409,6 +2409,14 @@ pub const App = struct {
         try self.onGround(surface, .{ .x = x + w - 1, .y = y, .width = 1, .height = h });
     }
 
+    /// The rows of a pushing drawer's pane that the key line covers.
+    fn drawerLift(self: *const App, r: Rect) u16 {
+        const key = self.keyLineRow() orelse return 0;
+        const lower = r.y +| r.height;
+        if (lower <= key) return 0;
+        return @min(lower - key, r.height -| 1);
+    }
+
     /// How many rows a tile's lower frame line is drawn above the bottom of
     /// its rectangle, so that one gap row stays between it and the key line
     /// (none when there is no outer gap). The panes are not resized: the
@@ -2529,7 +2537,7 @@ pub const App = struct {
         return float_geometry.drawerCols(want, d.min_width, d.max_width, most);
     }
 
-    /// The columns that put drawer `o`'s inner frame line under column `x`,
+    /// The columns that put drawer `o`'s edge line under column `x`,
     /// clamped as `drawerCols` clamps.
     pub fn drawerColsAt(self: *const App, o: *const Overlay, x: i16) u16 {
         const full = self.fullArea();
@@ -2646,8 +2654,14 @@ pub const App = struct {
             const tiled = for (leaves) |leaf| {
                 if (std.mem.eql(u8, leaf.pane, p.stream.pane)) break z == null or z.? == p;
             } else false;
+            // A pushing drawer keeps its full height, so its program is not
+            // resized for the key line; the line covers its last rows.
+            const pushed = if (self.overlay(p.stream.pane)) |o| o.layer == .drawer and o.shown and
+                self.pushes() else false;
             p.setLift(if (tiled and self.overlay(p.stream.pane) == null)
                 self.frameLift(p.rect)
+            else if (pushed)
+                self.drawerLift(p.rect)
             else
                 0);
         }
@@ -2663,6 +2677,8 @@ pub const App = struct {
         else
             float_geometry.rect(float_place.shownGeometry(self, o), self.overlayArea(o));
         const y = line orelse return r;
+        // A pushing drawer keeps its size (`drawerLift`).
+        if (drawer and self.pushes()) return r;
         var out = float_geometry.clearOfLine(r, y, self.paneArea().y, drawer);
         // A drawer cut above the line keeps its strip and edge line.
         if (drawer) out.inner = drawer_panel.inside(out.outer, o.drawer.?.slot == .left);
@@ -6064,8 +6080,13 @@ pub const App = struct {
         const own = if (o.geometry.title.len > 0) o.geometry.title else self.serverName(o.pane);
         var nbuf: [256]u8 = undefined;
         const bar = self.chrome.statusBar();
+        // The panel ends above the key line, whose row is drawn over it.
+        var outer = o.outer;
+        if (self.keyLineRow()) |y| if (outer.y < y and outer.y + outer.height > y) {
+            outer.height = y - outer.y;
+        };
         try drawer_panel.draw(surface, .{
-            .outer = o.outer,
+            .outer = outer,
             .left = left,
             .name = edges.clean(&nbuf, own),
             .label = if (needs) "needs you" else if (left) "left drawer" else "right drawer",

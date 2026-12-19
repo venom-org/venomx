@@ -2167,6 +2167,28 @@ test "a right drawer over the panes is docked at the right edge with the moat on
     try expect(std.mem.indexOf(u8, shot.row(&buf, 50, y - 1, 30), "needs you") != null);
 }
 
+test "a pushing drawer keeps its pane size while the key line shows, and its panel ends above the line" {
+    var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 120, .rows = 32 } });
+    defer scene.deinit();
+    const d = scene.d;
+    const wide = &scene.screen;
+    const drawer = try setLeftDrawer(d);
+    defer a.free(drawer);
+    try wide.sync(d);
+    try wide.app.run(.{ .local = .focus_left });
+    const before = wide.app.pane(drawer).?.rect;
+    try expect(wide.app.keyLineRow() == null);
+    _ = try wide.app.feedInput("\x02Q");
+    const key = wide.app.keyLineRow().?;
+    try expectEqual(before, wide.app.pane(drawer).?.rect);
+    var shot = try Shot.init(wide);
+    defer shot.deinit();
+    const o = wide.app.sessionDrawer(.left).?;
+    const edge_x = wide.app.drawerGutter(o).?;
+    try expectEqualStrings("┃", shot.cell(edge_x, key - 1).text);
+    try expect(!std.mem.eql(u8, "┃", shot.cell(edge_x, key).text));
+}
+
 test "a drawer over the panes ends above the key line" {
     var scene = try harness.Scene.initWith(.{ .size = .{ .cols = 80, .rows = 24 } });
     defer scene.deinit();
