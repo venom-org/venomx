@@ -2624,8 +2624,9 @@ test "dragging the gap between two tiles moves the divider one press per cell" {
     try mouseAt(c, "32", 'M', frame_x + 4, y);
     try mouseAt(c, "0", 'm', frame_x + 4, y);
     try expect(c.app.split_drag == null);
-    try expectEqual(@as(usize, 3), c.app.presses.items.len);
-    for (0..3) |_| try harness.answerFirst(d, &d.owner, &c.app);
+    // One request for each motion event, with the cells it moved.
+    try expectEqual(@as(usize, 2), c.app.presses.items.len);
+    for (0..2) |_| try harness.answerFirst(d, &d.owner, &c.app);
     try c.sync(d);
     try expectEqual(left.width + 3, c.app.pane("p0").?.rect.width);
 
@@ -2633,9 +2634,38 @@ test "dragging the gap between two tiles moves the divider one press per cell" {
     try mouseAt(c, "0", 'M', frame_x + 4, y);
     try mouseAt(c, "32", 'M', frame_x + 1, y);
     try mouseAt(c, "0", 'm', frame_x + 1, y);
-    for (0..3) |_| try harness.answerFirst(d, &d.owner, &c.app);
+    try harness.answerFirst(d, &d.owner, &c.app);
     try c.sync(d);
     try expectEqual(left.width, c.app.pane("p0").?.rect.width);
+}
+
+test "a float over a gap takes the press, and no split is dragged" {
+    var scene = try harness.Scene.initWith(.{
+        .size = .{ .cols = 163, .rows = 26 },
+        .topology = resizeTopology,
+    });
+    defer scene.deinit();
+    const d = scene.d;
+    const c = &scene.screen;
+    d.product.gaps = .{};
+    c.app.gaps = .{};
+    try d.ok(
+        &d.owner,
+        "pane.float",
+        "{\"workspace\":\"w0\",\"argv\":[\"true\"],\"width\":\"30\",\"height\":\"8\"," ++
+            "\"anchor\":\"center\"}",
+    );
+    try c.sync(d);
+    try c.app.place();
+    const left = c.app.pane("p0").?.rect;
+    const gap_x = left.x + left.width + 1;
+    const y = left.y + left.height / 2;
+    const o = c.app.overlays.list.items[0];
+    try expect(o.outer.contains(gap_x, y));
+    try mouseAt(c, "0", 'M', gap_x, y);
+    try expect(c.app.split_drag == null);
+    try mouseAt(c, "0", 'm', gap_x, y);
+    try expectEqual(@as(usize, 0), c.app.presses.items.len);
 }
 
 test "a refused press among queued ones leaves the next presses moving, with no double count" {

@@ -32,6 +32,10 @@ that turned on focus reports (mode 1004) hears `CSI I` and `CSI O` as that
 changes. `pane open` without a pane of its own opens on the screen whose host
 terminal has focus.
 
+Each screen draws every tile of its workspace as its own framed box, with
+gaps between the boxes and around them ([`layout.gaps`](configuration.md)).
+A pane's size is the inside of its frame.
+
 ## Putting a workspace on a screen
 
 The server decides what each screen shows. Put a workspace of its session on

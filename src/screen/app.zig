@@ -3659,7 +3659,8 @@ pub const App = struct {
 
     /// One press of a resize key on tiled pane `p`: `pane.resize` by the PTY
     /// cells that move its divider one cell of this screen's viewport.
-    pub fn resizePress(self: *App, p: []const u8, v: Verb) !void {
+    /// `screen_cells` presses at once (a drag) send one request with their summed cells.
+    pub fn resizePress(self: *App, p: []const u8, v: Verb, screen_cells: u32) !void {
         const direction: []const u8 = switch (v) {
             .resize_left => "left",
             .resize_down => "down",
@@ -3667,7 +3668,7 @@ pub const App = struct {
             else => "right",
         };
         const id = self.next_request;
-        const cells = try self.pressCells(p, v, id);
+        const cells = try self.pressCells(p, v, id, screen_cells);
         errdefer self.dropPress(id);
         try self.request(v.wire(), .{ .pane = p, .direction = direction, .cells = cells });
     }
@@ -3698,7 +3699,7 @@ pub const App = struct {
                     if (o.layer == .drawer) return drawer_resize.key(self, o, v);
                     return float_place.resizeFloat(self, o, v);
                 };
-                try self.resizePress(p, v);
+                try self.resizePress(p, v, 1);
             },
             .close_pane => {
                 const p = self.focus orelse return self.say("no pane to close", .{});
@@ -3808,7 +3809,7 @@ pub const App = struct {
     /// workspace's with this screen's unanswered presses laid on it, so a press
     /// sent before the last one's `layout_changed` still moves.
     /// Records the press as `id` when it moves anything.
-    fn pressCells(self: *App, pane_id: []const u8, v: Verb, id: i64) !u32 {
+    fn pressCells(self: *App, pane_id: []const u8, v: Verb, id: i64, count: u32) !u32 {
         if (self.target == .pane) return 1;
         const w = self.activeWorkspace() orelse return 1;
         const sizes: ViewSizes = .{ .app = self };
@@ -3823,7 +3824,7 @@ pub const App = struct {
             tree[m.split].ratio = m.ratio;
         }
 
-        const cells = try geometry.pressCells(
+        const cells = (try geometry.pressCells(
             self.a,
             tree,
             pane_id,
@@ -3831,7 +3832,7 @@ pub const App = struct {
             sign,
             self.tiledArea(),
             sizes,
-        );
+        )) *| count;
 
         const delta = sign * @as(i64, cells);
         if (layout.moveDivider(tree, pane_id, axis, delta, sizes) == null) return cells;

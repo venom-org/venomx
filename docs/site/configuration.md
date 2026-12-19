@@ -131,6 +131,11 @@ every side-by-side split and 2 rows off every stacked one, and 6 columns and
 `pane resize` counts the gaps between the panes it moves, as the screen
 draws them. The settings popup shows the four values under *appearance*.
 
+With the mouse, a left drag on the gap between two tiles moves the divider
+of that split, as the resize keys do; with an inner gap of 0 the shared line
+between the two frames is the grip. The frame lines belong to the tiles, and
+a float, popup or drawer over a gap takes the click.
+
 **`keys`** holds `mod`, the leader, the menu delay and your key maps. See
 [Keys](#keys) below.
 

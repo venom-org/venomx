@@ -55,6 +55,13 @@ pub fn grab(self: *App, m: term.Input.Mouse) !bool {
         m.x < 0 or
         m.y < 0) return false;
     const w = self.activeWorkspace() orelse return false;
+    // A float, popup or drawer over the gap takes the click.
+    {
+        var arena = std.heap.ArenaAllocator.init(self.a);
+        defer arena.deinit();
+        const order = try self.overlayOrder(arena.allocator());
+        for (order) |o| if (o.outer.contains(m.x, m.y)) return false;
+    }
     var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.gaps);
     defer l.deinit(self.a);
     for (l.separators.items) |sep| {
@@ -84,7 +91,7 @@ pub fn dragTo(self: *App, m: term.Input.Mouse) !void {
     };
     d.last = at;
     self.split_drag = d;
-    for (0..@abs(steps)) |_| try self.resizePress(pane, verb);
+    if (steps != 0) try self.resizePress(pane, verb, @abs(steps));
 }
 
 /// The release.

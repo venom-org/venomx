@@ -141,7 +141,10 @@ terminal), `"off"` draws none. Where the terminal cannot draw the plain symbols
 
 ## Pane borders
 
-Each tiled pane has a border. Its top line holds the pane's title (its `title`
+Each tiled pane is its own framed box, with the empty space of the
+[`layout.gaps`](configuration.md) between the boxes and around them; the
+frame is drawn on the cells around the pane, so it never covers what the
+program draws. A frame's top line holds the pane's title (its `title`
 tag when set, else what runs in it) and its cwd on the left, and on the right
 the pane's `note` tag (set by an app with `pane.tag`), else its `group` tag.
 The focused pane's border and title are in the session's signal colour. The
