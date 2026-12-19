@@ -5724,22 +5724,39 @@ pub const App = struct {
                 look.edge.fg = c.color(c.theme.roles.warn);
             var muted = c.mutedText();
             muted.bg = look.ground.bg;
-            if (self.borderTagStyle(p)) |st| look.right = st;
+            var mark = self.paneMark(p);
+            mark.style.bg = look.ground.bg;
             var nbuf: [256]u8 = undefined;
             const name = edges.clean(&nbuf, self.frameTitle(o, p));
             var dbuf: [64]u8 = undefined;
             var tbuf: [160]u8 = undefined;
-            var mark = self.paneMark(p);
-            mark.style.bg = look.ground.bg;
-            const parts = [_]surface_frame.Part{
-                .{ .text = mark.glyph, .style = mark.style },
-                .{ .text = " ", .style = look.name },
-                .{ .text = name, .style = look.name },
-                .{ .text = " · ", .style = muted },
-                .{ .text = self.floatDetail(&dbuf, p, i, n), .style = muted },
-            };
             try self.drawMoat(surface, r);
-            try surface_frame.drawParts(surface, r, look, &parts, self.floatTag(&tbuf, p));
+            try surface.clear(r.region(), look.ground);
+            try surface_frame.border(surface, r, look.border, look.edge);
+            // The title is a tile's, fitted as a tile's: the detail goes
+            // first, then the name, and the right label last.
+            try edges.title(surface, .{
+                .lines = &.{},
+                .styles = .{
+                    .rule = look.edge,
+                    .needs = look.edge,
+                    .focus = look.edge,
+                    .title = look.name,
+                    .title_focus = look.name,
+                    .detail = muted,
+                    .tag = look.right,
+                },
+                .ascii = !self.support.heavy,
+            }, .{
+                // The inside of the title row, between the corners.
+                .rect = .{ .x = r.x + 1, .y = r.y + 1, .width = r.width - 2, .height = 1 },
+                .title = name,
+                .detail = self.floatDetail(&dbuf, p, i, n),
+                .tag = self.floatTag(&tbuf, p),
+                .mark = mark,
+                .mark_tag = self.markTagOf(p),
+                .tag_style = self.borderTagStyle(p),
+            });
             // A changed title or tag needs a full redraw, as a tile's does.
             p.drawn_title = self.lineKey(p);
             p.has_title_line = true;

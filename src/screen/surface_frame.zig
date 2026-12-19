@@ -120,9 +120,6 @@ pub fn draw(surface: *Surface, outer: Rect, look: Look, name: []const u8, right:
     try title(surface, outer, look, name, right);
 }
 
-/// One styled piece of a title's left side.
-pub const Part = struct { text: []const u8, style: Style };
-
 /// The title alone, over a top border already drawn.
 pub fn title(
     surface: *Surface,
@@ -131,63 +128,25 @@ pub fn title(
     name: []const u8,
     right: []const u8,
 ) !void {
-    try titleParts(surface, outer, look, &.{.{ .text = name, .style = look.name }}, right);
-}
-
-/// Like `draw`, with the left of the title in styled parts (a state mark,
-/// the name, a muted detail) that are cut together as one name.
-pub fn drawParts(
-    surface: *Surface,
-    outer: Rect,
-    look: Look,
-    parts: []const Part,
-    right: []const u8,
-) !void {
-    try surface.clear(outer.region(), look.ground);
-    if (outer.width < 3 or outer.height < 3 or look.border == .none) return;
-    try border(surface, outer, look.border, look.edge);
-    try titleParts(surface, outer, look, parts, right);
-}
-
-/// `title` for a left side of several parts: they are fitted as one run
-/// and cut with `…` in the style of the last part shown.
-pub fn titleParts(
-    surface: *Surface,
-    outer: Rect,
-    look: Look,
-    parts: []const Part,
-    right: []const u8,
-) !void {
     if (outer.width < 3) return;
-    var name_w: usize = 0;
-    for (parts) |part| name_w += text_width.width(part.text);
-    const f = fitTitle(outer.width, name_w, text_width.width(right));
+    const f = fitTitle(outer.width, text_width.width(name), text_width.width(right));
     const end = outer.x + outer.width - 1;
     if (f.name > 0) {
         var x = outer.x + 2;
         try surface.text(.{ .x = x, .y = outer.y, .width = 1, .height = 1 }, " ", look.edge);
         x += 1;
-        var left = f.name;
-        var last = look.name;
-        for (parts) |part| {
-            if (left == 0) break;
-            const shown = text_width.fitPrefix(part.text, left);
-            if (shown.len == 0) continue;
-            try surface.text(
-                .{ .x = x, .y = outer.y, .width = end - x, .height = 1 },
-                shown,
-                part.style,
-            );
-            const w = text_width.width(shown);
-            x += @intCast(w);
-            left -= w;
-            last = part.style;
-        }
+        const shown = text_width.fitPrefix(name, f.name);
+        try surface.text(
+            .{ .x = x, .y = outer.y, .width = end - x, .height = 1 },
+            shown,
+            look.name,
+        );
+        x += @intCast(text_width.width(shown));
         if (f.ellipsis) {
             try surface.text(
                 .{ .x = x, .y = outer.y, .width = end - x, .height = 1 },
                 "…",
-                last,
+                look.name,
             );
             x += 1;
         }

@@ -2075,14 +2075,15 @@ test "focused float and popup titles use the signal; an unfocused float title us
     var unfocused = try draw(&app);
     defer unfocused.deinit(&devnull.writer);
     const outer = app.overlay("p9").?.outer;
-    const title = unfocused.get(outer.x + 3, outer.y).?;
+    // The name follows the state mark: `╭─ ○ name`.
+    const title = unfocused.get(outer.x + 5, outer.y).?;
     try expectEqual(c.color(c.theme.roles.fg), title.style.fg);
     try expect(title.style.bold);
 
     try app.setFocus("p9");
     var focused_float = try draw(&app);
     defer focused_float.deinit(&devnull.writer);
-    const focused_title = focused_float.get(outer.x + 3, outer.y).?;
+    const focused_title = focused_float.get(outer.x + 5, outer.y).?;
     try expectEqual(c.focusedBorder().fg, focused_title.style.fg);
     try expect(focused_title.style.bold);
 
@@ -2288,14 +2289,18 @@ test "an empty workspace's hint and the too-small screen sit on bg, not bg_pane"
 }
 
 fn wideFloat(app: *App) !void {
+    try sizedFloat(app, "60", "codex");
+}
+
+fn sizedFloat(app: *App, comptime width: []const u8, comptime argv0: []const u8) !void {
     try app.control(
         "{\"id\":2,\"item\":{\"type\":\"pane.created\",\"data\":{\"pane\":\"p9\"," ++
             "\"session\":\"s0\",\"workspace\":\"w0\",\"layer\":\"float\"," ++
-            "\"float\":{\"width\":\"60\",\"height\":\"4\",\"anchor\":\"center\"," ++
+            "\"float\":{\"width\":\"" ++ width ++ "\",\"height\":\"4\",\"anchor\":\"center\"," ++
             "\"border\":\"rounded\",\"x\":0,\"y\":0,\"min_cols\":1,\"min_rows\":1,\"z\":1}}}}",
     );
-    try goLive(app.pane("p9").?, 58, 2);
-    try setPane(app, "{\"pane\":\"p9\",\"session\":\"s0\",\"argv0\":\"codex\"}");
+    try goLive(app.pane("p9").?, 38, 2);
+    try setPane(app, "{\"pane\":\"p9\",\"session\":\"s0\",\"argv0\":\"" ++ argv0 ++ "\"}");
 }
 
 fn floatTitleRow(app: *App) ![]u8 {
@@ -2354,4 +2359,34 @@ test "a float's title leads with the pane's state mark, its name and float i of 
     try expect(std.mem.indexOf(u8, row, " alt+q close ─╮") != null);
     try expect(std.mem.indexOf(u8, row, "needs you") == null);
     try expect(std.mem.indexOf(u8, row, "float") == null);
+}
+
+test "a narrow float cuts its detail before its needs you label" {
+    var app = try themedApp(.trve, .truecolor);
+    defer app.deinit();
+    try sizedFloat(&app, "40", "claude-code");
+    try app.control(
+        "{\"id\":4,\"item\":{\"type\":\"pane.attention_changed\",\"data\":{\"pane\":\"p9\"," ++
+            "\"level\":\"warn\",\"reason\":\"\",\"revision\":2}}}",
+    );
+    const row = try floatTitleRow(&app);
+    defer a.free(row);
+    try expect(std.mem.indexOf(u8, row, "─ ▲ claude-code") != null);
+    try expect(std.mem.indexOf(u8, row, " needs you ─╮") != null);
+    try expect(std.mem.indexOf(u8, row, "float 1 of 1") == null);
+}
+
+test "a narrow float cuts a wide-glyph name on a cell boundary and keeps the label" {
+    var app = try themedApp(.trve, .truecolor);
+    defer app.deinit();
+    try sizedFloat(&app, "30", "日本語日本語日本語");
+    try app.control(
+        "{\"id\":4,\"item\":{\"type\":\"pane.attention_changed\",\"data\":{\"pane\":\"p9\"," ++
+            "\"level\":\"warn\",\"reason\":\"\",\"revision\":2}}}",
+    );
+    const row = try floatTitleRow(&app);
+    defer a.free(row);
+    try expect(std.mem.indexOf(u8, row, "─ ▲ 日本") != null);
+    try expect(std.mem.indexOf(u8, row, "… ") != null);
+    try expect(std.mem.indexOf(u8, row, " needs you ─╮") != null);
 }

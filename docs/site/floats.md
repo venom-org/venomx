@@ -28,12 +28,14 @@ it never runs up to its edge. The moat is outside the float's size, is cut off
 at the edges of the workspace area and never covers the status line or the key
 line. Its rounded border is in the signal
 colour on the focused float and in the rule colour on the others. Its title is
-a tile's: the pane's state mark (`○` idle, `◆` running, `▲` needs you, `✕`
-exited), its name, then `float 1 of 2` in muted text, or `exited 1` once the
+a tile's: the pane's state mark (`○` idle, `◆` running, `▲` needs you, `●`
+done or exited 0, `✕` failed or exited non-zero), its name, then `float 1 of 2` in muted text, or `exited 1` once the
 pane has exited. At the right end are its size in resize mode, copy mode's
 state, the close key once it has exited, `needs you` in the warning colour
 while it needs you, else its note or the directory it reported. The title has
-no key hints: the key line shows the float keys.
+no key hints: the key line shows the float keys. When the title is too
+narrow, the detail is cut first, then the name down to one cell and `…`, and
+the right label last, as on a tile.
 While the workspace has floats, the top line shows `◰ n floats` before the
 clock, also while they are hidden.
 

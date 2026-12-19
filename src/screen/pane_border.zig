@@ -315,7 +315,7 @@ const Piece = struct { text: []const u8, style: Style };
 const detail_sep = " · ";
 const detail_sep_ascii = " - ";
 
-fn title(surface: *Surface, in: Input, l: Line) !void {
+pub fn title(surface: *Surface, in: Input, l: Line) !void {
     if (l.rect.width == 0 or l.rect.height == 0 or l.rect.y == 0) return;
     const y = l.rect.y - 1;
     const w: usize = l.rect.width;
