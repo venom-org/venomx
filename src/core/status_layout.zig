@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const ct = @import("term_chrome");
+const app_glyphs = @import("app_glyphs.zig");
 
 /// venomx's default top line: the left drawer's marker, the session block,
 /// the mode chip, the workspaces and their panes on the left; the unread
@@ -56,6 +57,9 @@ pub const StatusConfig = struct {
     /// The bottom key line: the keys that work for the focused pane, or
     /// those of the open leader, copy mode, prompt or picker.
     keys_line: bool = true,
+    /// The glyph before each pane block in the top line: `off`, plain
+    /// `unicode` symbols or `nerd` font glyphs.
+    app_glyphs: app_glyphs.Mode = .unicode,
     /// Removed: a `.segments` entry with `.show = false` replaces it.
     hide: ?[]const []const u8 = null,
     /// Removed: a `.segments` entry with `.priority` replaces it.

@@ -5,8 +5,8 @@
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .venom_std = .{
-            .url = "git+https://github.com/venom-org/venom-std#5c69b675064116ddc7f249da48e2a84022780201",
-            .hash = "venom_std-0.0.0-sfz3usQTFQCvaq9rgufkVN2dG6p_KB2V_6QUmtcTcawI",
+            .url = "git+https://github.com/venom-org/venom-std#41aa4db800892eec828af9df917afa6056839e46",
+            .hash = "venom_std-0.0.0-sfz3umS_FgBTpyzGT63Q7bbyv0OwVJwyrgVp1ZZszbtc",
         },
         .venom_term = .{
             .url = "git+https://github.com/venom-org/venom-term#aba1e7bfbf00067c4d1083b4c69e885309579b41",

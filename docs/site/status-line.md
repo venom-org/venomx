@@ -109,6 +109,36 @@ menu still has it. Hints that do not fit drop from the right.
 `"keys_line": false` in `status` turns it off everywhere; with a status line
 at the `bottom` it is drawn on the row above it.
 
+## App glyphs
+
+Each pane block in `venomx.panes` can start with a glyph for the app running in
+the pane. The program is the one the daemon sees in the pane's foreground. Its
+glyph comes from the first of these that knows it:
+
+1. a `launchpad.entries` entry that runs the program and has an `icon`;
+2. the installed desktop entry that starts the program (the `applications/`
+   directories of `$XDG_DATA_HOME` and `$XDG_DATA_DIRS`), by its `Categories`:
+   `TextEditor`, `FileManager`, `Monitor`, `Development`, `Network`, `Game`,
+   `AudioVideo` and a few related ones each have their own glyph, any other
+   desktop entry gets a default one;
+3. the launchpad catalogue's app of that program, by its `categories`, so a
+   host without desktop entries (a server, a container, macOS without them)
+   still gets glyphs.
+
+A program none of them knows has no glyph. The glyph is part of its block: it
+counts in the block's width, and it folds and is cut with the block when the
+line is narrow. Text from a desktop file or an icon never reaches the screen
+with control characters in it: they are dropped before drawing.
+
+`status.app_glyphs` picks the set: `"unicode"` (the default) uses plain symbols
+that draw in any font, `"nerd"` uses Nerd Font glyphs (it needs one in your
+terminal), `"off"` draws none. Where the terminal cannot draw the plain symbols
+(a non-UTF-8 locale, the Linux console) `"unicode"` draws none.
+
+```json
+"status": { "app_glyphs": "nerd" }
+```
+
 ## Pane borders
 
 Each tiled pane has a border. Its top line holds the pane's title (its `title`
@@ -143,7 +173,7 @@ the pane area (all of it under 100 columns); confirms and the rename and new-ses
 | `venomx.mode` | The key state when it is not the root map: `LEADER` while keys are pending, `RESIZE`, `LOCKED`, `NORMAL`, `COPY` or another kept-open map's name, in the session zone when `venomx.session` is on the same side. At the root map there is no chip |
 | `venomx.workspaces` | The workspace list, `1 shell  2 logs ▲`, on its own ground: the current one bold, `▲` on a workspace with a pane that needs you (the current one then filled). Click a workspace to show it on this screen, as its `mod+<n>` key does |
 | `venomx.sessions` | Off unless listed. Every session, only with more than one: `home · scratch ▲2 · on-call ✕1`, the current one bold, each with the glyph of its highest attention level and how many of its panes need you. Click a session to switch to it. While it is drawn, the session block leaves the other sessions' attention to it |
-| `venomx.panes` | The panes of the workspace, like a taskbar: each pane's border title, tiles then floats, the focused one bold; a float hidden on this screen is dimmed and marked `⊘`. Popups never show here. Click a pane to focus it. On a narrow line the panes fold to the focused one and `+n` first, then the clock and the other sessions give way, then the title is cut with `…`, then the panes go before the workspace names are cut. `"format": "{pane.label}"` shows `cwd › process` instead |
+| `venomx.panes` | The panes of the workspace, like a taskbar: each pane's border title, tiles then floats, the focused one bold; a float hidden on this screen is dimmed and marked `⊘`. Popups never show here. Click a pane to focus it. A glyph for the app in the pane starts the block ([app glyphs](#app-glyphs)). On a narrow line the panes fold to the focused one and `+n` first, then the clock and the other sessions give way, then the title is cut with `…`, then the panes go before the workspace names are cut. `"format": "{pane.label}"` shows `cwd › process` instead |
 | `venomx.pane` | Notes on the focused pane: zoomed, floating, watching only, an archive, its attention reason |
 | `venomx.message` | Messages from this screen, such as a binding that failed |
 | `venomx.notify` | The worst level's glyph and the unread count, in that level's colour (`✕ 3` when one is an error or critical, `◆ 3` when the worst is info); `◌ dnd 3` (muted) while do-not-disturb is on; hidden at zero with it off. A click opens the notification centre |

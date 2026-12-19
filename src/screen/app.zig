@@ -44,6 +44,7 @@ const pane_name = @import("../core/root.zig").pane_name;
 const cwd_report = @import("../core/root.zig").cwd_report;
 const host_title = @import("host/root.zig").title;
 const top_line = @import("top_line.zig");
+const app_glyph = @import("app_glyph.zig");
 const pickers = @import("picker.zig");
 const Picker = pickers.Picker;
 const float_place = @import("float_place.zig");
@@ -277,7 +278,7 @@ pub const Reply = union(enum) {
     /// `screen.list` for a screen move (`screenMove`).
     screens: Local,
 
-    pub const Config = enum { status, attention, attach, screens };
+    pub const Config = enum { status, attention, attach, screens, launchpad };
     pub const Cycle = struct { forward: bool, here: bool };
 };
 
@@ -825,6 +826,8 @@ pub const App = struct {
     support: @import("../core/root.zig").glyphs.Support = .{},
     /// The top line's own state (`top_line.zig`).
     top_line: top_line.TopLine = .{},
+    /// Where the pane blocks' app glyphs come from (`app_glyph.zig`).
+    app_glyphs: app_glyph.AppGlyphs,
     /// The attached session's name, from its `session` snapshot entity; the
     /// session block shows the ID until then, and when the name is empty.
     session_name: ?[]u8 = null,
@@ -919,6 +922,7 @@ pub const App = struct {
             .cols = @max(size.cols, 1),
             .rows = @max(size.rows, 1),
             .shared = .{ .a = a },
+            .app_glyphs = .{ .gpa = a },
         };
         app.keyboard.map = (try KeyMap.load(a, null)).?;
         if (target == .pane) {
@@ -935,6 +939,7 @@ pub const App = struct {
         if (self.session_name) |n| self.a.free(n);
         if (self.want_workspace) |x| self.a.free(x);
         self.top_line.deinit(self.a);
+        self.app_glyphs.deinit();
         for (self.workspaces.items) |w| w.deinit(self.a);
         self.workspaces.deinit(self.a);
         for (self.archives.items) |x| self.a.free(x.pane);
@@ -1885,6 +1890,7 @@ pub const App = struct {
     /// notification expires, or the leader popup comes up or goes away.
     pub fn tick(self: *App) void {
         self.hold.tick(self.holdNow());
+        if (self.app_glyphs.tick()) self.dirty = true;
 
         if (self.focused()) |p| p.timed_gen = p.hold_gen;
         if (self.keyboard.router.tick(self.now())) self.dirty = true;
@@ -2148,6 +2154,11 @@ pub const App = struct {
                     return self.applyAttachConfig(json.str(ok, "content") orelse return);
                 if (section == .screens)
                     return self.applyScreensConfig(json.str(ok, "content") orelse return);
+                if (section == .launchpad) {
+                    try self.app_glyphs.setEntries(json.str(ok, "content") orelse return);
+                    self.dirty = true;
+                    return;
+                }
                 self.shared.applyConfig(
                     @tagName(section),
                     json.str(ok, "content") orelse return,

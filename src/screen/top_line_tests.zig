@@ -732,3 +732,101 @@ test "a snapshot carries process, title_current and the active command's cmdline
         ),
     );
 }
+
+/// A one-pane screen whose pane runs `process`, with one desktop entry
+/// (`edit`, a text editor whose Name holds an escape sequence) and one
+/// catalogue app (`nvtop`, a monitor).
+fn glyphScreen(cols: u16, process: []const u8, tmp: *std.testing.TmpDir) !Screen {
+    var c = try Screen.init(cols, 6);
+    errdefer c.deinit();
+    try c.app.control(
+        "{\"id\":2,\"item\":{\"type\":\"pane.created\",\"data\":{\"pane\":\"p0\"," ++
+            "\"session\":\"s0\",\"argv0\":\"zsh\"}}}",
+    );
+    try c.app.control(lone_workspace);
+    _ = try paneLive(&c.app, "p0", cols, 5);
+    try tmp.dir.writeFile(std.testing.io, .{
+        .sub_path = "edit.desktop",
+        .data = "[Desktop Entry]\nType=Application\nName=Edit\x1b[2J\x1b]0;x\x07\nExec=edit\n" ++
+            "Categories=Utility;TextEditor;\n",
+    });
+    const dir = try tmp.dir.realPathFileAlloc(std.testing.io, ".", a);
+    defer a.free(dir);
+    try c.app.app_glyphs.setDesktop(std.testing.io, &.{dir});
+    c.app.app_glyphs.catalogue = &.{.{ .name = "nvtop", .categories = &.{"Monitor"} }};
+    const line = try std.fmt.allocPrint(
+        a,
+        "{{\"id\":2,\"item\":{{\"type\":\"pane.process_changed\",\"data\":" ++
+            "{{\"pane\":\"p0\",\"process\":\"{s}\"}}}}}}",
+        .{process},
+    );
+    defer a.free(line);
+    try c.app.control(line);
+    return c;
+}
+
+test "a pane block shows the glyph of its app, in the set the config picks, or none" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var c = try glyphScreen(80, "edit", &tmp);
+    defer c.deinit();
+
+    const cases = [_]struct { config: []const u8, want: []const u8, not: []const u8 }{
+        .{ .config = "{}", .want = " ✎ edit ", .not = "\x1b" },
+        .{ .config = "{ \"app_glyphs\": \"nerd\" }", .want = " \u{f040} edit ", .not = "✎" },
+        .{ .config = "{ \"app_glyphs\": \"off\" }", .want = " edit ", .not = "✎" },
+    };
+    for (cases) |case| {
+        try c.app.shared.applyConfig("status", case.config);
+        const all = try c.drawn();
+        defer a.free(all);
+        try expect(harness.inOrder(screenRow(all, 0), &.{ " s0 ", "1 shell", case.want }));
+        try expect(std.mem.indexOf(u8, all, case.not) == null);
+    }
+
+    // The catalogue's app, and a program nothing knows.
+    try c.app.shared.applyConfig("status", "{}");
+    try c.app.control(
+        "{\"id\":2,\"item\":{\"type\":\"pane.process_changed\"," ++
+            "\"data\":{\"pane\":\"p0\",\"process\":\"nvtop\"}}}",
+    );
+    const monitor = try c.drawn();
+    defer a.free(monitor);
+    try expect(std.mem.indexOf(u8, screenRow(monitor, 0), " ◔ nvtop ") != null);
+    try c.app.control(
+        "{\"id\":2,\"item\":{\"type\":\"pane.process_changed\"," ++
+            "\"data\":{\"pane\":\"p0\",\"process\":\"zsh\"}}}",
+    );
+    const none = try c.drawn();
+    defer a.free(none);
+    try expect(std.mem.indexOf(u8, screenRow(none, 0), " zsh ") != null);
+    try expect(std.mem.indexOf(u8, screenRow(none, 0), "▪") == null);
+}
+
+test "a launchpad entry's icon wins, and the glyph folds and is cut with its block" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var c = try glyphScreen(34, "edit", &tmp);
+    defer c.deinit();
+    // An escape in the icon is dropped: the rest is cut to two cells.
+    try c.app.app_glyphs.setEntries(
+        "{ \"entries\": [{ \"name\": \"edit\", \"argv\": [\"edit\"], " ++
+            "\"icon\": \"\\u001b[31mλ\" }] }",
+    );
+    const icon = try c.drawn();
+    defer a.free(icon);
+    try expect(std.mem.indexOf(u8, icon, "\x1b") == null);
+    try expect(std.mem.indexOf(u8, screenRow(icon, 0), " [3 edit ") != null);
+
+    // A long name shortens; the glyph stays in front of it, within the line.
+    c.app.app_glyphs.catalogue = &.{.{ .name = "a-very-long-program-name", .categories = &.{"Monitor"} }};
+    try c.app.control(
+        "{\"id\":2,\"item\":{\"type\":\"pane.process_changed\"," ++
+            "\"data\":{\"pane\":\"p0\",\"process\":\"a-very-long-program-name\"}}}",
+    );
+    const long = try c.drawn();
+    defer a.free(long);
+    const row = screenRow(long, 0);
+    try expect(harness.inOrder(row, &.{ " s0 ", "1 shell", " ◔ a-very-", "…" }));
+    try expect(term.widgets.text.width(row) <= 34);
+}

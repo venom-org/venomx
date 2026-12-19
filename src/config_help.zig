@@ -151,6 +151,11 @@ pub const descriptions = [_]cfg.FieldPolicy{
         .description = "Show the key line at the bottom: the keys that work for the focused pane.",
     },
     .{
+        .key = "status.app_glyphs",
+        .description = "The glyph before each pane in the top line, by the app in it: off, " ++
+            "unicode (plain symbols) or nerd (needs a Nerd Font).",
+    },
+    .{
         .key = "status.hide",
         .description = "Removed: a status.segments entry with show false replaces it.",
     },

@@ -1310,6 +1310,7 @@ fn configureApp(
     app.floor = app_mod.floor_size;
     app.home = ctx.environ.getPosix("HOME") orelse "";
     app.readLocalHost();
+    app.app_glyphs.later(ctx.io, ctx.environ);
     app.disk = .{ .io = ctx.io };
     app.dir_fs = app.disk.?.fs();
     if (hi) |h| {

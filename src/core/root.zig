@@ -3,6 +3,7 @@
 //! and the small types both the server and the screens read. Imports
 //! nothing else in src/.
 
+pub const app_glyphs = @import("app_glyphs.zig");
 pub const clock = @import("clock.zig");
 pub const cwd_report = @import("cwd_report.zig");
 pub const display_name = @import("display_name.zig");
@@ -30,6 +31,7 @@ pub const verb_names = @import("verb_names.zig");
 pub const version = @import("version.zig");
 
 test {
+    _ = @import("app_glyphs.zig");
     _ = @import("clock.zig");
     _ = @import("cwd_report.zig");
     _ = @import("display_name.zig");
