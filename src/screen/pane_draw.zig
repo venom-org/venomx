@@ -1,7 +1,7 @@
 //! A pane's content as the screen draws it: its rows from the VT (or a
 //! placeholder while it has none), the loading band, copy mode's search
 //! matches, selection and search line, the command block of a scrolled
-//! pane, the exit and scroll labels and the cursor. Its border is
+//! pane, the exit label of an untiled pane, the scroll label and the cursor. Its border is
 //! `pane_border.zig`. Free functions over `App`; no state of their own.
 
 const std = @import("std");
@@ -85,7 +85,7 @@ pub fn drawPane(self: *App, surface: *Surface, p: *PaneView) !void {
 }
 
 pub fn drawPaneWith(self: *App, surface: *Surface, p: *PaneView, redraw: Redraw) !void {
-    // The attention mark and `urgent` colour are on the pane's border, drawn with it, not over
+    // The state mark and the needs-you colour are on the pane's border, drawn with it, not over
     // the pane's first row.
     try drawPaneContent(self, surface, p, redraw);
 }
@@ -155,7 +155,10 @@ fn drawPaneContent(self: *App, surface: *Surface, p: *PaneView, redraw: Redraw) 
     try searchMatches(self, surface, p, top);
     try highlight(self, surface, p, top);
     try commandBlock(self, surface, p, top);
-    if (p.stream.exit) |e| {
+    // A tile in a session says it in its title; a float, popup, drawer or a
+    // pane-target screen has no tile frame to carry it.
+    const tiled = self.target == .session and self.overlay(p.stream.pane) == null;
+    if (p.stream.exit) |e| if (!tiled) {
         var buf: [48]u8 = undefined;
         const label = switch (e) {
             .code => |c| std.fmt.bufPrint(
@@ -167,7 +170,7 @@ fn drawPaneContent(self: *App, surface: *Surface, p: *PaneView, redraw: Redraw) 
         };
         try cornerLabel(surface, r, label, styles.roleFill(self.chrome, if (e == .code and
             e.code == 0) .ok else .danger));
-    }
+    };
 
     // In copy mode the position is in the border instead.
     if (p.scroll != null and p.copy == null) {
@@ -257,11 +260,10 @@ fn highlight(self: *App, surface: *Surface, p: *const PaneView, top: u64) !void 
 
 /// While scrolled, the command block holding the top row
 /// (a start row up to before the next one) is drawn on `bg_bar`. The
-/// signal goes only on the command-mark cell of its prompt rows,
-/// and only on a tiled separator left of the pane: a mark never takes a
-/// column from the pane's PTY (a gutter would be separate work). The separator is
-/// found from the layout, not its glyph, which is heavy beside the
-/// focused pane and a junction where splits meet.
+/// signal goes only on the command-mark cell of its prompt rows: the cell of
+/// the tile's own left frame line, which is there for every tiled pane, the
+/// leftmost and a lone one included, so a mark never takes a column from the
+/// pane's PTY. The mark's colour wins over the frame's on that cell.
 /// A shell that sends only OSC 133 A (no C) leaves libghostty marking
 /// every row up to the next prompt as continuation, so the signal then
 /// runs down the whole block.
@@ -300,7 +302,7 @@ fn commandBlock(self: *App, surface: *Surface, p: *PaneView, top: u64) !void {
     mark.bg = ground;
     // A tiled pane has its frame's left line at `r.x - 1`; a float and a
     // pane-target screen have none.
-    const on_separator = self.target == .session and
+    const on_frame = self.target == .session and
         self.overlay(p.stream.pane) == null and r.x > 0;
 
     for (0..r.height) |y| {
@@ -315,7 +317,7 @@ fn commandBlock(self: *App, surface: *Surface, p: *PaneView, top: u64) !void {
             cell.style.bg = ground;
             try surface.put(sx, sy, cell);
         }
-        if (on_separator and kind != .none)
+        if (on_frame and kind != .none)
             try surface.put(r.x - 1, sy, .{ .text = "▌", .width = 1, .style = mark });
     }
 }

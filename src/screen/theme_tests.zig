@@ -697,6 +697,44 @@ test "info attention keeps a rule border; focus wins; urgent shows warn" {
     try expect(find(&surface, "▲", 1) != null);
 }
 
+test "a tile that needs you is a light warn frame with needs you; an exited one has ✕, its code and its close key" {
+    var app = try themedApp(.trve, .truecolor);
+    defer app.deinit();
+    const c = app.chrome;
+    try goLive(app.pane("p0").?, 29, 8);
+    try goLive(app.pane("p1").?, 30, 8);
+    try setPane(&app, "{\"pane\":\"p1\",\"session\":\"s0\",\"argv0\":\"codex\"}");
+    try app.control(
+        "{\"id\":2,\"item\":{\"type\":\"pane.attention_changed\",\"data\":{\"pane\":\"p1\"," ++
+            "\"level\":\"warn\",\"reason\":\"\",\"revision\":1}}}",
+    );
+    var devnull: std.Io.Writer.Allocating = .init(a);
+    defer devnull.deinit();
+    {
+        var surface = try draw(&app);
+        defer surface.deinit(&devnull.writer);
+        const row = try rowString(&surface, 1);
+        defer a.free(row);
+        try expect(std.mem.indexOf(u8, row, "─ ▲ codex ") != null);
+        try expect(std.mem.indexOf(u8, row, " needs you ─┐") != null);
+        // Light lines in warn, the focused tile beside it stays heavy.
+        try expectEqual(c.text(c.theme.roles.warn), find(&surface, "┐", 1).?.style);
+        try expect(find(&surface, "┏", 1) != null);
+    }
+
+    // Exited with the warn still set: ✕, no `needs you`, the frame in `border`.
+    app.pane("p1").?.stream.exit = .{ .code = 1 };
+    var surface = try draw(&app);
+    defer surface.deinit(&devnull.writer);
+    const row = try rowString(&surface, 1);
+    defer a.free(row);
+    // The tile is narrow: the detail is cut first, the close key stays.
+    try expect(std.mem.indexOf(u8, row, "─ ✕ codex") != null);
+    try expect(std.mem.indexOf(u8, row, " alt+q close ─┐") != null);
+    try expect(std.mem.indexOf(u8, row, "needs you") == null);
+    try expectEqual(c.inactiveBorder(), find(&surface, "┐", 1).?.style);
+}
+
 fn send(app: *App, comptime fmt: []const u8, args: anytype) !void {
     const msg = try std.fmt.allocPrint(a, "{{\"id\":2,\"item\":{{\"type\":" ++ fmt ++ "}}}}", args);
     defer a.free(msg);
@@ -781,7 +819,7 @@ test "the last OSC 133 exit, its precedence, and unknown exits" {
     try exitCode(&app, ",\"exit_code\":1");
     try programRecords(&app, "[{\"id\":\"x\",\"state\":\"working\"}]");
     try expectEqualStrings("◆", markOf(&app, "p1"));
-    // The process exit outranks both, and attention outranks the exit.
+    // The process exit outranks both, and attention does not outrank the exit.
     try programRecords(&app, "[{\"id\":\"x\",\"state\":\"blocked\"}]");
     app.pane("p1").?.stream.exit = .{ .code = 0 };
     try expectEqualStrings("●", markOf(&app, "p1"));
@@ -791,8 +829,9 @@ test "the last OSC 133 exit, its precedence, and unknown exits" {
             "\"reason\":\"\",\"revision\":1}}",
         .{},
     );
-    try expectEqualStrings("◆", markOf(&app, "p1"));
+    try expectEqualStrings("●", markOf(&app, "p1"));
     app.pane("p1").?.stream.exit = null;
+    try expectEqualStrings("◆", markOf(&app, "p1"));
 }
 
 test "malformed reports keep the old state; no event or entity creates an unknown pane; pane.removed clears it" {
@@ -1299,7 +1338,7 @@ test "a float in a split workspace stays on the damage-only render" {
     try app.render(&surface);
     const row = try rowString(&surface, 1);
     defer a.free(row);
-    try expect(std.mem.indexOf(u8, row, "━ changed ○") != null);
+    try expect(std.mem.indexOf(u8, row, "━ ○ changed") != null);
 }
 
 test "a rows split keeps one row for each pane inside its frame, and tiny terminals do not fail" {
@@ -1352,7 +1391,7 @@ test "a wide-character title is cut by cells, and a lone-cell pane shows a line"
                 .lines = &lines,
                 .styles = .{
                     .rule = .{},
-                    .urgent = .{},
+                    .needs = .{},
                     .focus = .{},
                     .title = .{},
                     .title_focus = .{},
@@ -1368,7 +1407,11 @@ test "a wide-character title is cut by cells, and a lone-cell pane shows a line"
     var s = try term.Surface.init(a, 14, 3);
     defer s.deinit(&out.writer);
     const lines = [_]border.Line{
-        .{ .rect = .{ .x = 1, .y = 1, .width = 12, .height = 1 }, .title = "日本語のタイトル" },
+        .{
+            .rect = .{ .x = 1, .y = 1, .width = 12, .height = 1 },
+            .title = "日本語のタイトル",
+            .mark = .{ .glyph = "○", .style = .{} },
+        },
     };
 
     try border.draw(
@@ -1377,7 +1420,7 @@ test "a wide-character title is cut by cells, and a lone-cell pane shows a line"
             .lines = &lines,
             .styles = .{
                 .rule = .{},
-                .urgent = .{},
+                .needs = .{},
                 .focus = .{},
                 .title = .{},
                 .title_focus = .{},
@@ -1387,9 +1430,10 @@ test "a wide-character title is cut by cells, and a lone-cell pane shows a line"
         },
     );
 
-    // "─ " then 9 cells for the title: 4 wide characters and the ellipsis.
-    try expectEqualStrings("日", s.get(3, 0).?.text);
-    try expectEqualStrings("…", s.get(11, 0).?.text);
+    // "─ ○ " then the title: two wide characters and the ellipsis, before "─ ".
+    try expectEqualStrings("日", s.get(5, 0).?.text);
+    try expectEqualStrings("本", s.get(7, 0).?.text);
+    try expectEqualStrings("…", s.get(9, 0).?.text);
 }
 
 fn scrolledPane(app: *App, id: []const u8) !struct {
@@ -1695,7 +1739,7 @@ fn titleRow(app: *App) ![]u8 {
     return rowString(&surface, 1);
 }
 
-test "the detail is the OSC 7 cwd; the right part is the note tag, else the group tag" {
+test "the right label is the note tag, else the OSC 7 cwd; the detail is the group tag" {
     var app = try themedApp(.trve, .truecolor);
     defer app.deinit();
     app.home = "/home/u";
@@ -1746,8 +1790,8 @@ test "the detail is the OSC 7 cwd; the right part is the note tag, else the grou
     {
         const row = try titleRow(&app);
         defer a.free(row);
-        try expect(std.mem.indexOf(u8, row, "━ ○ /t ━") != null);
-        try expect(std.mem.indexOf(u8, row, " thread-7 ━") != null);
+        try expect(std.mem.indexOf(u8, row, " /t ━") != null);
+        try expect(std.mem.indexOf(u8, row, "○ thread-7 ") != null);
     }
 
     try setPane(
@@ -1760,7 +1804,8 @@ test "the detail is the OSC 7 cwd; the right part is the note tag, else the grou
         const row = try titleRow(&app);
         defer a.free(row);
         try expect(std.mem.indexOf(u8, row, " B4 ━") != null);
-        try expect(std.mem.indexOf(u8, row, "thread-7") == null);
+        try expect(std.mem.indexOf(u8, row, " /t ") == null);
+        try expect(std.mem.indexOf(u8, row, "○ thread-7 ") != null);
     }
 }
 
@@ -1831,7 +1876,7 @@ test "control and bidi characters never reach the title line" {
     defer surface.deinit(&devnull.writer);
     const row = try rowString(&surface, 1);
     defer a.free(row);
-    try expect(std.mem.indexOf(u8, row, "━ abcd") != null);
+    try expect(std.mem.indexOf(u8, row, "━ ○ abcd") != null);
     try expect(std.mem.indexOf(u8, row, "/t[31mx") != null);
     for (0..surface.width) |x| for (surface.get(@intCast(x), 1).?.text) |byte| try expect(
         byte >= 0x20 and byte != 0x7f,
@@ -1989,6 +2034,18 @@ test "a toast about a pane that needs you has a warn border; others keep the rul
         try expect(app.paneNeedsYou("p1"));
         const st = try toastEdge(&app, "p1");
         try expectEqual(c.color(c.theme.roles.warn), st.fg);
+    }
+    {
+        // An exited pane no longer needs you, even with warn still set.
+        var app = try themedApp(.trve, .truecolor);
+        defer app.deinit();
+        const c = app.chrome;
+        try setPane(&app, "{\"pane\":\"p1\",\"session\":\"s0\"}");
+        try programRecords(&app, "[{\"id\":\"x\",\"state\":\"blocked\"}]");
+        app.pane("p1").?.stream.exit = .{ .code = 1 };
+        try expect(!app.paneNeedsYou("p1"));
+        const st = try toastEdge(&app, "p1");
+        try expectEqual(c.inactiveBorder().fg, st.fg);
     }
     {
         var app = try themedApp(.trve, .truecolor);

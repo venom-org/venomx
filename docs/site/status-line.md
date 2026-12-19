@@ -156,15 +156,42 @@ terminal), `"off"` draws none. Where the terminal cannot draw the plain symbols
 Each tiled pane is its own framed box, with the empty space of the
 [`layout.gaps`](configuration.md) between the boxes and around them; the
 frame is drawn on the cells around the pane, so it never covers what the
-program draws. A frame's top line holds the pane's title (its `title`
-tag when set, else what runs in it) and its cwd on the left, and on the right
-the pane's `note` tag (set by an app with `pane.tag`), else its `group` tag.
-The focused pane's border and title are in the session's signal colour. The
-mark after the title is venomx's own (attention, exit, the program's report)
-unless the pane has a `mark` tag: one glyph, drawn in its `mark_color` tag (a
-theme role, a hue or `#rrggbb`, such as `info`, `warn`, `blue`, `faint`; no
-tag or an unknown name is `muted`). The workspace list shows that mark after
-the workspace's name too, unless a pane there needs you (`▲`).
+program draws.
+
+The focused pane has a heavy frame (`┏━┓`) in the session's signal colour, and
+its name in the signal; with `chrome.focus_border` set to `light`, or on a
+screen that cannot draw heavy lines, it is a light frame in the signal. Other
+panes have a light frame in the `border` colour. A pane that needs you
+(attention `warn` or `urgent`, or its program reports waiting) has a light frame
+in `warn`, `▲` and `needs you` at the right, unless it has focus: the focused
+frame stays in the signal and the mark and label still show it. An exited pane
+keeps its `border` frame, shows `✕` in `danger` (non-zero exit or a signal) or
+`●` (exit 0), `exited <code>` after its name, and its close key at the right
+(`alt+q close`). On the Linux console and in a non-UTF-8 locale the frames are
+ASCII (`+`, `-` and `|`), with the colours and the bold name kept.
+
+The top line reads, from the left: the state mark (venomx's own: attention,
+exit, the program's report), the name (the pane's `title` tag when set, else
+what runs in it), the pane's `mark` tag, and ` · ` with the detail (`exited 1`,
+else the `group` tag). A `mark` tag is one glyph, drawn in its `mark_color`
+tag (a theme role, a hue or `#rrggbb`, such as `info`, `warn`, `blue`,
+`faint`; no tag or an unknown name is `muted`). The workspace list shows that
+glyph after the workspace's name too, unless a pane there needs you (`▲`). At
+the right is one label, the first that applies: the focused pane's size in
+resize mode, copy mode's position, `zoomed`, an exited pane's close key,
+`needs you`, the pane's `note` tag (set by an app with `pane.tag`), else the
+cwd the program reported with OSC 7.
+
+```text
+┏━ ◆ claude-code · venomx-201 ━━━━━━━━━━━━ ~/venom-org/venomx ━┓  focused
+┌─ ▲ codex · demo-88 ────────────────────────────── needs you ─┐  needs you
+┌─ ✕ zig · exited 1 ───────────────────────────── alt+q close ─┐  exited
+```
+
+A title that does not fit is cut from the end of its left side with `…`, the
+detail first, then the name down to its first cell. Then the right label goes,
+then everything after the state mark, which always stays; a pane one column wide
+shows only its mark.
 
 Every floating surface (the which-key menu, pickers, the command prompt,
 confirms, the rename and new-session boxes, popups and floats) has one frame: a rounded border

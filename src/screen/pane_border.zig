@@ -1,8 +1,8 @@
 //! Pane frames: every tiled pane is a box of line cells around its
-//! rectangle, with its title and a dim detail on the left of the top border and
-//! an app-set note on the right. Frames that share a line (no gap between
-//! them) meet in junctions. Free of App state so it can be tested on a bare
-//! surface.
+//! rectangle. The top border holds its state mark, name and detail at the
+//! left and a label (a chip, a note, the cwd) at the right. Frames that
+//! share a line (no gap between them) meet in junctions. Free of App state so
+//! it can be tested on a bare surface.
 
 const std = @import("std");
 const term = @import("venom-term");
@@ -11,32 +11,34 @@ const Surface = term.Surface;
 const Style = term.Style;
 const Rect = @import("../core/root.zig").geometry.Rect;
 
-const Support = @import("../core/root.zig").glyphs.Support;
-
 /// How a border is drawn, weakest first: the highest of the panes sharing a
-/// cell wins (focused, else `urgent`, else `rule`).
-pub const Look = enum { rule, urgent, focus };
+/// cell wins (focused, else a tile that needs you, else `rule`).
+pub const Look = enum { rule, needs, focus };
 
 pub const Mark = struct { glyph: []const u8, style: Style };
 
-/// One pane's title line.
+/// One pane's frame and the title in its top border.
 pub const Line = struct {
     /// The pane's rectangle, the inside of its frame; its title line is the row above.
-    rect: Rect,
+    rect: Rect = .{},
+    /// The pane's name.
     title: []const u8 = "",
-    /// Drawn dim after the title, e.g. the cwd.
+    /// Muted, after the name: `exited 1`, the group tag.
     detail: []const u8 = "",
-    /// At the right: the pane's `note` tag, else its `group` tag.
+    /// At the right: a chip, the note, else the cwd.
     tag: []const u8 = "",
+    /// The state mark, which always stays.
     mark: ?Mark = null,
+    /// The app's own glyph, after the name.
+    mark_tag: ?Mark = null,
     look: Look = .rule,
-    /// The tag as a filled label (resize mode's focused size, zoom).
+    /// The right label's own style (a filled chip, `needs you` in warn).
     tag_style: ?Style = null,
 };
 
 pub const Styles = struct {
     rule: Style,
-    urgent: Style,
+    needs: Style,
     focus: Style,
     title: Style,
     title_focus: Style,
@@ -48,7 +50,11 @@ pub const Input = struct {
     /// Every tiled pane with its frame; a pane's `rect` is the inside.
     lines: []const Line,
     styles: Styles,
-    support: Support = .{},
+    /// Whether a focused frame is drawn with heavy lines (the screen can and
+    /// the theme allows it); else it is light, in the signal.
+    heavy: bool = true,
+    /// Frames in ASCII: `+`, `-` and `|` (the Linux console, a non-UTF-8 locale).
+    ascii: bool = false,
 };
 
 /// A frame: the cells around a pane's rectangle.
@@ -127,7 +133,7 @@ const heavy = [16][]const u8{
 fn styleOf(in: Input, look: Look) Style {
     return switch (look) {
         .rule => in.styles.rule,
-        .urgent => in.styles.urgent,
+        .needs => in.styles.needs,
         .focus => in.styles.focus,
     };
 }
@@ -151,8 +157,17 @@ fn lineCell(in: Input, surface: *Surface, x: i32, y: i32, look: Look) !void {
         if (@backingInt(near) >= @backingInt(look)) mask |= a.bit;
     }
 
+    if (in.ascii) {
+        const glyph = switch (mask) {
+            0 => " ",
+            1, 2, 3 => "|",
+            4, 8, 12 => "-",
+            else => "+",
+        };
+        return surface.put(@intCast(x), @intCast(y), .{ .text = glyph, .style = styleOf(in, look) });
+    }
     // Hairlines; the focused pane's are heavy too, a cue that needs no colour.
-    const set = if (look == .focus and in.support.heavy) &heavy else &light;
+    const set = if (look == .focus and in.heavy) &heavy else &light;
     try surface.put(@intCast(x), @intCast(y), .{ .text = set[mask], .style = styleOf(in, look) });
 }
 
@@ -238,137 +253,171 @@ pub fn clean(buf: []u8, s: []const u8) []const u8 {
     return buf[0..n];
 }
 
-/// What of a title line fits in `width` cells, in this
-/// drop order: the right part, then the detail, then the title (cut with
-/// `…`, then dropped), then the leading line cell and its space. The mark
-/// always stays. A line shows no pane ID.
+/// What of a title line fits in `width` cells (the frame's inside). The line
+/// is the leading line cell and a space, the state mark, the left side (name,
+/// the app's glyph, detail), the right label between line cells, and a space
+/// and a line cell before the corner. When it is too long the left side is
+/// cut from its end with `…` (down to a first cell and `…`), then the label
+/// goes and the left side takes the room, then everything after the mark,
+/// and last the leading line cell: the state mark always stays.
 pub const Fit = struct {
     lead: bool,
-    title: usize,
-    ellipsis: bool,
-    detail: bool = false,
-    tag: bool,
-    mark: bool,
+    /// Cells of the left side that show, a final `…` included.
+    left: usize,
+    /// The left side is cut; its last cell is `…`.
+    cut: bool,
+    label: bool,
 };
 
-pub fn fit(width: usize, title_w: usize, detail_w: usize, tag_w: usize, has_mark: bool) Fit {
-    var f: Fit = .{
-        .lead = title_w > 0 or has_mark,
-        .title = 0,
-        .ellipsis = false,
-        .tag = false,
-        .mark = has_mark,
-    };
+/// A line cell and a space before the mark, the mark itself.
+const head_w: usize = 3;
+/// The space after the left side and the line cell before the corner.
+const tail_w: usize = 2;
+/// The space, at least one line cell and the space around the gap before the label.
+const gap_w: usize = 3;
 
-    if (!f.lead) return f;
-    const lead_w: usize = 2;
-    // " ▲" after the title takes two cells, the mark alone one.
-    const mark_w: usize = if (!has_mark) 0 else if (title_w > 0) 2 else 1;
-    if (lead_w + title_w + mark_w <= width) {
-        f.title = title_w;
-        var left = lead_w + title_w + mark_w;
-        // " detail ": a space before it and one after.
-        if (detail_w > 0 and left + 1 + detail_w + 1 <= width) {
-            f.detail = true;
-            left += 1 + detail_w;
+/// `ell` is the width of the ellipsis (3 in ASCII).
+pub fn fit(width: usize, left_w: usize, label_w: usize, ell: usize) Fit {
+    var f: Fit = .{ .lead = false, .left = 0, .cut = false, .label = false };
+    if (width < head_w) return f;
+    f.lead = true;
+    // The space between the mark and the left side.
+    const sp: usize = if (left_w > 0) 1 else 0;
+    if (label_w > 0) {
+        const chrome = head_w + sp + gap_w + label_w + tail_w;
+        if (chrome + left_w <= width) {
+            f.left = left_w;
+            f.label = true;
+            return f;
         }
-        // " tag ─": a space, the tag, a space and a line cell.
-        if (tag_w > 0 and left + 1 + tag_w + 2 <= width) f.tag = true;
-        return f;
-    }
-
-    if (title_w > 0) {
-        // Room for at least one character plus `…`, then " ▲".
-        const after: usize = if (has_mark) 2 else 0;
-        if (width >= lead_w + after + 2) {
-            f.title = width - lead_w - after - 1;
-            f.ellipsis = true;
+        // Room for a first cell and `…`.
+        if (chrome + @min(left_w, 1 + ell) <= width) {
+            f.label = true;
+            if (left_w > 0) {
+                f.left = width - chrome;
+                f.cut = true;
+            }
             return f;
         }
     }
-
-    if (lead_w + @as(usize, @intFromBool(has_mark)) <= width) return f;
-    f.lead = false;
+    const room = width -| (head_w + sp + tail_w);
+    if (left_w <= room) {
+        f.left = left_w;
+    } else if (room >= 1 + ell) {
+        f.left = room;
+        f.cut = true;
+    }
     return f;
 }
+
+/// One run of the title's left side, in one style.
+const Piece = struct { text: []const u8, style: Style };
+
+/// The separator before the detail.
+const detail_sep = " · ";
+const detail_sep_ascii = " - ";
 
 fn title(surface: *Surface, in: Input, l: Line) !void {
     if (l.rect.width == 0 or l.rect.height == 0 or l.rect.y == 0) return;
     const y = l.rect.y - 1;
     const w: usize = l.rect.width;
     var tbuf: [256]u8 = undefined;
-    const t = clean(&tbuf, l.title);
+    const name = clean(&tbuf, l.title);
     var gbuf: [1024]u8 = undefined;
     const tag = clean(&gbuf, l.tag);
     var dbuf: [1024]u8 = undefined;
     const detail = clean(&dbuf, l.detail);
-    const f = fit(
-        w,
-        text_width.width(t),
-        text_width.width(detail),
-        text_width.width(tag),
-        l.mark != null,
-    );
     const focus = l.look == .focus;
     const line = styleOf(in, l.look);
+    const name_style = if (focus) in.styles.title_focus else in.styles.title;
+
+    const sep = if (in.ascii) detail_sep_ascii else detail_sep;
+    // `…` is not ASCII.
+    const ell = if (in.ascii) "..." else "…";
+    const ell_w = text_width.width(ell);
+    // The left side after the state mark, in the order of its pieces.
+    var pieces: [5]Piece = undefined;
+    var n: usize = 0;
+    var left_w: usize = 0;
+    if (name.len > 0) {
+        pieces[n] = .{ .text = name, .style = name_style };
+        n += 1;
+    }
+    if (l.mark_tag) |m| {
+        if (name.len > 0) {
+            pieces[n] = .{ .text = " ", .style = line };
+            n += 1;
+        }
+        pieces[n] = .{ .text = m.glyph, .style = m.style };
+        n += 1;
+    }
+    // The separator and the detail are cut together.
+    const detail_at = n;
+    if (detail.len > 0) {
+        if (n > 0) {
+            pieces[n] = .{ .text = sep, .style = in.styles.detail };
+            n += 1;
+        }
+        pieces[n] = .{ .text = detail, .style = in.styles.detail };
+        n += 1;
+    }
+    for (pieces[0..n]) |p| left_w += text_width.width(p.text);
+
+    // A line with nothing to show has no title.
+    if (l.mark == null and left_w == 0) return;
+    const label_w = text_width.width(tag);
+    const f = fit(w, left_w, label_w, ell_w);
     var x: u16 = l.rect.x;
     const right = l.rect.x + l.rect.width;
-    if (f.lead) {
-        try surface.text(.{ .x = l.rect.x + 1, .y = y, .width = 1, .height = 1 }, " ", line);
-        x +|= 2;
+    if (!f.lead) {
+        if (l.mark) |m| try surface.text(.{ .x = x, .y = y, .width = 1, .height = 1 }, m.glyph, m.style);
+        return;
     }
-
-    const start = x;
-    if (f.title > 0 or f.ellipsis) {
-        const shown = text_width.fitPrefix(t, f.title);
-        const ts = if (focus) in.styles.title_focus else in.styles.title;
-        try surface.text(.{ .x = x, .y = y, .width = right - x, .height = 1 }, shown, ts);
-        x +|= @intCast(text_width.width(shown));
-        if (f.ellipsis) {
-            try surface.text(.{ .x = x, .y = y, .width = right - x, .height = 1 }, "…", ts);
-            x +|= 1;
-        }
-    }
-
-    if (l.mark) |m| if (x < right) {
-        if (x > start) {
-            try surface.text(.{ .x = x, .y = y, .width = right - x, .height = 1 }, " ", line);
-            x +|= 1;
-        }
-        try surface.text(.{ .x = x, .y = y, .width = right - x, .height = 1 }, m.glyph, m.style);
+    try surface.text(.{ .x = x + 1, .y = y, .width = 1, .height = 1 }, " ", line);
+    x +|= 2;
+    if (l.mark) |m| {
+        try surface.text(.{ .x = x, .y = y, .width = 1, .height = 1 }, m.glyph, m.style);
         x +|= 1;
-    };
+    }
 
-    if (f.detail) {
+    if (f.left > 0) {
         try surface.text(.{ .x = x, .y = y, .width = 1, .height = 1 }, " ", line);
         x +|= 1;
-        try surface.text(
-            .{ .x = x, .y = y, .width = right - x, .height = 1 },
-            detail,
-            in.styles.detail,
-        );
-        x +|= @intCast(text_width.width(detail));
+        var room = f.left - if (f.cut) ell_w else 0;
+        var last = name_style;
+        for (pieces[0..n], 0..) |p, i| {
+            // A cut detail needs its separator, a cell of text and the `…`.
+            if (f.cut and i == detail_at and room < text_width.width(sep) + 1) break;
+            const shown = if (f.cut) text_width.fitPrefix(p.text, room) else p.text;
+            const sw: u16 = @intCast(text_width.width(shown));
+            try surface.text(.{ .x = x, .y = y, .width = right - x, .height = 1 }, shown, p.style);
+            x +|= sw;
+            room -|= sw;
+            last = p.style;
+            if (shown.len < p.text.len) break;
+        }
+        if (f.cut) {
+            try surface.text(.{ .x = x, .y = y, .width = right - x, .height = 1 }, ell, last);
+            x +|= @intCast(ell_w);
+        }
     }
 
     // A drawn piece is followed by one space in the line's style.
-    if (x > start and x < right) {
+    if (x < right) {
         try surface.text(.{ .x = x, .y = y, .width = right - x, .height = 1 }, " ", line);
-        x +|= 1;
     }
 
-    if (f.tag) {
-        const tw: u16 = @intCast(text_width.width(tag));
-        // The tag sits at the right with one line cell after it.
-        const at = right - 1 - 1 - tw;
-        if (at > x) {
-            try surface.text(.{ .x = at - 1, .y = y, .width = 1, .height = 1 }, " ", line);
-            try surface.text(
-                .{ .x = at, .y = y, .width = tw, .height = 1 },
-                tag,
-                l.tag_style orelse in.styles.tag,
-            );
-            try surface.text(.{ .x = at + tw, .y = y, .width = 1, .height = 1 }, " ", line);
-        }
+    if (f.label) {
+        const tw: u16 = @intCast(label_w);
+        // The label sits at the right with a space and one line cell after it.
+        const at = right - 2 - tw;
+        try surface.text(.{ .x = at - 1, .y = y, .width = 1, .height = 1 }, " ", line);
+        try surface.text(
+            .{ .x = at, .y = y, .width = tw, .height = 1 },
+            tag,
+            l.tag_style orelse in.styles.tag,
+        );
+        try surface.text(.{ .x = at + tw, .y = y, .width = 1, .height = 1 }, " ", line);
     }
 }
 
@@ -429,58 +478,96 @@ test "resize and zoom tags" {
 fn testStyles() Styles {
     return .{
         .rule = .{ .fg = .{ .index = 8 } },
-        .urgent = .{ .fg = .{ .index = 3 } },
+        .needs = .{ .fg = .{ .index = 3 } },
         .focus = .{ .fg = .{ .index = 11 } },
-        .title = .{},
-        .title_focus = .{ .bold = true },
+        .title = .{ .bold = true },
+        .title_focus = .{ .bold = true, .fg = .{ .index = 11 } },
         .detail = .{ .dim = true },
-        .tag = .{},
+        .tag = .{ .dim = true },
     };
 }
 
-test "fit drops the right part, the detail, the title, then the lead cell; the mark stays" {
-    const t = std.testing;
-    // Everything: "─ codex ▲ ~/src " + " git ─"
-    var f = fit(40, 5, 5, 3, true);
-    try t.expect(f.lead and f.tag and f.detail and f.title == 5 and !f.ellipsis);
-    // No room for the tag; the detail stays.
-    f = fit(17, 5, 5, 3, true);
-    try t.expect(f.lead and !f.tag and f.detail and f.title == 5);
-    // No room for the detail either.
-    f = fit(11, 5, 5, 3, true);
-    try t.expect(f.lead and !f.tag and !f.detail and f.title == 5);
-    // The title is cut with an ellipsis.
-    f = fit(8, 9, 0, 0, true);
-    try t.expect(f.lead and f.ellipsis and f.title == 3);
-    // The title is dropped.
-    f = fit(5, 9, 0, 0, true);
-    try t.expect(f.lead and f.title == 0 and !f.ellipsis);
-    // The lead cell is dropped; the mark stays.
-    f = fit(2, 9, 0, 0, true);
-    try t.expect(!f.lead and f.title == 0 and f.mark);
-    f = fit(1, 3, 0, 0, true);
-    try t.expect(!f.lead and f.mark);
-    // Nothing to show: no lead either.
-    f = fit(10, 0, 0, 0, false);
-    try t.expect(!f.lead);
+const Opts = struct { heavy: bool = true, ascii: bool = false };
+
+/// The top row of one tile `outer` columns wide (its frame included).
+fn topRow(a: std.mem.Allocator, outer: u16, l: Line, o: Opts) ![]u8 {
+    var sink: std.Io.Writer.Allocating = .init(a);
+    defer sink.deinit();
+    var s = try Surface.init(a, outer, 4);
+    defer s.deinit(&sink.writer);
+    var line = l;
+    line.rect = .{ .x = 1, .y = 1, .width = outer - 2, .height = 2 };
+    try draw(&s, .{
+        .lines = &.{line},
+        .styles = testStyles(),
+        .heavy = o.heavy,
+        .ascii = o.ascii,
+    });
+    return term.widgets.testing.rowText(a, &s, 0);
 }
 
-fn rowsOf(a: std.mem.Allocator, s: *Surface, from: u16, to: u16, out: *std.ArrayList([]u8)) !void {
-    for (from..to) |y| try out.append(a, try term.widgets.testing.rowText(a, s, @intCast(y)));
+fn expectTop(outer: u16, l: Line, o: Opts, want: []const u8) !void {
+    const a = std.testing.allocator;
+    const got = try topRow(a, outer, l, o);
+    defer a.free(got);
+    try std.testing.expectEqualStrings(want, got);
+}
+
+const mark_info: Mark = .{ .glyph = "◆", .style = .{ .fg = .{ .index = 4 } } };
+const mark_warn: Mark = .{ .glyph = "▲", .style = .{ .fg = .{ .index = 3 } } };
+const mark_idle: Mark = .{ .glyph = "○", .style = .{ .dim = true } };
+const mark_ok: Mark = .{ .glyph = "●", .style = .{ .fg = .{ .index = 2 } } };
+const mark_bad: Mark = .{ .glyph = "✕", .style = .{ .fg = .{ .index = 1 } } };
+
+test "fit cuts the left side, then drops the label, then all but the mark" {
+    const t = std.testing;
+    // Whole: "─ ● " + left + " ─ " + label + " ─".
+    var f = fit(40, 10, 5, 1);
+    try t.expect(f.lead and f.label and f.left == 10 and !f.cut);
+    // The left side is cut first, down to a first cell and `…`.
+    f = fit(20, 10, 5, 1);
+    try t.expect(f.label and f.cut and f.left == 6);
+    f = fit(16, 10, 5, 1);
+    try t.expect(f.label and f.cut and f.left == 2);
+    // Then the label goes and the left side takes the room.
+    f = fit(15, 10, 5, 1);
+    try t.expect(!f.label and f.cut and f.left == 9);
+    f = fit(12, 10, 5, 1);
+    try t.expect(!f.label and f.cut and f.left == 6);
+    f = fit(9, 10, 5, 1);
+    try t.expect(!f.label and f.cut and f.left == 3);
+    // Then everything after the mark.
+    f = fit(5, 10, 5, 1);
+    try t.expect(f.lead and !f.label and f.left == 0 and !f.cut);
+    // Last the leading line cell.
+    f = fit(2, 10, 5, 1);
+    try t.expect(!f.lead and f.left == 0 and !f.label);
+    // A mark alone with a label.
+    f = fit(13, 0, 5, 1);
+    try t.expect(f.lead and f.label and f.left == 0);
 }
 
 test "two framed panes with a gap between them" {
     const a = std.testing.allocator;
     var sink: std.Io.Writer.Allocating = .init(a);
     defer sink.deinit();
-    var s = try Surface.init(a, 22, 5);
+    var s = try Surface.init(a, 26, 5);
     defer s.deinit(&sink.writer);
     const lines = [_]Line{
-        .{ .rect = .{ .x = 1, .y = 1, .width = 8, .height = 3 }, .title = "zsh", .look = .focus },
-        .{ .rect = .{ .x = 13, .y = 1, .width = 8, .height = 3 }, .title = "vim" },
+        .{
+            .rect = .{ .x = 1, .y = 1, .width = 10, .height = 3 },
+            .title = "zsh",
+            .mark = mark_idle,
+            .look = .focus,
+        },
+        .{
+            .rect = .{ .x = 15, .y = 1, .width = 10, .height = 3 },
+            .title = "vim",
+            .mark = mark_idle,
+        },
     };
 
-    try draw(&s, .{ .lines = &lines, .styles = testStyles(), .support = .{ .heavy = false } });
+    try draw(&s, .{ .lines = &lines, .styles = testStyles(), .heavy = false });
     var out: std.ArrayList([]u8) = .empty;
     defer {
         for (out.items) |r| a.free(r);
@@ -488,12 +575,12 @@ test "two framed panes with a gap between them" {
     }
 
     try rowsOf(a, &s, 0, 5, &out);
-    try std.testing.expectEqualStrings("┌─ zsh ──┐  ┌─ vim ──┐", out.items[0]);
-    try std.testing.expectEqualStrings("│        │  │        │", out.items[1]);
-    try std.testing.expectEqualStrings("└────────┘  └────────┘", out.items[4]);
+    try std.testing.expectEqualStrings("┌─ ○ zsh ──┐  ┌─ ○ vim ──┐", out.items[0]);
+    try std.testing.expectEqualStrings("│          │  │          │", out.items[1]);
+    try std.testing.expectEqualStrings("└──────────┘  └──────────┘", out.items[4]);
     // The focused frame is in the signal, the other in the rule colour.
     try std.testing.expectEqual(Style{ .fg = .{ .index = 11 } }, s.get(0, 2).?.style);
-    try std.testing.expectEqual(Style{ .fg = .{ .index = 8 } }, s.get(12, 2).?.style);
+    try std.testing.expectEqual(Style{ .fg = .{ .index = 8 } }, s.get(14, 2).?.style);
 }
 
 test "a focused frame is heavy" {
@@ -527,7 +614,7 @@ test "frames that share their lines meet in junctions" {
         .{ .rect = .{ .x = 7, .y = 4, .width = 5, .height = 3 }, .title = "git" },
     };
 
-    try draw(&s, .{ .lines = &lines, .styles = testStyles(), .support = .{ .heavy = false } });
+    try draw(&s, .{ .lines = &lines, .styles = testStyles(), .heavy = false });
     try std.testing.expectEqualStrings("┬", s.get(6, 0).?.text);
     try std.testing.expectEqualStrings("├", s.get(6, 3).?.text);
     try std.testing.expectEqualStrings("┤", s.get(12, 3).?.text);
@@ -557,7 +644,139 @@ test "a junction has no arm into a weaker line" {
     try std.testing.expectEqualStrings("├", s.get(6, 3).?.text);
 }
 
-test "the top border holds title, dim detail and the note at the right" {
+test "the states of a tile, as the top borders of tiles 64 columns wide" {
+    const o: Opts = .{};
+    try expectTop(64, .{
+        .title = "claude-code",
+        .detail = "venomx-201",
+        .tag = "~/venom-org/venomx",
+        .mark = mark_info,
+        .look = .focus,
+    }, o, "┏━ ◆ claude-code · venomx-201 ━━━━━━━━━━━━ ~/venom-org/venomx ━┓");
+    // Resize mode: the size chip.
+    try expectTop(64, .{
+        .title = "claude-code",
+        .detail = "venomx-201",
+        .tag = " 62×19 ",
+        .tag_style = .{ .reverse = true },
+        .mark = mark_info,
+        .look = .focus,
+    }, o, "┏━ ◆ claude-code · venomx-201 ━━━━━━━━━━━━━━━━━━━━━━━  62×19  ━┓");
+    try expectTop(64, .{
+        .title = "zsh",
+        .tag = "~/venom-org",
+        .mark = mark_idle,
+    }, o, "┌─ ○ zsh ──────────────────────────────────────── ~/venom-org ─┐");
+    try expectTop(64, .{
+        .title = "opencode",
+        .detail = "venom-terminal-themes",
+        .tag = "done 2m ago",
+        .mark = mark_ok,
+    }, o, "┌─ ● opencode · venom-terminal-themes ─────────── done 2m ago ─┐");
+    try expectTop(64, .{
+        .title = "codex",
+        .detail = "venom-desk-88",
+        .tag = "needs you",
+        .mark = mark_warn,
+        .look = .needs,
+    }, o, "┌─ ▲ codex · venom-desk-88 ──────────────────────── needs you ─┐");
+    try expectTop(64, .{
+        .title = "zig",
+        .detail = "exited 1",
+        .tag = "alt+q close",
+        .mark = mark_bad,
+    }, o, "┌─ ✕ zig · exited 1 ───────────────────────────── alt+q close ─┐");
+}
+
+test "the app's glyph follows the name" {
+    try expectTop(40, .{
+        .title = "codex",
+        .detail = "ops",
+        .mark = mark_idle,
+        .mark_tag = .{ .glyph = "★", .style = .{} },
+    }, .{}, "┌─ ○ codex ★ · ops ────────────────────┐");
+}
+
+test "a long title is cut before the right label, and the state mark stays" {
+    const l: Line = .{
+        .title = "opencode",
+        .detail = "venom-terminal-themes",
+        .tag = "done 2m ago",
+        .mark = mark_ok,
+    };
+    const o: Opts = .{};
+    try expectTop(64, l, o, "┌─ ● opencode · venom-terminal-themes ─────────── done 2m ago ─┐");
+    try expectTop(40, l, o, "┌─ ● opencode · venom-… ─ done 2m ago ─┐");
+    try expectTop(24, l, o, "┌─ ● o… ─ done 2m ago ─┐");
+    try expectTop(16, l, o, "┌─ ● opencod… ─┐");
+    try expectTop(7, l, o, "┌─ ● ─┐");
+    try expectTop(3, l, o, "┌●┐");
+    // The detail goes whole once its first cell would not fit.
+    try expectTop(33, l, o, "┌─ ● opencode… ─── done 2m ago ─┐");
+}
+
+test "the detail is cut by cells: a separator and a cell of text, then the ellipsis" {
+    const l: Line = .{
+        .title = "opencode",
+        .detail = "venom-terminal-themes",
+        .tag = "done 2m ago",
+        .mark = mark_ok,
+    };
+    try expectTop(36, l, .{}, "┌─ ● opencode · ve… ─ done 2m ago ─┐");
+    try expectTop(35, l, .{}, "┌─ ● opencode · v… ─ done 2m ago ─┐");
+}
+
+test "ASCII frames use - and ... for the separator and the cut" {
+    const l: Line = .{
+        .title = "opencode",
+        .detail = "venom-terminal-themes",
+        .tag = "done 2m ago",
+        .mark = mark_ok,
+    };
+    const o: Opts = .{ .ascii = true };
+    try expectTop(64, l, o, "+- ● opencode - venom-terminal-themes ----------- done 2m ago -+");
+    try expectTop(40, l, o, "+- ● opencode - veno... - done 2m ago -+");
+    try expectTop(24, l, o, "+- ● opencode - ve... -+");
+    try expectTop(16, l, o, "+- ● openc... -+");
+}
+
+test "ASCII frames" {
+    const a = std.testing.allocator;
+    var sink: std.Io.Writer.Allocating = .init(a);
+    defer sink.deinit();
+    var s = try Surface.init(a, 13, 8);
+    defer s.deinit(&sink.writer);
+    const lines = [_]Line{
+        .{
+            .rect = .{ .x = 1, .y = 1, .width = 5, .height = 6 },
+            .title = "zsh",
+            .mark = mark_idle,
+            .look = .focus,
+        },
+        .{ .rect = .{ .x = 7, .y = 1, .width = 5, .height = 2 } },
+        .{ .rect = .{ .x = 7, .y = 4, .width = 5, .height = 3 } },
+    };
+    try draw(&s, .{ .lines = &lines, .styles = testStyles(), .ascii = true });
+    var out: std.ArrayList([]u8) = .empty;
+    defer {
+        for (out.items) |r| a.free(r);
+        out.deinit(a);
+    }
+
+    try rowsOf(a, &s, 0, 8, &out);
+    try std.testing.expectEqualStrings("+- ○ -+-----+", out.items[0]);
+    try std.testing.expectEqualStrings("|     |     |", out.items[1]);
+    try std.testing.expectEqualStrings("|     |-----+", out.items[3]);
+    try std.testing.expectEqualStrings("+-----+-----+", out.items[7]);
+    // The focused frame keeps its colour.
+    try std.testing.expectEqual(Style{ .fg = .{ .index = 11 } }, s.get(0, 3).?.style);
+}
+
+test "a light focus keeps the signal colour" {
+    try expectTop(12, .{ .title = "zsh", .mark = mark_idle, .look = .focus }, .{ .heavy = false }, "┌─ ○ zsh ──┐");
+}
+
+test "title styles: the name bold, the signal when focused, the detail dim" {
     const a = std.testing.allocator;
     var sink: std.Io.Writer.Allocating = .init(a);
     defer sink.deinit();
@@ -567,28 +786,18 @@ test "the top border holds title, dim detail and the note at the right" {
         .{
             .rect = .{ .x = 1, .y = 1, .width = 38, .height = 2 },
             .title = "claude",
-            .detail = "~/src",
+            .detail = "grp",
             .tag = "B4 · 14m",
+            .mark = mark_info,
             .look = .focus,
         },
     };
-
-    try draw(
-        &s,
-        .{
-            .lines = &lines,
-            .styles = testStyles(),
-            .support = .{ .heavy = false },
-        },
-    );
-
-    const top = try term.widgets.testing.rowText(a, &s, 0);
-    defer a.free(top);
-    try std.testing.expectEqualStrings("┌─ claude ~/src ──────────── B4 · 14m ─┐", top);
-    // The title in the focused style, the detail dim, the line in the signal.
-    try std.testing.expect(s.get(3, 0).?.style.bold);
-    try std.testing.expect(s.get(10, 0).?.style.dim);
-    try std.testing.expectEqual(Style{ .fg = .{ .index = 11 } }, s.get(21, 0).?.style);
+    try draw(&s, .{ .lines = &lines, .styles = testStyles() });
+    try std.testing.expectEqual(Style{ .fg = .{ .index = 4 } }, s.get(3, 0).?.style);
+    try std.testing.expectEqual(testStyles().title_focus, s.get(5, 0).?.style);
+    try std.testing.expect(s.get(15, 0).?.style.dim);
+    try std.testing.expectEqual(Style{ .fg = .{ .index = 11 } }, s.get(25, 0).?.style);
+    try std.testing.expect(s.get(30, 0).?.style.dim);
 }
 
 test "a one-column pane shows only its mark" {
@@ -608,6 +817,10 @@ test "a one-column pane shows only its mark" {
     try std.testing.expectEqualStrings("▲", s.get(1, 0).?.text);
     try std.testing.expectEqualStrings("┌", s.get(0, 0).?.text);
     try std.testing.expectEqualStrings("┐", s.get(2, 0).?.text);
+}
+
+fn rowsOf(a: std.mem.Allocator, s: *Surface, from: u16, to: u16, out: *std.ArrayList([]u8)) !void {
+    for (from..to) |y| try out.append(a, try term.widgets.testing.rowText(a, s, @intCast(y)));
 }
 
 test "clean drops only the bad bytes and the invisible characters" {

@@ -301,9 +301,9 @@ test "the focused pane's border and title are in the session's signal" {
     const ch = c.app.chrome;
     const blue = ch.color(ch.theme.hues.blue);
     try expectEqual(blue, surface.get(0, 1).?.style.fg);
-    try expectEqualStrings("z", surface.get(3, 1).?.text);
-    try expectEqual(blue, surface.get(3, 1).?.style.fg);
-    try expect(surface.get(3, 1).?.style.bold);
+    try expectEqualStrings("z", surface.get(5, 1).?.text);
+    try expectEqual(blue, surface.get(5, 1).?.style.fg);
+    try expect(surface.get(5, 1).?.style.bold);
 }
 
 test "the pane blocks, when listed, are the active workspace's panes in layout order, the focused one marked" {

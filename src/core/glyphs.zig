@@ -10,7 +10,7 @@ pub const Support = struct {
     heavy: bool = true,
     fang: bool = true,
 
-    pub const heavy_fallback = "light lines in the signal colour";
+    pub const heavy_fallback = "ASCII frames (+ - |), the focus in the signal colour";
     pub const fang_fallback = "/";
 
     /// A Linux console, a dumb terminal or an explicit non-UTF-8 locale
