@@ -12,7 +12,11 @@ session outlives every screen: detach, and it keeps running in the server.
 
 `venomx` with no arguments makes a session named after the current
 directory, tagged `root` with it, so the session list shows where it
-started. From the shell, `venomx new` makes others (see
+started. A pane started in a session without a directory of its own (a
+shell in an empty workspace, a new workspace, a drawer) starts in the
+directory its `root` tag names; with no `root` tag, or one that is not an
+existing directory, it starts in the server's working directory. From the
+shell, `venomx new` makes others (see
 [Getting started](getting-started.md#detach-and-come-back)); from the
 keyboard, `alt+s` does.
 

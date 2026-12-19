@@ -113,8 +113,8 @@ const spawn_params = [_]s.Field{
     // Spawn cwd and environment. Optional with no defaults; absence differs from empty.
     .{
         .name = "cwd",
-        .summary = "Absolute working directory for the new process; default: the server's " ++
-            "working directory",
+        .summary = "Absolute working directory for the new process; default: the session's " ++
+            "root tag when it names an existing directory, else the server's working directory",
         .type = str,
     },
     .{

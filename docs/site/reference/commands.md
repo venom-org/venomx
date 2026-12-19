@@ -408,7 +408,7 @@ Start argv (no shell) in a session's left or right drawer: a pane outside every 
 | `--cols` | integer | no | 80 | Initial columns |
 | `--rows` | integer | no | 24 | Initial rows |
 | `--grants` | array of object { right: string (one of: none, read, write, respond, files, spawn, admin) (required), scope: string (required) } | no |  | grants |
-| `--cwd` | string | no |  | Absolute working directory for the new process; default: the server's working directory |
+| `--cwd` | string | no |  | Absolute working directory for the new process; default: the session's root tag when it names an existing directory, else the server's working directory |
 | `--env` | array of object { name: string (required), value: string (required) } | no |  | Environment variables to set or replace in the new process, applied after env\_unset |
 | `--env-unset` | array of string | no |  | Environment variable names to remove from the inherited environment |
 | `--cwd-from` | string | no |  | Start in the working directory this pane's program reports (OSC 7, this host only), else, for a shell, its process's working directory, else the directory the pane started in, else the session's root tag, else the server's working directory; needs read on the pane; not with cwd |
@@ -1264,7 +1264,7 @@ Create a floating pane in a workspace's float layer, running argv directly (no s
 | `--cols` | integer | no | 80 | Initial columns |
 | `--rows` | integer | no | 24 | Initial rows |
 | `--grants` | array of object { right: string (one of: none, read, write, respond, files, spawn, admin) (required), scope: string (required) } | no |  | grants |
-| `--cwd` | string | no |  | Absolute working directory for the new process; default: the server's working directory |
+| `--cwd` | string | no |  | Absolute working directory for the new process; default: the session's root tag when it names an existing directory, else the server's working directory |
 | `--env` | array of object { name: string (required), value: string (required) } | no |  | Environment variables to set or replace in the new process, applied after env\_unset |
 | `--env-unset` | array of string | no |  | Environment variable names to remove from the inherited environment |
 | `--cwd-from` | string | no |  | Start in the working directory this pane's program reports (OSC 7, this host only), else, for a shell, its process's working directory, else the directory the pane started in, else the session's root tag, else the server's working directory; needs read on the pane; not with cwd |
@@ -1483,7 +1483,7 @@ Start an app and let the server place it, running argv directly (no shell) like 
 | `--cols` | integer | no | 80 | Initial columns |
 | `--rows` | integer | no | 24 | Initial rows |
 | `--grants` | array of object { right: string (one of: none, read, write, respond, files, spawn, admin) (required), scope: string (required) } | no |  | grants |
-| `--cwd` | string | no |  | Absolute working directory for the new process; default: the server's working directory |
+| `--cwd` | string | no |  | Absolute working directory for the new process; default: the session's root tag when it names an existing directory, else the server's working directory |
 | `--env` | array of object { name: string (required), value: string (required) } | no |  | Environment variables to set or replace in the new process, applied after env\_unset |
 | `--env-unset` | array of string | no |  | Environment variable names to remove from the inherited environment |
 | `--cwd-from` | string | no |  | Start in the working directory this pane's program reports (OSC 7, this host only), else, for a shell, its process's working directory, else the directory the pane started in, else the session's root tag, else the server's working directory; needs read on the pane; not with cwd |
@@ -1576,7 +1576,7 @@ Open a popup on exactly one screen: the one that minted the ticket (a binding's 
 | `--cols` | integer | no | 80 | Initial columns |
 | `--rows` | integer | no | 24 | Initial rows |
 | `--grants` | array of object { right: string (one of: none, read, write, respond, files, spawn, admin) (required), scope: string (required) } | no |  | grants |
-| `--cwd` | string | no |  | Absolute working directory for the new process; default: the server's working directory |
+| `--cwd` | string | no |  | Absolute working directory for the new process; default: the session's root tag when it names an existing directory, else the server's working directory |
 | `--env` | array of object { name: string (required), value: string (required) } | no |  | Environment variables to set or replace in the new process, applied after env\_unset |
 | `--env-unset` | array of string | no |  | Environment variable names to remove from the inherited environment |
 | `--cwd-from` | string | no |  | Start in the working directory this pane's program reports (OSC 7, this host only), else, for a shell, its process's working directory, else the directory the pane started in, else the session's root tag, else the server's working directory; needs read on the pane; not with cwd |
@@ -1676,7 +1676,7 @@ Replace an exited pane (a restored archive, or an exited pane that on\_exit kept
 | `--argv` | array of string | yes |  | argv |
 | `--ack-orphans` | boolean | no |  | Required true for a restored archive: old processes may survive and work may be duplicated; this does not certify cleanup |
 | `--grants` | array of object { right: string (one of: none, read, write, respond, files, spawn, admin) (required), scope: string (required) } | no |  | grants |
-| `--cwd` | string | no |  | Absolute working directory for the new process; default: the server's working directory |
+| `--cwd` | string | no |  | Absolute working directory for the new process; default: the session's root tag when it names an existing directory, else the server's working directory |
 | `--env` | array of object { name: string (required), value: string (required) } | no |  | Environment variables to set or replace in the new process, applied after env\_unset |
 | `--env-unset` | array of string | no |  | Environment variable names to remove from the inherited environment |
 | `--program` | string | no |  | File to execute, resolved like argv\[0\] would be; argv is then passed as given, so argv\[0\] may be any name, such as -sh for a login shell; {venomx}: the server's own executable, whatever PATH holds (the built-in popups use it); default: argv\[0\] |
@@ -1883,7 +1883,7 @@ Split a pane, running argv directly (no shell). cwd must be absolute and is not 
 | `--cols` | integer | no | 80 | Initial columns |
 | `--rows` | integer | no | 24 | Initial rows |
 | `--grants` | array of object { right: string (one of: none, read, write, respond, files, spawn, admin) (required), scope: string (required) } | no |  | grants |
-| `--cwd` | string | no |  | Absolute working directory for the new process; default: the server's working directory |
+| `--cwd` | string | no |  | Absolute working directory for the new process; default: the session's root tag when it names an existing directory, else the server's working directory |
 | `--env` | array of object { name: string (required), value: string (required) } | no |  | Environment variables to set or replace in the new process, applied after env\_unset |
 | `--env-unset` | array of string | no |  | Environment variable names to remove from the inherited environment |
 | `--cwd-from` | string | no |  | Start in the working directory this pane's program reports (OSC 7, this host only), else, for a shell, its process's working directory, else the directory the pane started in, else the session's root tag, else the server's working directory; needs read on the pane; not with cwd |
@@ -3519,7 +3519,7 @@ Create a workspace, numbered with the session's lowest free number unless number
 | `--cols` | integer | no | 80 | Initial columns |
 | `--rows` | integer | no | 24 | Initial rows |
 | `--grants` | array of object { right: string (one of: none, read, write, respond, files, spawn, admin) (required), scope: string (required) } | no |  | grants |
-| `--cwd` | string | no |  | Absolute working directory for the new process; default: the server's working directory |
+| `--cwd` | string | no |  | Absolute working directory for the new process; default: the session's root tag when it names an existing directory, else the server's working directory |
 | `--env` | array of object { name: string (required), value: string (required) } | no |  | Environment variables to set or replace in the new process, applied after env\_unset |
 | `--env-unset` | array of string | no |  | Environment variable names to remove from the inherited environment |
 | `--cwd-from` | string | no |  | Start in the working directory this pane's program reports (OSC 7, this host only), else, for a shell, its process's working directory, else the directory the pane started in, else the session's root tag, else the server's working directory; needs read on the pane; not with cwd |

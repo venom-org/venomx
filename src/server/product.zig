@@ -659,14 +659,30 @@ pub const Product = struct {
             if (from.spec) |x| x.cwd else null,
             if (session_) |x| x.tags.get("root") else null,
         };
-        for (candidates) |candidate| if (candidate) |dir| if (spawn_check.checkCwd(dir) == null and
-            isDir(try a.dupeSentinel(u8, dir, 0)))
-        {
+        for (candidates) |candidate| if (candidate) |dir| if (try usableDir(a, dir)) {
             try o.put(a, "cwd", .{ .string = dir });
             break;
         };
         _ = o.orderedRemove("cwd_from");
         return true;
+    }
+
+    /// A spawn in a session that names no directory starts at the session's
+    /// `root` tag when that is an existing absolute directory, else at the
+    /// server's directory. The choice becomes the call's `cwd`, so restore
+    /// saves it. A pane outside every session (a global popup) has no default.
+    fn rootCwd(c: *proto.Call, session_: ?*Session) !void {
+        const s = session_ orelse return;
+        const o = &c.params.object;
+        if (o.contains("cwd")) return;
+        const dir = s.tags.get("root") orelse return;
+        const a = c.arena();
+        if (try usableDir(a, dir)) try o.put(a, "cwd", .{ .string = try a.dupe(u8, dir) });
+    }
+
+    /// Whether `dir` passes the `cwd` syntax rules and names an existing directory.
+    fn usableDir(a: std.mem.Allocator, dir: []const u8) !bool {
+        return spawn_check.checkCwd(dir) == null and isDir(try a.dupeSentinel(u8, dir, 0));
     }
 
     fn isDir(path: [:0]const u8) bool {
@@ -2685,11 +2701,9 @@ pub const Product = struct {
             c.conn.identity;
 
         const creator = who.principal;
-        if (json.get(c.params, "cwd_from")) |v| if (!try self.cwdFrom(
-            c,
-            session_,
-            v.string,
-        )) return;
+        if (json.get(c.params, "cwd_from")) |v| {
+            if (!try self.cwdFrom(c, session_, v.string)) return;
+        } else try rootCwd(c, session_);
 
         const existing = target.workspace();
         // A drawer or global popup is in no workspace; any other pane
