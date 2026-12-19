@@ -176,7 +176,7 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
         # shows the session's name, not its ID.
         rows = a.screen().split('\n')
         # The taskbar lists the pane by its border title.
-        assert rows[0].startswith(' work ◤  1 ◤  sh '), rows
+        assert rows[0].startswith('   work ◤  1 ◤  sh '), rows
         assert rows[2].strip().startswith('┏━ sh '), rows
         assert any('done-400' in line for line in rows[ROWS - 6:]), rows
         # At the root map with nothing open there is no key line.
@@ -184,7 +184,7 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
         assert not any(' work ◤' in line for line in rows[1:]), rows
         # `config set` moves it to the bottom on running clients, no restart.
         def status_row(c):
-            return [i for i, line in enumerate(c.screen().split('\n')) if line.startswith(' work ◤  1 ◤')]
+            return [i for i, line in enumerate(c.screen().split('\n')) if line.startswith('   work ◤  1 ◤')]
         cli('config', 'set', '--key=status.position', '--value=bottom')
         until(lambda: status_row(a) == [ROWS - 1] and status_row(b) == [ROWS - 1], 'status line on the last row')
         cli('config', 'set', '--key=status.position', '--value=top')

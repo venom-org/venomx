@@ -2324,6 +2324,35 @@ pub const App = struct {
         };
     }
 
+    /// A bar (the status line or the key line) on row `y`: the screen's width
+    /// less the outer gap's columns at each end, which stay ground. With no
+    /// outer gap, or too narrow a screen to leave anything, it spans the screen.
+    pub fn barRect(self: *const App, y: u16) Rect {
+        const margin: u16 = self.gaps.outer.cols;
+        if (self.cols <= 2 *| margin) return .{ .y = y, .width = self.cols, .height = 1 };
+        return .{ .x = margin, .y = y, .width = self.cols - 2 * margin, .height = 1 };
+    }
+
+    /// The terminal ground (`bg`) that margins and gaps are drawn on; the
+    /// terminal's own with a transparent theme.
+    pub fn groundStyle(self: *const App) Style {
+        if (self.look.transparent) return .{};
+        return .{ .bg = self.chrome.color(self.chrome.theme.roles.bg) };
+    }
+
+    /// How many rows a tile's lower frame line is drawn above the bottom of
+    /// its rectangle, so that one gap row stays between it and the key line
+    /// (none when there is no outer gap). The panes are not resized: the
+    /// frame covers their last rows, which are not drawn.
+    pub fn frameLift(self: *const App, r: Rect) u16 {
+        const key = self.keyLineRow() orelse return 0;
+        const gap: u16 = @intFromBool(self.gaps.outer.rows > 0);
+        const lower = r.y +| r.height;
+        const limit = key -| 1 -| gap;
+        if (lower <= limit) return 0;
+        return @min(lower - limit, r.height -| 1);
+    }
+
     /// The key line's row, or null when it is off, not needed now
     /// (`key_line.needed`) or the terminal is too short for it. It is drawn
     /// over the bottom row of the panes (above a bottom status line), so
@@ -2531,7 +2560,19 @@ pub const App = struct {
             if (self.pane(o.pane)) |p| try p.place(r.inner);
         }
 
+        self.liftFrames(l.leaves.items, z);
         try self.reportSize();
+    }
+
+    /// Sets each tiled pane's lifted rows (`frameLift`); no other pane has
+    /// any: floats, popups and drawers end above the key line instead.
+    fn liftFrames(self: *App, leaves: []const geometry.Leaf, z: ?*PaneView) void {
+        for (self.panes.items) |p| {
+            const tiled = for (leaves) |leaf| {
+                if (std.mem.eql(u8, leaf.pane, p.stream.pane)) break z == null or z.? == p;
+            } else false;
+            p.setLift(if (tiled and self.overlay(p.stream.pane) == null) self.frameLift(p.rect) else 0);
+        }
     }
 
     /// Where overlay `o` goes on this screen, kept clear of `line`, the key
@@ -4921,7 +4962,7 @@ pub const App = struct {
         }
         for (self.panes.items) |p| {
             if (self.overlay(p.stream.pane) != null) continue;
-            if (p.rect.contains(x, y)) return p;
+            if (p.shown().contains(x, y)) return p;
         }
         return null;
     }
@@ -4968,18 +5009,19 @@ pub const App = struct {
             return;
         } else self.paneAt(m.x, m.y) orelse return;
 
-        if (p.rect.width == 0 or p.rect.height == 0) {
+        const area = p.shown();
+        if (area.width == 0 or area.height == 0) {
             self.releaseMouse();
             return;
         }
 
         // Keep a gesture with the pane where it began; clamp outside drags.
         m.x = @intCast(
-            std.math.clamp(@as(i32, m.x), p.rect.x, @as(i32, p.rect.x) + p.rect.width - 1),
+            std.math.clamp(@as(i32, m.x), area.x, @as(i32, area.x) + area.width - 1),
         );
 
         m.y = @intCast(
-            std.math.clamp(@as(i32, m.y), p.rect.y, @as(i32, p.rect.y) + p.rect.height - 1),
+            std.math.clamp(@as(i32, m.y), area.y, @as(i32, area.y) + area.height - 1),
         );
 
         const vt = p.stream.vt orelse return;
@@ -5344,9 +5386,10 @@ pub const App = struct {
             key.bg = base.bg;
             var dim = self.chrome.mutedText();
             dim.bg = base.bg;
-            if (self.keyboard.map.leaderText(a)) |leader| _ = try self.keyHint(
+            if (self.keyboard.map.leaderText(a)) |leader| _ = try App.keyHint(
                 surface,
                 1,
+                self.cols,
                 y,
                 .{ .keys = try std.fmt.allocPrint(a, "{s} d", .{leader}), .label = "detach" },
                 key,
@@ -5883,7 +5926,7 @@ pub const App = struct {
         p.has_title_line = true;
         const is_focus = if (self.focus) |f| std.mem.eql(u8, f, p.stream.pane) else false;
         return .{
-            .rect = p.rect,
+            .rect = p.shown(),
             .title = title,
             .detail = try self.detailOf(al, p),
             .tag = try al.dupe(u8, self.borderTag(&tag_buf, p)),
@@ -5948,7 +5991,10 @@ pub const App = struct {
     fn drawKeyLine(self: *App, surface: *Surface) !void {
         const y = self.keyLineRow().?;
         const base = self.chrome.statusBar();
-        try surface.clear(.{ .y = y, .width = self.cols, .height = 1 }, base);
+        const bar = self.barRect(y);
+        const bar_end = bar.x +| bar.width;
+        try surface.clear(.{ .y = y, .width = self.cols, .height = 1 }, self.groundStyle());
+        try surface.clear(bar.region(), base);
         var arena = std.heap.ArenaAllocator.init(self.a);
         defer arena.deinit();
         const a = arena.allocator();
@@ -5957,12 +6003,12 @@ pub const App = struct {
         key.bg = base.bg;
         var dim = self.chrome.mutedText();
         dim.bg = base.bg;
-        var x: u16 = 1;
-        var right_edge: u16 = self.cols;
+        var x: u16 = bar.x +| 1;
+        var right_edge: u16 = bar_end;
         if (line.right) |r| {
-            const w: u16 = @intCast(@min(key_line.width(r) + 1, self.cols));
-            right_edge = self.cols - w;
-            _ = try self.keyHint(surface, right_edge, y, r, key, base, dim);
+            const w: u16 = @intCast(@min(key_line.width(r) + 1, bar.width));
+            right_edge = bar_end - w;
+            _ = try App.keyHint(surface, right_edge, bar_end, y, r, key, base, dim);
         }
 
         if (line.name) |name| if (try keyChip(a, name)) |n| {
@@ -5985,15 +6031,15 @@ pub const App = struct {
                 );
                 x +|= cellsU16(key_line.separator);
             }
-            x = try self.keyHint(surface, x, y, h, key, base, dim);
+            x = try App.keyHint(surface, x, bar_end, y, h, key, base, dim);
         }
     }
 
-    /// One hint at `x`; returns where it ends.
+    /// One hint at `x`, cut at column `end`; returns where it ends.
     fn keyHint(
-        self: *const App,
         surface: *Surface,
         at: u16,
+        end: u16,
         y: u16,
         h: key_line.Hint,
         key: Style,
@@ -6009,8 +6055,8 @@ pub const App = struct {
             dim,
         } };
         for (pieces) |p| {
-            if (p[0].len == 0 or x >= self.cols) continue;
-            try surface.text(.{ .x = x, .y = y, .width = self.cols - x, .height = 1 }, p[0], p[1]);
+            if (p[0].len == 0 or x >= end) continue;
+            try surface.text(.{ .x = x, .y = y, .width = end - x, .height = 1 }, p[0], p[1]);
             x +|= cellsU16(p[0]);
         }
         return x;
@@ -6044,10 +6090,7 @@ pub const App = struct {
 
     /// `drawMoat` clipped to `area`.
     pub fn drawMoatIn(self: *const App, surface: *Surface, outer: Rect, area: Rect) !void {
-        const ground: Style = if (self.look.transparent) .{} else .{
-            .bg = self.chrome.color(self.chrome.theme.roles.bg),
-        };
-        try surface_frame.moat(surface, outer, area, ground);
+        try surface_frame.moat(surface, outer, area, self.groundStyle());
     }
 
     /// The frame of a modal surface (which-key, a picker, the prompt, a

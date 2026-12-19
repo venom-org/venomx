@@ -59,7 +59,7 @@ fn searchMatches(self: *App, surface: *Surface, p: *const PaneView, top: u64) !v
     const pat = st.last.slice();
     const t = self.chrome.theme;
     const mark = self.chrome.fill(t.hues.yellow, t.roles.bg);
-    const r = p.rect;
+    const r = p.shown();
     for (0..r.height) |y| {
         const row = top + y;
         if (row < g.low or row > g.high) continue;
@@ -91,7 +91,7 @@ pub fn drawPaneWith(self: *App, surface: *Surface, p: *PaneView, redraw: Redraw)
 }
 
 fn drawPaneContent(self: *App, surface: *Surface, p: *PaneView, redraw: Redraw) !void {
-    const r = p.rect;
+    const r = p.shown();
     if (r.width == 0 or r.height == 0) return;
     const region = r.region();
     const vt = p.stream.vt orelse {
@@ -231,7 +231,7 @@ fn highlight(self: *App, surface: *Surface, p: *const PaneView, top: u64) !void 
     const vt = p.stream.vt.?;
     if (s.epoch != vt.rows().epoch) return;
     const start, const end = s.ordered();
-    const r = p.rect;
+    const r = p.shown();
     for (0..r.height) |y| {
         const row = top + y;
         if (row < start.row or row > end.row) continue;
@@ -270,7 +270,7 @@ fn commandBlock(self: *App, surface: *Surface, p: *PaneView, top: u64) !void {
     const vt = p.stream.vt orelse return;
     const epoch = vt.rows().epoch;
     if (p.scroll_epoch != epoch) return;
-    const r = p.rect;
+    const r = p.shown();
     if (r.width == 0 or r.height == 0) return;
     // The start row at or above the top, cached for this epoch and top
     // while every row it covers is history, which does not change: an
