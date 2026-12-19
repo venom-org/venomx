@@ -1,7 +1,7 @@
 //! A pane's content as the screen draws it: its rows from the VT (or a
 //! placeholder while it has none), the loading band, copy mode's search
 //! matches, selection and search line, the command block of a scrolled
-//! pane, the scroll label and the cursor. Its border is
+//! pane, the exit label of an untiled pane, the scroll label and the cursor. Its border is
 //! `pane_border.zig`. Free functions over `App`; no state of their own.
 
 const std = @import("std");
@@ -155,6 +155,23 @@ fn drawPaneContent(self: *App, surface: *Surface, p: *PaneView, redraw: Redraw) 
     try searchMatches(self, surface, p, top);
     try highlight(self, surface, p, top);
     try commandBlock(self, surface, p, top);
+    // A tile in a session says it in its title; a float, popup, drawer or a
+    // pane-target screen has no tile frame to carry it.
+    const tiled = self.target == .session and self.overlay(p.stream.pane) == null;
+    if (p.stream.exit) |e| if (!tiled) {
+        var buf: [48]u8 = undefined;
+        const label = switch (e) {
+            .code => |c| std.fmt.bufPrint(
+                &buf,
+                " {s} exited {d} ",
+                .{ if (c == 0) "●" else "✕", c },
+            ) catch " exited ",
+            .signal => |sig| std.fmt.bufPrint(&buf, " ✕ {s} ", .{sig}) catch " exited ",
+        };
+        try cornerLabel(surface, r, label, styles.roleFill(self.chrome, if (e == .code and
+            e.code == 0) .ok else .danger));
+    };
+
     // In copy mode the position is in the border instead.
     if (p.scroll != null and p.copy == null) {
         var buf: [48]u8 = undefined;

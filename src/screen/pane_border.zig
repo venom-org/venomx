@@ -276,7 +276,8 @@ const tail_w: usize = 2;
 /// The space, at least one line cell and the space around the gap before the label.
 const gap_w: usize = 3;
 
-pub fn fit(width: usize, left_w: usize, label_w: usize) Fit {
+/// `ell` is the width of the ellipsis (3 in ASCII).
+pub fn fit(width: usize, left_w: usize, label_w: usize, ell: usize) Fit {
     var f: Fit = .{ .lead = false, .left = 0, .cut = false, .label = false };
     if (width < head_w) return f;
     f.lead = true;
@@ -290,7 +291,7 @@ pub fn fit(width: usize, left_w: usize, label_w: usize) Fit {
             return f;
         }
         // Room for a first cell and `…`.
-        if (chrome + @min(left_w, 2) <= width) {
+        if (chrome + @min(left_w, 1 + ell) <= width) {
             f.label = true;
             if (left_w > 0) {
                 f.left = width - chrome;
@@ -302,7 +303,7 @@ pub fn fit(width: usize, left_w: usize, label_w: usize) Fit {
     const room = width -| (head_w + sp + tail_w);
     if (left_w <= room) {
         f.left = left_w;
-    } else if (room >= 2) {
+    } else if (room >= 1 + ell) {
         f.left = room;
         f.cut = true;
     }
@@ -314,6 +315,7 @@ const Piece = struct { text: []const u8, style: Style };
 
 /// The separator before the detail.
 const detail_sep = " · ";
+const detail_sep_ascii = " - ";
 
 fn title(surface: *Surface, in: Input, l: Line) !void {
     if (l.rect.width == 0 or l.rect.height == 0 or l.rect.y == 0) return;
@@ -329,6 +331,10 @@ fn title(surface: *Surface, in: Input, l: Line) !void {
     const line = styleOf(in, l.look);
     const name_style = if (focus) in.styles.title_focus else in.styles.title;
 
+    const sep = if (in.ascii) detail_sep_ascii else detail_sep;
+    // `…` is not ASCII.
+    const ell = if (in.ascii) "..." else "…";
+    const ell_w = text_width.width(ell);
     // The left side after the state mark, in the order of its pieces.
     var pieces: [5]Piece = undefined;
     var n: usize = 0;
@@ -349,7 +355,7 @@ fn title(surface: *Surface, in: Input, l: Line) !void {
     const detail_at = n;
     if (detail.len > 0) {
         if (n > 0) {
-            pieces[n] = .{ .text = detail_sep, .style = in.styles.detail };
+            pieces[n] = .{ .text = sep, .style = in.styles.detail };
             n += 1;
         }
         pieces[n] = .{ .text = detail, .style = in.styles.detail };
@@ -360,7 +366,7 @@ fn title(surface: *Surface, in: Input, l: Line) !void {
     // A line with nothing to show has no title.
     if (l.mark == null and left_w == 0) return;
     const label_w = text_width.width(tag);
-    const f = fit(w, left_w, label_w);
+    const f = fit(w, left_w, label_w, ell_w);
     var x: u16 = l.rect.x;
     const right = l.rect.x + l.rect.width;
     if (!f.lead) {
@@ -377,11 +383,11 @@ fn title(surface: *Surface, in: Input, l: Line) !void {
     if (f.left > 0) {
         try surface.text(.{ .x = x, .y = y, .width = 1, .height = 1 }, " ", line);
         x +|= 1;
-        var room = f.left - @intFromBool(f.cut);
+        var room = f.left - if (f.cut) ell_w else 0;
         var last = name_style;
         for (pieces[0..n], 0..) |p, i| {
             // A cut detail needs its separator, a cell of text and the `…`.
-            if (f.cut and i == detail_at and room < detail_sep.len + 2) break;
+            if (f.cut and i == detail_at and room < text_width.width(sep) + 1 + ell_w) break;
             const shown = if (f.cut) text_width.fitPrefix(p.text, room) else p.text;
             const sw: u16 = @intCast(text_width.width(shown));
             try surface.text(.{ .x = x, .y = y, .width = right - x, .height = 1 }, shown, p.style);
@@ -391,8 +397,8 @@ fn title(surface: *Surface, in: Input, l: Line) !void {
             if (shown.len < p.text.len) break;
         }
         if (f.cut) {
-            try surface.text(.{ .x = x, .y = y, .width = right - x, .height = 1 }, "…", last);
-            x +|= 1;
+            try surface.text(.{ .x = x, .y = y, .width = right - x, .height = 1 }, ell, last);
+            x +|= @intCast(ell_w);
         }
     }
 
@@ -516,28 +522,28 @@ const mark_bad: Mark = .{ .glyph = "✕", .style = .{ .fg = .{ .index = 1 } } };
 test "fit cuts the left side, then drops the label, then all but the mark" {
     const t = std.testing;
     // Whole: "─ ● " + left + " ─ " + label + " ─".
-    var f = fit(40, 10, 5);
+    var f = fit(40, 10, 5, 1);
     try t.expect(f.lead and f.label and f.left == 10 and !f.cut);
     // The left side is cut first, down to a first cell and `…`.
-    f = fit(20, 10, 5);
+    f = fit(20, 10, 5, 1);
     try t.expect(f.label and f.cut and f.left == 6);
-    f = fit(16, 10, 5);
+    f = fit(16, 10, 5, 1);
     try t.expect(f.label and f.cut and f.left == 2);
     // Then the label goes and the left side takes the room.
-    f = fit(15, 10, 5);
+    f = fit(15, 10, 5, 1);
     try t.expect(!f.label and f.cut and f.left == 9);
-    f = fit(12, 10, 5);
+    f = fit(12, 10, 5, 1);
     try t.expect(!f.label and f.cut and f.left == 6);
-    f = fit(9, 10, 5);
+    f = fit(9, 10, 5, 1);
     try t.expect(!f.label and f.cut and f.left == 3);
     // Then everything after the mark.
-    f = fit(5, 10, 5);
+    f = fit(5, 10, 5, 1);
     try t.expect(f.lead and !f.label and f.left == 0 and !f.cut);
     // Last the leading line cell.
-    f = fit(2, 10, 5);
+    f = fit(2, 10, 5, 1);
     try t.expect(!f.lead and f.left == 0 and !f.label);
     // A mark alone with a label.
-    f = fit(13, 0, 5);
+    f = fit(13, 0, 5, 1);
     try t.expect(f.lead and f.label and f.left == 0);
 }
 
@@ -707,6 +713,30 @@ test "a long title is cut before the right label, and the state mark stays" {
     try expectTop(3, l, o, "┌●┐");
     // The detail goes whole once its first cell would not fit.
     try expectTop(33, l, o, "┌─ ● opencode… ─── done 2m ago ─┐");
+}
+
+test "the detail is cut by cells: a separator and a cell of text, then the ellipsis" {
+    const l: Line = .{
+        .title = "opencode",
+        .detail = "venom-terminal-themes",
+        .tag = "done 2m ago",
+        .mark = mark_ok,
+    };
+    try expectTop(36, l, .{}, "┌─ ● opencode · ve… ─ done 2m ago ─┐");
+}
+
+test "ASCII frames use - and ... for the separator and the cut" {
+    const l: Line = .{
+        .title = "opencode",
+        .detail = "venom-terminal-themes",
+        .tag = "done 2m ago",
+        .mark = mark_ok,
+    };
+    const o: Opts = .{ .ascii = true };
+    try expectTop(64, l, o, "+- ● opencode - venom-terminal-themes ----------- done 2m ago -+");
+    try expectTop(40, l, o, "+- ● opencode - veno... - done 2m ago -+");
+    try expectTop(24, l, o, "+- ● opencode... ------+");
+    try expectTop(16, l, o, "+- ● openc... -+");
 }
 
 test "ASCII frames" {

@@ -5169,7 +5169,9 @@ pub const App = struct {
         if (self.resizing() and self.isFocus(p)) return styles.signalFill(self.chrome);
         if (p.copy != null) return null;
         if (self.zoomed() == p) return c.fill(c.theme.roles.bg_bar, c.theme.roles.fg);
-        if (p.stream.exit == null and self.paneNeedsYou(p.stream.pane))
+        // Only a tile's label says `needs you`; a float's text is its keys.
+        if (self.overlay(p.stream.pane) == null and p.stream.exit == null and
+            self.paneNeedsYou(p.stream.pane))
             return c.text(c.theme.roles.warn);
         return null;
     }
@@ -5771,13 +5773,14 @@ pub const App = struct {
     }
 
     fn paneStatus(self: *const App, p: *const PaneView) term.theme.Status {
+        if (p.stream.exit) |e| switch (e) {
+            .code => |c| return if (c == 0) .ok else .danger,
+            .signal => return .danger,
+        };
         return switch (self.level(p.stream.pane)) {
             .info => .info,
             .warn, .urgent => .warn,
-            .none => if (p.stream.exit) |e| switch (e) {
-                .code => |c| if (c == 0) term.theme.Status.ok else term.theme.Status.danger,
-                .signal => term.theme.Status.danger,
-            } else self.reportedStatus(p.stream.pane),
+            .none => self.reportedStatus(p.stream.pane),
         };
     }
 

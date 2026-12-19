@@ -184,7 +184,7 @@ cwd the program reported with OSC 7.
 
 ```text
 ┏━ ◆ claude-code · venomx-201 ━━━━━━━━━━━━ ~/venom-org/venomx ━┓  focused
-┌─ ▲ codex · venom-desk-88 ──────────────────────── needs you ─┐  needs you
+┌─ ▲ codex · demo-88 ────────────────────────── needs you ─┐  needs you
 ┌─ ✕ zig · exited 1 ───────────────────────────── alt+q close ─┐  exited
 ```
 

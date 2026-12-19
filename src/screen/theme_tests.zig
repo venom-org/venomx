@@ -722,11 +722,7 @@ test "a tile that needs you is a light warn frame with needs you; an exited one 
         try expect(find(&surface, "┏", 1) != null);
     }
 
-    // Exited: no `needs you`, the frame stays in `border`.
-    try app.control(
-        "{\"id\":2,\"item\":{\"type\":\"pane.attention_changed\",\"data\":{\"pane\":\"p1\"," ++
-            "\"level\":\"none\",\"reason\":\"\",\"revision\":2}}}",
-    );
+    // Exited with the warn still set: ✕, no `needs you`, the frame in `border`.
     app.pane("p1").?.stream.exit = .{ .code = 1 };
     var surface = try draw(&app);
     defer surface.deinit(&devnull.writer);
@@ -823,7 +819,7 @@ test "the last OSC 133 exit, its precedence, and unknown exits" {
     try exitCode(&app, ",\"exit_code\":1");
     try programRecords(&app, "[{\"id\":\"x\",\"state\":\"working\"}]");
     try expectEqualStrings("◆", markOf(&app, "p1"));
-    // The process exit outranks both, and attention outranks the exit.
+    // The process exit outranks both, and attention does not outrank the exit.
     try programRecords(&app, "[{\"id\":\"x\",\"state\":\"blocked\"}]");
     app.pane("p1").?.stream.exit = .{ .code = 0 };
     try expectEqualStrings("●", markOf(&app, "p1"));
@@ -833,8 +829,9 @@ test "the last OSC 133 exit, its precedence, and unknown exits" {
             "\"reason\":\"\",\"revision\":1}}",
         .{},
     );
-    try expectEqualStrings("◆", markOf(&app, "p1"));
+    try expectEqualStrings("●", markOf(&app, "p1"));
     app.pane("p1").?.stream.exit = null;
+    try expectEqualStrings("◆", markOf(&app, "p1"));
 }
 
 test "malformed reports keep the old state; no event or entity creates an unknown pane; pane.removed clears it" {

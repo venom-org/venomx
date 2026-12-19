@@ -307,7 +307,7 @@ fn glyphsCheck(r: *cli.doctor.Report, sup: terminal_glyphs.Support) !void {
             .{},
         ),
         try r.print(
-            "where attach finds the same, the focused border falls back to {s}, and ◤ to {s}; " ++
+            "where attach finds the same, pane frames fall back to {s}, and ◤ to {s}; " ++
                 "the Linux console, TERM=dumb and non-UTF-8 locales cannot draw them",
             .{ terminal_glyphs.Support.heavy_fallback, terminal_glyphs.Support.fang_fallback },
         ),
