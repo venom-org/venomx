@@ -491,7 +491,13 @@ pub fn draw(self: *App, surface: *Surface) !void {
 fn placeBar(self: *const App, a: std.mem.Allocator, items: []const cs.Item) ![]cs.Placed {
     const bar = self.barRect(0);
     const placed = try status_tray.layout(a, items, bar.width);
-    for (placed) |*p| p.x +|= bar.x;
+    for (placed) |*p| {
+        p.x +|= bar.x;
+        if (p.members.len == 0) continue;
+        const members = try a.dupe(cs.Span, p.members);
+        for (members) |*m| m.x +|= bar.x;
+        p.members = members;
+    }
     return placed;
 }
 

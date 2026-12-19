@@ -94,7 +94,8 @@ a bottom status line). Where that leaves fewer than one gap row between it and
 the lower frame lines of the bottom tiles, those lines are drawn higher, over
 the tiles' last rows, until one gap row remains (with the default gaps, one row
 over each bottom tile; with no outer gap the frame line sits right above the
-bar). No pane is resized when the line comes or goes; it folds while copy mode's search line is
+bar). No pane is resized when the line comes or goes, and copy mode does not
+visit the rows the frame covers; it folds while copy mode's search line is
 typed. A float or popup that reaches the bottom row moves up one row while
 the line shows; one as tall as the workspace folds it. A drawer drawn over
 the panes (on a narrow terminal) ends above the line. Clicks on the line

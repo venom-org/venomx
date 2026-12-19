@@ -25,6 +25,10 @@ selection: ?Selection = null,
 copy: ?copy_mode.State = null,
 view: term.VtView = .{},
 rect: Rect = .{},
+/// Rows at the bottom of `rect` that a lifted frame line covers (`App.frameLift`):
+/// the pane is still `rect` big, but they are not drawn, clicked or visited
+/// by copy mode. Set when the screen places its panes.
+lift: u16 = 0,
 started: bool = false,
 /// Counts the times this stream entered a snapshot or asked for a resync
 /// (`App.frame`), once per hold, so the input hold can tell a re-entered
@@ -292,9 +296,30 @@ pub const CopyCells = struct {
 
 /// The rows copy mode may visit: loaded history down to the live view's
 /// last row.
+/// `rect` less the rows a lifted frame line covers: what is drawn.
+pub fn shown(p: *const PaneView) Rect {
+    var r = p.rect;
+    r.height -|= p.lift;
+    return r;
+}
+
+/// Set the lifted rows. A copy mode cursor that was on one is moved into
+/// view.
+pub fn setLift(p: *PaneView, lift: u16) void {
+    if (p.lift == lift) return;
+    p.lift = lift;
+    if (p.copy == null) return;
+    const vt = p.stream.vt orelse return;
+    const cells: CopyCells = .{ .vt = vt, .epoch = vt.rows().epoch };
+    const g = p.copyGrid(&cells) orelse return;
+    const st = &p.copy.?;
+    st.cursor = g.clamp(st.cursor);
+    p.keepCopyInView(vt.rows());
+}
+
 pub fn copyGrid(p: *const PaneView, cells: *const CopyCells) ?copy_mode.Grid {
     const rows = cells.vt.rows();
-    const h = p.rect.height;
+    const h = p.shown().height;
     const cols = @min(cells.vt.size().cols, p.rect.width);
     if (h == 0 or cols == 0) return null;
     const end = @min(rows.end, p.liveTop() + h);
@@ -316,10 +341,10 @@ pub fn copyGrid(p: *const PaneView, cells: *const CopyCells) ?copy_mode.Grid {
 pub fn enterCopy(p: *PaneView) bool {
     const vt = p.stream.vt orelse return false;
     const rows = vt.rows();
-    if (p.rect.height == 0) return false;
+    if (p.shown().height == 0) return false;
     if (p.scroll != null and p.scroll_epoch != rows.epoch) p.scroll = null;
     const top = p.topRow();
-    const h: u64 = p.rect.height;
+    const h: u64 = p.shown().height;
     const cur = vt.cursor();
     const y = rows.active + cur.y;
     const at: copy_mode.Point = if (y >= top and y < top + h)
@@ -383,16 +408,20 @@ pub fn copyKey(p: *PaneView, key: ?copy_mode.Key) CopyResult {
 
     p.syncCopy(g.cols);
     st.found = st.matches(g);
-    // Keep the cursor in view, scrolling no further than needed.
+    p.keepCopyInView(rows);
+    return result;
+}
+
+/// Scroll no further than needed to show the copy cursor.
+fn keepCopyInView(p: *PaneView, rows: anytype) void {
     const top = p.topRow();
-    const h: u64 = p.rect.height;
-    const row = st.cursor.row;
+    const h: u64 = p.shown().height;
+    const row = p.copy.?.cursor.row;
     const want = if (row < top) row else if (row >= top + h) row + 1 - h else top;
     if (want != top) {
         p.scroll = if (want >= p.liveTop()) null else want;
         p.scroll_epoch = rows.epoch;
     }
-    return result;
 }
 
 /// The copy mode's selection is what the screen draws and copies.

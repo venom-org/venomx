@@ -625,8 +625,63 @@ test "the key line is a bar inset by the outer gap; the bottom frame lines rise 
         std.mem.indexOf(u8, surface.get(rect.x + 1, lower).?.text, "━") != null);
     try expectEqualStrings(" ", surface.get(rect.x + 1, key - 1).?.text);
 
-    // With no outer gap the frame line sits right above the key line.
+    // The copy cursor is on a row that is shown, and the last shown row is reachable.
+    try expect(p.copy != null);
+    const cursor_y: u64 = p.copy.?.cursor.row - p.topRow();
+    try expect(cursor_y < p.shown().height);
+    _ = try c.app.feedInput("j");
+    try expect(p.copy.?.cursor.row - p.topRow() < p.shown().height);
+
+    // With no outer gap the frame line sits right above the key line,
+    // which the lifted frame still shows as a glyph on that row.
     c.app.gaps = .none;
     try c.app.place();
-    try expectEqual(@as(u16, 1), c.app.frameLift(c.app.pane("p0").?.rect) + 0);
+    c.app.dirty = true;
+    var flat = try render(&c);
+    defer drop(&flat);
+    const pane = c.app.pane("p0").?;
+    try expectEqual(@as(u16, 1), pane.lift);
+    const line = pane.rect.y + pane.shown().height;
+    try expectEqual(c.app.keyLineRow().? - 1, line);
+    const glyph = flat.get(pane.rect.x + 1, line).?.text;
+    try expect(std.mem.indexOf(u8, glyph, "─") != null or std.mem.indexOf(u8, glyph, "━") != null);
+
+    // With a two row outer gap one gap row remains: nothing is lifted.
+    c.app.gaps = .{ .inner = .{}, .outer = .{ .rows = 2, .cols = 2 } };
+    try c.app.place();
+    try expectEqual(@as(u16, 0), c.app.pane("p0").?.lift);
+}
+
+test "a float, and the pane target, keep all their rows under the key line" {
+    var c = try Screen.init(40, 14);
+    defer c.deinit();
+    c.app.gaps = .{};
+    try c.app.control(lone_workspace);
+    try c.app.control(
+        "{\"id\":2,\"item\":{\"type\":\"pane.created\",\"data\":{\"pane\":\"p9\"," ++
+            "\"session\":\"s0\",\"workspace\":\"w0\",\"layer\":\"float\"," ++
+            "\"float\":{\"width\":\"20\",\"height\":\"4\",\"anchor\":\"bottom\"," ++
+            "\"border\":\"single\",\"x\":0,\"y\":0,\"min_cols\":1,\"min_rows\":1,\"z\":1}}}}",
+    );
+    const p = c.app.pane("p0").?;
+    p.stream.vt = try @import("vt").Vt.init(a, .{ .cols = 36, .rows = 8 });
+    p.stream.phase = .live;
+    p.stream.writer = true;
+    try c.app.run(.{ .local = .copy_mode });
+    try expect(c.app.keyLineRow() != null);
+    var shown = try render(&c);
+    defer drop(&shown);
+    try expectEqual(@as(u16, 1), c.app.pane("p0").?.lift);
+    const f = c.app.pane("p9").?;
+    try expectEqual(@as(u16, 0), f.lift);
+    try expectEqual(f.rect, f.shown());
+
+    var app = try harness.leaderApp(a, .{ .pane = "p0" }, .{ .cols = 40, .rows = 14 }, .{});
+    defer app.deinit();
+    try app.resize(40, 14);
+    try app.run(.{ .local = .copy_mode });
+    try app.place();
+    const q = app.pane("p0").?;
+    try expectEqual(@as(u16, 0), q.lift);
+    try expectEqual(q.rect, q.shown());
 }

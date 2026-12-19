@@ -2353,14 +2353,6 @@ pub const App = struct {
         return @min(lower - limit, r.height -| 1);
     }
 
-    /// The part of tile rectangle `r` that is drawn: less the rows a lifted
-    /// frame line covers (`frameLift`).
-    pub fn shownRect(self: *const App, r: Rect) Rect {
-        var out = r;
-        out.height -= self.frameLift(r);
-        return out;
-    }
-
     /// The key line's row, or null when it is off, not needed now
     /// (`key_line.needed`) or the terminal is too short for it. It is drawn
     /// over the bottom row of the panes (above a bottom status line), so
@@ -2568,7 +2560,19 @@ pub const App = struct {
             if (self.pane(o.pane)) |p| try p.place(r.inner);
         }
 
+        self.liftFrames(l.leaves.items, z);
         try self.reportSize();
+    }
+
+    /// Sets each tiled pane's lifted rows (`frameLift`); no other pane has
+    /// any: floats, popups and drawers end above the key line instead.
+    fn liftFrames(self: *App, leaves: []const geometry.Leaf, z: ?*PaneView) void {
+        for (self.panes.items) |p| {
+            const tiled = for (leaves) |leaf| {
+                if (std.mem.eql(u8, leaf.pane, p.stream.pane)) break z == null or z.? == p;
+            } else false;
+            p.setLift(if (tiled and self.overlay(p.stream.pane) == null) self.frameLift(p.rect) else 0);
+        }
     }
 
     /// Where overlay `o` goes on this screen, kept clear of `line`, the key
@@ -4958,7 +4962,7 @@ pub const App = struct {
         }
         for (self.panes.items) |p| {
             if (self.overlay(p.stream.pane) != null) continue;
-            if (p.rect.contains(x, y)) return p;
+            if (p.shown().contains(x, y)) return p;
         }
         return null;
     }
@@ -5005,18 +5009,19 @@ pub const App = struct {
             return;
         } else self.paneAt(m.x, m.y) orelse return;
 
-        if (p.rect.width == 0 or p.rect.height == 0) {
+        const area = p.shown();
+        if (area.width == 0 or area.height == 0) {
             self.releaseMouse();
             return;
         }
 
         // Keep a gesture with the pane where it began; clamp outside drags.
         m.x = @intCast(
-            std.math.clamp(@as(i32, m.x), p.rect.x, @as(i32, p.rect.x) + p.rect.width - 1),
+            std.math.clamp(@as(i32, m.x), area.x, @as(i32, area.x) + area.width - 1),
         );
 
         m.y = @intCast(
-            std.math.clamp(@as(i32, m.y), p.rect.y, @as(i32, p.rect.y) + p.rect.height - 1),
+            std.math.clamp(@as(i32, m.y), area.y, @as(i32, area.y) + area.height - 1),
         );
 
         const vt = p.stream.vt orelse return;
@@ -5921,7 +5926,7 @@ pub const App = struct {
         p.has_title_line = true;
         const is_focus = if (self.focus) |f| std.mem.eql(u8, f, p.stream.pane) else false;
         return .{
-            .rect = self.shownRect(p.rect),
+            .rect = p.shown(),
             .title = title,
             .detail = try self.detailOf(al, p),
             .tag = try al.dupe(u8, self.borderTag(&tag_buf, p)),

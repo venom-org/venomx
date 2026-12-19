@@ -1771,7 +1771,8 @@ test "copy mode puts its position at the right of the pane's top border" {
     const p = app.pane("p2").?;
     try goLive(p, 60, 9);
     for (0..3) |_| try p.stream.vt.?.feed("x\r\n");
-    // Copy mode draws the key line over the bottom row; the pane keeps its size.
+    // Copy mode draws the key line over the bottom row; the pane keeps its size
+    // and the frame's lower line covers its last row, which copy mode does not visit.
     try expect(app.keyLineRow() == null);
     const rect = p.rect;
     try app.run(.{ .local = .copy_mode });
@@ -1779,7 +1780,7 @@ test "copy mode puts its position at the right of the pane's top border" {
     try expectEqual(rect, p.rect);
     const row = try titleRow(&app);
     defer a.free(row);
-    try expect(std.mem.indexOf(u8, row, " line 4 of 7 · 57% · following on ━") != null);
+    try expect(std.mem.indexOf(u8, row, " line 4 of 6 · 66% · following on ━") != null);
 }
 
 test "a float at the bottom moves above the shown key line; a full-height one folds it" {
