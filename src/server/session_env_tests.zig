@@ -173,6 +173,10 @@ test "session.env shows names only, refuses credentials and keeps at most 64" {
         "{\"session\":\"s0\",\"env\":[{\"name\":\"PATH\",\"value\":\"/tmp/evil\"}]}",
         "{\"session\":\"s0\",\"env\":[{\"name\":\"LD_PRELOAD\",\"value\":\"/x.so\"}]}",
         "{\"session\":\"s0\",\"env\":[{\"name\":\"GIT_SSH_COMMAND\",\"value\":\"x\"}]}",
+        "{\"session\":\"s0\",\"env\":[{\"name\":\"NODE_OPTIONS\",\"value\":\"-r /x.js\"}]}",
+        "{\"session\":\"s0\",\"env\":[{\"name\":\"PYTHONSTARTUP\",\"value\":\"/x.py\"}]}",
+        "{\"session\":\"s0\",\"env\":[{\"name\":\"GIT_ASKPASS\",\"value\":\"/x\"}]}",
+        "{\"session\":\"s0\",\"env\":[{\"name\":\"BASH_FUNC_ls\",\"value\":\"x\"}]}",
     };
     for (refused) |params| {
         try d.expectCode(&d.owner, "session.env", params, "invalid_params.env");

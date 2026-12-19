@@ -1892,9 +1892,11 @@ test "format: a relaunch spec round-trips; a broken one never decodes" {
         // Session variables are never credentials.
         .{ "LANE_HOME", "LANE_TOKEN" },
         .{ "/srv/lane", "vnt1.venom.g7.abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ" },
-        // Nor loader, startup or git override names.
+        // Nor names that load or run code.
         .{ "LANE_HOME", "LD_PRELOAD" },
         .{ "LANE_HOME", "GIT_CONFIG_COUNT" },
+        .{ "LANE_HOME", "NODE_OPTIONS" },
+        .{ "LANE_HOME", "BASH_FUNC_ls" },
     }) |swap| {
         const bad = try std.mem.replaceOwned(u8, a, payload, swap[0], swap[1]);
         try testing.expect(!eq(u8, bad, payload));

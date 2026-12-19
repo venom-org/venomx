@@ -191,9 +191,12 @@ const notes =
     \\every pane later started in that session gets (running panes keep theirs).
     \\It needs write and spawn on the session. Values are written to disk in
     \\checkpoints (0600), so keep secrets out: *_TOKEN and *_PRINCIPAL names and
-    \\token-shaped values are refused, and so are loader, startup and git override
-    \\names (LD_*, DYLD_*, PATH, BASH_ENV, ENV, PROMPT_COMMAND, SHELLOPTS,
-    \\BASHOPTS, GIT_SSH*, GIT_CONFIG*, GIT_EXEC_PATH). `session get` lists names only.
+    \\token-shaped values are refused, and so are names that load or run code
+    \\(LD_*, DYLD_*, PATH, BASH_ENV, ENV, PROMPT_COMMAND, SHELLOPTS, BASHOPTS,
+    \\ZDOTDIR, BASH_FUNC_*, NODE_OPTIONS, PYTHON{PATH,STARTUP,HOME},
+    \\PERL5{OPT,LIB}, RUBY{OPT,LIB}, GIT_SSH, GIT_SSH_COMMAND, GIT_CONFIG*,
+    \\GIT_EXEC_PATH, GIT_DIR, GIT_ASKPASS, SSH_ASKPASS, SUDO_ASKPASS).
+    \\`session get` lists names only.
     \\Read output that scrolled off with `pane capture-rows` (prefer it to a
     \\pane stream client): `--tail N` for the N most recent rows. To read a range, page
     \\with --epoch, --start <next> and the first page's --end until done is true.

@@ -835,9 +835,11 @@ const session_env: s.Verb = .{
         "call's own env_unset and env, which win. Panes already running keep their " ++
         "environment. The values are written to disk in checkpoints (mode 0600) with the " ++
         "session and come back on restore, so secrets don't belong here: names ending in " ++
-        "_TOKEN or _PRINCIPAL and token-shaped values are refused. Loader, shell startup and " ++
-        "git override names (LD_*, DYLD_*, PATH, BASH_ENV, ENV, PROMPT_COMMAND, SHELLOPTS, " ++
-        "BASHOPTS, GIT_SSH, GIT_SSH_COMMAND, GIT_CONFIG*, GIT_EXEC_PATH) are refused as " ++
+        "_TOKEN or _PRINCIPAL and token-shaped values are refused. Names that load or run " ++
+        "code (LD_*, DYLD_*, PATH, BASH_ENV, ENV, PROMPT_COMMAND, SHELLOPTS, BASHOPTS, " ++
+        "ZDOTDIR, BASH_FUNC_*, NODE_OPTIONS, PYTHONPATH, PYTHONSTARTUP, PYTHONHOME, " ++
+        "PERL5OPT, PERL5LIB, RUBYOPT, RUBYLIB, GIT_SSH, GIT_SSH_COMMAND, GIT_CONFIG*, " ++
+        "GIT_EXEC_PATH, GIT_DIR, GIT_ASKPASS, SSH_ASKPASS, SUDO_ASKPASS) are refused as " ++
         "reserved; unsetting them is allowed. Only names are ever shown. Needs write and spawn " ++
         "on the session.",
     .params = &.{
