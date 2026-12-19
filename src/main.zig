@@ -193,7 +193,8 @@ const notes =
     \\checkpoints (0600), so keep secrets out: *_TOKEN and *_PRINCIPAL names and
     \\token-shaped values are refused, and so are loader, startup and git override
     \\names (LD_*, DYLD_*, PATH, BASH_ENV, ENV, PROMPT_COMMAND, SHELLOPTS,
-    \\BASHOPTS, GIT_SSH*, GIT_CONFIG*, GIT_EXEC_PATH). `session get` lists names only.
+    \\BASHOPTS, GIT_SSH, GIT_SSH_COMMAND, GIT_CONFIG*, GIT_EXEC_PATH).
+    \\`session get` lists names only.
     \\Read output that scrolled off with `pane capture-rows` (prefer it to a
     \\pane stream client): `--tail N` for the N most recent rows. To read a range, page
     \\with --epoch, --start <next> and the first page's --end until done is true.

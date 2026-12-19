@@ -1,7 +1,8 @@
 //! Where a pane starts when its call names no directory: at its session's
 //! `root` tag when that is an existing directory, else at the server's
 //! directory. Checked on the started process itself, for every verb that
-//! starts a pane in a session.
+//! starts a pane in a session. A global popup is in no session, so it keeps
+//! the server's directory.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -118,4 +119,18 @@ test "a missing, relative or non-directory root tag leaves the server's director
             try expectLastCwd(d, server, x.verb);
         }
     }
+}
+
+test "a global popup with no cwd keeps the server's directory, whatever the sessions' roots" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    var buf: [std.posix.PATH_MAX]u8 = undefined;
+    const server = std.mem.sliceTo(std.c.getcwd(&buf, buf.len).?, 0);
+    // A root that differs from the server's directory, so the check tells them apart.
+    const root = if (std.mem.eql(u8, server, "/")) "/dev" else "/";
+    const d = try rootedSession(root);
+    defer d.destroy();
+    try d.ok(&d.owner, "pane.popup", "{\"scope\":\"global\",\"argv\":[\"sleep\",\"30\"]}");
+    const panes = d.product.panes.items;
+    try std.testing.expect(panes[panes.len - 1].session() == null);
+    try expectLastCwd(d, server, "pane.popup");
 }
