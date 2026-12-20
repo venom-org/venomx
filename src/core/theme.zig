@@ -227,10 +227,10 @@ pub fn paneColors256(t: *const theme.Theme, host: ?pane_stream.Colors) pane_stre
     return out;
 }
 
-test "the 256-colour grounds trve paints are entries 232 and 255" {
+test "the 256-colour grounds trve paints are entries 16 and 255" {
     const c = paneColors256(resolve(.trve), null);
     try std.testing.expectEqual([3]u8{ 0xee, 0xee, 0xee }, c.fg.?);
-    try std.testing.expectEqual([3]u8{ 0x08, 0x08, 0x08 }, c.bg.?);
+    try std.testing.expectEqual([3]u8{ 0, 0, 0 }, c.bg.?);
     try std.testing.expectEqual([3]u8{ 0, 0, 0 }, nearestPaletteRgb(.{ 0, 0, 0 }));
 }
 
@@ -238,7 +238,7 @@ test "both themes hand panes their own ground, text, cursor and ANSI 16" {
     const trve = paneColors(resolve(.trve));
     const bone = paneColors(resolve(.bone));
     try std.testing.expectEqual([3]u8{ 0xf1, 0xf1, 0xf1 }, trve.fg.?);
-    try std.testing.expectEqual([3]u8{ 0x0c, 0x09, 0x08 }, trve.bg.?);
+    try std.testing.expectEqual([3]u8{ 0, 0, 0 }, trve.bg.?);
     try std.testing.expectEqual([3]u8{ 0xf1, 0xf1, 0xf1 }, trve.cursor.?);
     try std.testing.expectEqual([3]u8{ 0x21, 0x12, 0x12 }, bone.fg.?);
     try std.testing.expectEqual([3]u8{ 0xeb, 0xe7, 0xe6 }, bone.bg.?);

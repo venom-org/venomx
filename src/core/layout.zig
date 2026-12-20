@@ -17,6 +17,7 @@ pub const Gap = struct { rows: u8 = 1, cols: u8 = 2 };
 /// A cell is about twice as tall as wide, so 1 row by 2 columns looks even.
 pub const Config = struct {
     gaps: Gaps = .{},
+    frames: Frames = .thin,
 
     /// The key of the first value out of range, or null.
     pub fn failure(self: Config) ?[]const u8 {
@@ -28,6 +29,13 @@ pub const Config = struct {
         return null;
     }
 };
+
+/// How tiles' frames are drawn. `thin`: a one-eighth line on the outer edge
+/// of the frame's cells, so the space around a frame looks as wide as its
+/// gap; it needs every inner gap, since frames that share a line meet in
+/// junctions only box lines have. `lines`: box-drawing lines through the
+/// middle of the cells.
+pub const Frames = enum { thin, lines };
 
 pub const Gaps = struct {
     inner: Gap = .{},

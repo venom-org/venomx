@@ -6,6 +6,7 @@ const term = @import("venom-term");
 const app_mod = @import("app.zig");
 const styles = @import("style.zig");
 const chrome_theme = @import("../core/root.zig").theme;
+const layout = @import("../core/root.zig").layout;
 const proto = @import("proto");
 const cfg = @import("cfg");
 const manifest = @import("../manifest.zig");
@@ -432,7 +433,7 @@ test "a five-line theme file inheriting trve is the chrome's theme; theme.list s
     try expectEqualStrings("mine", c.app.chrome.theme.name);
 
     // The file sets bg, not bg_pane: the ground inside frames stays trve's.
-    try expectGround(&c.app, .{ 0x0c, 0x09, 0x08 });
+    try expectGround(&c.app, term.theme.trve.roles.pane().rgb);
     try expectEqual(term.theme.trve.roles.fg, c.app.chrome.theme.roles.fg);
     var devnull: std.Io.Writer.Allocating = .init(a);
     defer devnull.deinit();
@@ -1018,7 +1019,7 @@ test "one bad program_status entity is skipped, the rest of the snapshot applies
     try expectEqualStrings("ok", app.shared.segments.items[0].id);
 }
 
-test "a picker is on bg_raised with a signal edge; its selected row is on bg_bar with a signal mark" {
+test "a picker is on bg_pane with a signal edge; its selected row is on bg_bar with a signal mark" {
     var app = try themedApp(.trve, .truecolor);
     defer app.deinit();
     try app.control(
@@ -1032,7 +1033,7 @@ test "a picker is on bg_raised with a signal edge; its selected row is on bg_bar
     const t = app.chrome.theme;
     const corner = find(&surface, "╭", 0).?;
     try expectEqual(app.chrome.signal(), corner.style.fg);
-    try expectEqual(term.Color{ .rgb = t.roles.bg_raised.rgb }, corner.style.bg);
+    try expectEqual(term.Color{ .rgb = t.roles.pane().rgb }, corner.style.bg);
     const mark = find(&surface, "▌", 0).?;
     try expectEqual(app.chrome.signal(), mark.style.fg);
     try expectEqual(term.Color{ .rgb = t.roles.bg_bar.rgb }, mark.style.bg);
@@ -2253,14 +2254,22 @@ test "a tile damaged under a float's moat does not patch text into it" {
 
 /// The first tile's inside and the cell before it on its row: the frame
 /// line and, one further, the left margin of the workspace.
-fn groundCells(app: *App) !struct {
+/// `groundCellsWith` box-line frames.
+fn groundCells(app: *App) !GroundCells {
+    return groundCellsWith(app, .lines);
+}
+
+const GroundCells = struct {
     inside: term.Cell,
     margin: term.Cell,
     line: term.Cell,
     top: []const term.Cell,
     defaults: term.Color,
-} {
+};
+
+fn groundCellsWith(app: *App, frames: layout.Frames) !GroundCells {
     app.gaps = .{};
+    app.frames = frames;
     try app.place();
     var devnull: std.Io.Writer.Allocating = .init(a);
     defer devnull.deinit();
@@ -2286,6 +2295,7 @@ test "frames are filled with bg_pane and the gaps and margins with bg, in every 
         app.chrome = .{ .theme = t, .mode = .truecolor, .signal_swatch = chrome_theme.defaultSignal(t) };
         app.dirty = true;
         const cells = try groundCells(&app);
+        defer a.free(cells.top);
         // The tile's default cells are painted in the surface's default ground.
         try expectEqual(term.Color.default, cells.inside.style.bg);
         try expectEqual(term.Color{ .rgb = t.roles.pane().rgb }, cells.defaults);
@@ -2293,11 +2303,26 @@ test "frames are filled with bg_pane and the gaps and margins with bg, in every 
         // The frame's line cells, the title among them, are on bg too.
         try expectEqual(term.Color{ .rgb = t.roles.bg.rgb }, cells.line.style.bg);
         // So is the whole top border, the title, its marks and padding.
-        defer a.free(cells.top);
         for (cells.top) |cell| try expectEqual(term.Color{ .rgb = t.roles.bg.rgb }, cell.style.bg);
         try expect(cells.top[1].text.len > 0);
         // A pane's programs hear the same ground over OSC 11.
         try expectEqual(t.roles.pane().rgb, chrome_theme.paneColors(t).bg.?);
+    }
+}
+
+test "a thin frame is the tile's outer edge: its line cells and title are on bg_pane" {
+    for (term.theme.builtins) |t| {
+        var app = try themedAppAt(.trve, .truecolor, 120);
+        defer app.deinit();
+        app.chrome = .{ .theme = t, .mode = .truecolor, .signal_swatch = chrome_theme.defaultSignal(t) };
+        app.dirty = true;
+        const cells = try groundCellsWith(&app, .thin);
+        defer a.free(cells.top);
+        try expectEqual(term.Color{ .rgb = t.roles.bg.rgb }, cells.margin.style.bg);
+        // The line cells keep the default ground, which is bg_pane.
+        try expectEqual(term.Color{ .rgb = t.roles.pane().rgb }, cells.defaults);
+        try expectEqual(term.Color.default, cells.line.style.bg);
+        for (cells.top) |cell| try expectEqual(term.Color.default, cell.style.bg);
     }
 }
 
@@ -2319,9 +2344,10 @@ test "a 256-colour screen paints bg, bg_pane and fg as palette entries" {
     defer surface.deinit(&devnull.writer);
     const d = surface.defaults;
     try expectEqual(term.Color{ .index = 255 }, d.fg);
-    // Inside a frame bg_pane (232); the margin, the cells under the frame
-    // line and the whole top border are bg (16).
-    try expectEqual(term.Color{ .index = 232 }, shownBg(cells.inside, d));
+    // Inside a frame bg_pane, which trve has black like bg (16); the
+    // margin, the cells under the frame line and the whole top border are
+    // bg.
+    try expectEqual(term.Color{ .index = 16 }, shownBg(cells.inside, d));
     try expectEqual(term.Color{ .index = 16 }, shownBg(cells.margin, d));
     try expectEqual(term.Color{ .index = 16 }, shownBg(cells.line, d));
     for (cells.top) |cell| try expectEqual(term.Color{ .index = 16 }, shownBg(cell, d));
@@ -2341,7 +2367,7 @@ test "a 256-colour screen tells programs the palette colours it paints" {
     defer app.deinit();
     const colors = app.paintedColors().?;
     try expectEqual([3]u8{ 0xee, 0xee, 0xee }, colors.fg.?);
-    try expectEqual([3]u8{ 0x08, 0x08, 0x08 }, colors.bg.?);
+    try expectEqual([3]u8{ 0, 0, 0 }, colors.bg.?);
 }
 
 test "a transparent 256-colour screen leaves both grounds and the text to the host" {

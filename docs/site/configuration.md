@@ -116,9 +116,9 @@ any built-in (Catppuccin, Tokyo Night, gruvbox and Rosé Pine among them) or
 one of your own theme files in `themes/` beside the config file. See
 [Themes](themes.md).
 
-**`layout`** sets the empty space around the tiles: `{ "gaps": { "inner":
-{ "rows": 1, "cols": 2 }, "outer": { "rows": 1, "cols": 2 } } }`. Every
-tile is a framed box. `inner` is the gap between two neighbouring frames
+**`layout`** sets the empty space around the tiles and how their frames are
+drawn: `{ "frames": "thin", "gaps": { "inner": { "rows": 1, "cols": 2 },
+"outer": { "rows": 1, "cols": 2 } } }`. Every tile is a framed box. `inner` is the gap between two neighbouring frames
 (`rows` between tiles stacked on each other, `cols` between tiles side by
 side) and `outer` is the gap between the frames and the edges of the
 workspace area. Each value is a whole number of cells from 0 to 16; a cell
@@ -136,7 +136,20 @@ Folding is per screen: another, wider screen on the same workspace keeps its
 gaps, and the panes keep the same split ratios. Floats, popups and toasts keep
 their margin. On the Linux console and in a non-UTF-8 locale the lines are
 ASCII (`+`, `-`, `|`). `pane resize` counts the configured gaps between the
-panes it moves, folded or not. The settings popup shows the four values under *appearance*.
+panes it moves, folded or not. The settings popup shows these values under *appearance*.
+
+`frames` is `"thin"` (the default) or `"lines"`. A thin frame is a fine
+line on the outer edge of its cells (`▔` on top, `▁` below, `▏` and `▕` at
+the sides, with the corners `🭽 🭾 🭼 🭿`), so the space around a frame looks
+as wide as its gap: a gap of one row looks like one row, not one and a half.
+The frame's cells, the title among them, are on the pane's ground. The
+focused frame is in the signal colour; a thin line has no heavy weight. The
+corners come from Unicode's Symbols for Legacy Computing, which most current
+terminals draw themselves (ghostty, kitty, WezTerm, foot, iTerm2); if yours
+shows boxes, use `"lines"`. `"lines"` draws box-drawing lines through the
+middle of the cells, heavy on the focused frame. Frames that share a line
+(an inner gap of 0, or a narrow screen that folds the gaps) are always drawn
+with lines, and so is the ASCII fallback. A change applies at once.
 
 With the mouse, a left drag on the gap between two tiles moves the divider
 of that split, as the resize keys do; with an inner gap of 0 the shared line

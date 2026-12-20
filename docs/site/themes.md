@@ -86,10 +86,11 @@ floats, popups and toasts, and a pane's default background. A program in a
 pane that asks for the background (OSC 11) is told `bg_pane`, so the colours
 it picks to match it match the inside of its frame. Every built-in sets
 `bg_pane`, and a theme file that doesn't name it keeps its base theme's.
-For a flat look, with no step between the two, set `bg_pane` to `bg`:
+`trve` is flat: its `bg_pane` is black like its `bg`. For a flat look in
+another theme, with no step between the two, set `bg_pane` to `bg`:
 
 ```json
-{ "inherits": "trve", "roles": { "bg_pane": "#000000" } }
+{ "inherits": "catppuccin-mocha", "roles": { "bg_pane": "#11111b" } }
 ```
 
 With `"transparent": true`, venomx paints neither `bg` nor `bg_pane`:
@@ -142,7 +143,7 @@ can be five lines:
 | `roles` | Any of `bg`, `bg_pane`, `bg_raised`, `bg_bar`, `selection`, `border`, `border_strong`, `fg`, `fg_dim`, `muted`, `faint`, `accent`, `on_accent`, `ok`, `warn`, `danger`, `info`, `cursor`, as `#rrggbb` |
 | `hues` | Any of `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, as `#rrggbb` |
 | `ansi` | All 16 ANSI colours, as `#rrggbb`; a truecolor screen paints programs' colours 0 to 15 in them |
-| `chrome` | `float_border`: `"rounded"` (default) or `"single"` corners on floats and boxes; `focus_border`: `"heavy"` (default) or `"light"` lines on the focused pane |
+| `chrome` | `float_border`: `"rounded"` (default) or `"single"` corners on floats and boxes; `focus_border`: `"heavy"` (default) or `"light"` lines on the focused pane when [`layout.frames`](configuration.md) is `"lines"` |
 
 On a terminal without truecolor, a colour you set falls back to the ANSI
 colour the built-in theme at the root of its `inherits` chain uses for that role.

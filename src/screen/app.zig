@@ -766,6 +766,8 @@ pub const App = struct {
     /// `layout.gaps` as configured: the empty cells between and around tiles.
     /// Read them through `liveGaps`, which folds them on a narrow screen.
     gaps: layout.Gaps = .{},
+    /// `layout.frames` as configured: how tiles' frames are drawn.
+    frames: layout.Frames = .thin,
     /// Screens narrower than this many columns fold the gaps away (0: never).
     fold_below: u16 = fold_cols,
     input: term.Input = .{},
@@ -1727,7 +1729,12 @@ pub const App = struct {
             else => return,
         };
         defer parsed.deinit();
-        if (parsed.value.failure() != null or std.meta.eql(self.gaps, parsed.value.gaps)) return;
+        if (parsed.value.failure() != null) return;
+        if (self.frames != parsed.value.frames) {
+            self.frames = parsed.value.frames;
+            self.dirty = true;
+        }
+        if (std.meta.eql(self.gaps, parsed.value.gaps)) return;
         self.gaps = parsed.value.gaps;
         try self.place();
         self.dirty = true;
@@ -2364,6 +2371,13 @@ pub const App = struct {
         return if (self.cols < self.fold_below) layout.Gaps.none else self.gaps;
     }
 
+    /// Whether tiles' frames are drawn thin: `layout.frames` asks for it and
+    /// no two frames share a line, which takes an inner gap on both axes.
+    pub fn thinFrames(self: *const App) bool {
+        const gaps = self.liveGaps();
+        return self.frames == .thin and gaps.inner.rows > 0 and gaps.inner.cols > 0;
+    }
+
     /// A bar (the status line or the key line) on row `y`: the screen's width
     /// less the outer gap's columns at each end, which stay ground. With no
     /// outer gap, or too narrow a screen to leave anything, it spans the screen.
@@ -2390,7 +2404,8 @@ pub const App = struct {
 
     /// Gives the inside of every tile's frame `bg_pane`, which is what
     /// default cells are painted in. The frame's line cells stay on the
-    /// gap ground (`onGround` finishes them once they are drawn).
+    /// gap ground (`onGround` finishes them once they are drawn), except a
+    /// thin frame's, which are on `bg_pane` too.
     fn fillFrames(self: *App, surface: *Surface, zoomed_pane: ?*PaneView) !void {
         if (self.target != .session) return;
         if (zoomed_pane) |z| return fillInside(surface, z);
@@ -6243,6 +6258,7 @@ pub const App = struct {
             if (p.rect.width > 0 and p.rect.height > 0)
                 try lines.append(arena.allocator(), try self.borderLine(arena.allocator(), p));
         };
+        const thin = self.thinFrames();
         try edges.draw(surface, .{
             .lines = lines.items,
             .styles = self.borderStyles(),
@@ -6250,8 +6266,11 @@ pub const App = struct {
             // without heavy lines would.
             .heavy = self.support.heavy and self.look.focus_border == .heavy,
             .ascii = !self.support.heavy,
+            .thin = thin,
         });
-        for (lines.items) |l| try self.ringOnGround(surface, l.rect);
+        // A thin frame's line is the outer edge of the tile: its cells and
+        // the title in them stay on `bg_pane`, like the inside.
+        if (!thin) for (lines.items) |l| try self.ringOnGround(surface, l.rect);
     }
 
     /// The bottom key line (`key_line.zig`): the open surface's name as
