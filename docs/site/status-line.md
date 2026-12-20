@@ -158,11 +158,17 @@ Each tiled pane is its own framed box, with the empty space of the
 frame is drawn on the cells around the pane, so it never covers what the
 program draws.
 
-The focused pane has a heavy frame (`┏━┓`) in the session's signal colour, and
-its name in the signal; with `chrome.focus_border` set to `light`, or on a
-screen that cannot draw heavy lines, it is a light frame in the signal. Other
-panes have a light frame in the `border` colour. A pane that needs you
-(attention `warn` or `urgent`, or its program reports waiting) has a light frame
+By default ([`layout.frames`](configuration.md) `"thin"`) a frame is a fine
+line on the outer edge of its cells (`🭽▔▔🭾`, `▏ ▕`, `🭼▁▁🭿`), with the title
+on the pane's ground under its top line; the focused pane's frame and name
+are in the session's signal colour, the others' frames in `border`. With
+`"lines"`, where frames share a line, on a screen without colour and in the
+ASCII fallback, frames are box-drawing lines, as in the example below: the
+focused pane has a heavy frame (`┏━┓`) in the signal, and its name in the
+signal; with `chrome.focus_border` set to `light`, or on a screen that cannot
+draw heavy lines, it is a light frame in the signal. Other panes have a light
+frame in the `border` colour. In both styles, a pane that needs you
+(attention `warn` or `urgent`, or its program reports waiting) has a frame
 in `warn`, `▲` and `needs you` at the right, unless it has focus: the focused
 frame stays in the signal and the mark and label still show it. An exited pane
 keeps its `border` frame, shows `✕` in `danger` (non-zero exit or a signal) or

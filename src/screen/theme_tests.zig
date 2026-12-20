@@ -2326,6 +2326,27 @@ test "a thin frame is the tile's outer edge: its line cells and title are on bg_
     }
 }
 
+test "thin frames fall back to lines in ASCII, keeping the gap ground, and with no colour" {
+    var app = try themedAppAt(.trve, .truecolor, 120);
+    defer app.deinit();
+    app.gaps = .{};
+    app.frames = .thin;
+    try expect(app.thinFrames());
+    app.support.heavy = false;
+    try expect(!app.thinFrames());
+    app.chrome.theme = term.theme.byName("catppuccin-mocha").?;
+    app.dirty = true;
+    const cells = try groundCellsWith(&app, .thin);
+    defer a.free(cells.top);
+    const t = app.chrome.theme;
+    try expectEqual(term.Color{ .rgb = t.roles.bg.rgb }, cells.line.style.bg);
+    for (cells.top) |cell| try expectEqual(term.Color{ .rgb = t.roles.bg.rgb }, cell.style.bg);
+
+    app.support.heavy = true;
+    app.chrome.mode = .none;
+    try expect(!app.thinFrames());
+}
+
 /// A cell's background as the terminal shows it: a default one is the
 /// surface's default ground.
 fn shownBg(cell: term.Cell, defaults: term.Surface.Defaults) term.Color {

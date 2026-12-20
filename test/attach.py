@@ -94,7 +94,9 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
     (root / 'cfg' / 'venomx').mkdir(parents=True)
     # Two screens on one workspace: mirror, not the default swap.
     (root / 'cfg' / 'venomx' / 'config.json').write_text('{ "keys": ' + LEADER_KEYS + ', "screens": { "same_workspace": "mirror" } }\n')
-    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh')
+    # No colour, whatever the test runner asked for: frames are box lines,
+    # the focused one heavy (thin frames are checked on a colour screen below).
+    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh', NO_COLOR='1')
     path, env, cli = str(vx.socket), vx.env, vx.cli
 
     def attach(*args):
@@ -177,7 +179,7 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
         rows = a.screen().split('\n')
         # The taskbar lists the pane by its border title.
         assert rows[0].startswith('   work ◤  1 ◤  sh '), rows
-        assert rows[2].strip().startswith('🭽▔ ○ sh '), rows
+        assert rows[2].strip().startswith('┏━ ○ sh '), rows
         assert any('done-400' in line for line in rows[ROWS - 6:]), rows
         # At the root map with nothing open there is no key line.
         assert not any('ctrl+b menu' in line for line in rows), rows
@@ -194,16 +196,10 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
         # value out of range is refused.
         assert cli('config', 'set', '--key=layout.gaps.outer.cols', '--value=17', code=2)['error']['code'].startswith('invalid_params')
         cli('config', 'set', '--key=layout.gaps.outer.cols', '--value=0')
-        until(lambda: all(x.screen().split('\n')[2].startswith('🭽▔ ○ sh ') for x in (a, b)), 'frames at the left edge')
+        until(lambda: all(x.screen().split('\n')[2].startswith('┏━ ○ sh ') for x in (a, b)), 'frames at the left edge')
         cli('config', 'set', '--key=layout.gaps.outer.cols', '--value=2')
-        until(lambda: all(x.screen().split('\n')[2].startswith('  🭽▔ ○ sh ') for x in (a, b)), 'default gaps again')
-        # `layout.frames` is hot too: box lines, then thin frames again.
-        assert cli('config', 'set', '--key=layout.frames', '--value=dotted', code=2)['error']['code'].startswith('invalid_params')
-        cli('config', 'set', '--key=layout.frames', '--value=lines')
-        until(lambda: all(x.screen().split('\n')[2].startswith('  ┏━ ○ sh ') for x in (a, b)), 'box-line frames')
-        cli('config', 'set', '--key=layout.frames', '--value=thin')
-        until(lambda: all(x.screen().split('\n')[2].startswith('  🭽▔ ○ sh ') for x in (a, b)), 'thin frames again')
-        print('ok layout.gaps and layout.frames are hot and checked')
+        until(lambda: all(x.screen().split('\n')[2].startswith('  ┏━ ○ sh ') for x in (a, b)), 'default gaps again')
+        print('ok layout.gaps is hot and checked')
         # A command that sets no title shows by its
         # sampled process name in the pane's border, and the shell's name after it exits.
         def middle(c):
@@ -227,7 +223,7 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
             c.shows('● e2e segment')
             # The workspace with the pane is marked; the pane's mark is in its border.
             until(lambda: re.search(r'◤  1 ▲ ', c.screen().split('\n')[0]), 'workspace marked for attention')
-            until(lambda: re.search(r'🭽▔ ▲ sh ', c.screen().split('\n')[2]), 'lone pane with its mark in its border')
+            until(lambda: re.search(r'┏━ ▲ sh ', c.screen().split('\n')[2]), 'lone pane with its mark in its border')
             assert 'warn' not in ''.join(c.screen().split('\n')[1:]), c.screen()
             assert 'gone with conn' not in c.screen()
         cli('status', 'clear', '--id=user.e2e')
@@ -239,7 +235,7 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
 
         # Typing in one client reaches the shared PTY and shows in both.
         a.type(b'echo typed-in-a\r')
-        a.shows('▏typed-in-a'); b.shows('▏typed-in-a')
+        a.shows('┃typed-in-a'); b.shows('┃typed-in-a')
 
         # Scrolling is client-local: A moves back, B stays on the live screen.
         for _ in range(4):
@@ -257,30 +253,30 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
         # Killing one client affects neither the pane nor the other client.
         a.kill(); clients.remove(a)
         b.type(b'echo from-b\r')
-        b.shows('▏from-b')
+        b.shows('┃from-b')
         assert 'from-b' in cli('pane', 'capture', f'--pane={pane}')['text']
 
         # Reattaching restores the screen from a fresh snapshot.
         a2 = join('--session', 's0')
-        a2.shows('▏from-b'); a2.shows('typed-in-a')
+        a2.shows('┃from-b'); a2.shows('typed-in-a')
         # Restored history is scrollable after backfill.
         a2.type(PREFIX + PAGE_UP)
         a2.hides('from-b')
 
         # Topology changes from any client appear in every client.
         cli('pane', 'split', f'--pane={pane}', '--axis=cols', '--argv=["/bin/sh"]')
-        until(lambda: all(x.screen().count('▕') > ROWS for x in (a2, b)), 'the split shows')
+        until(lambda: all(re.search('[│┃]', x.screen()) for x in (a2, b)), 'the split shows')
         # pane.list carries argv0, and a pane with no
         # OSC 2 title shows it on its title line.
         for p in cli('pane', 'list')['panes']:
             if p['pane'] == pane:
                 assert p.get('argv0') == 'sh', p
         # The title line has no pane ID.
-        until(lambda: all(re.search('🭽▔ [○◆▲●✕] sh ', x.screen().split('\n')[2]) for x in (a2, b)), 'title line shows argv0')
+        until(lambda: all(re.search('[┏┌][━─] [○◆▲●✕] sh ', x.screen().split('\n')[2]) for x in (a2, b)), 'title line shows argv0')
         # A binding is a schema verb: split again from inside the client.
         b.type(PREFIX + b'-')
         until(lambda: len([n for n in cli('workspace', 'get', '--workspace=w0')['nodes'] if n['kind'] == 'pane']) == 3, 'binding split')
-        until(lambda: all(x.screen().count('🭽') == 3 for x in (a2, b)), 'three frames')
+        b.shows('─'); a2.shows('─')
         # Removal of a focused pane falls back locally; a workspace closed under it too.
         cli('workspace', 'create', '--session=s0', '--name=logs', '--argv=["/bin/sh","-c","exit 3"]')
         b.shows('1  2 logs')
@@ -351,7 +347,7 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-archive-') as root:
     root = Path(root)
     (root / 'cfg' / 'venomx').mkdir(parents=True)
     (root / 'cfg' / 'venomx' / 'config.json').write_text('{ "keys": ' + LEADER_KEYS + ', "recovery": { "enabled": true, "auto": false, "interval_ms": 3600000, "terminal_text": "plain" } }\n')
-    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh')
+    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh', NO_COLOR='1')
     path, env, cli = str(vx.socket), vx.env, vx.cli
 
     def attach(*args):
@@ -395,7 +391,7 @@ with tempfile.TemporaryDirectory(prefix='vx-keys-') as root:
     (root / 'cfg' / 'venomx').mkdir(parents=True)
     # The defaults, with the leader ctrl+b.
     (root / 'cfg' / 'venomx' / 'config.json').write_text('{ "keys": ' + LEADER_KEYS + ' }\n')
-    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh')
+    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh', NO_COLOR='1')
     path, env, cli = str(vx.socket), vx.env, vx.cli
 
     def capture(pane):
@@ -408,7 +404,7 @@ with tempfile.TemporaryDirectory(prefix='vx-keys-') as root:
         # A program that shows every byte it gets.
         left = cli('workspace', 'create', '--session=s0', '--argv=' + json.dumps(['/bin/sh', '-c', 'stty -icanon -echo; exec cat -v']))['pane']
         c = Client(['--session', 's0', '--socket', path], env)
-        c.shows('▔', 'the pane')
+        c.shows('━', 'the pane')
         # Leader leader sends the leader to the pane, from legacy and Kitty
         # host input. The popup, levels, directions, resize, lock and the
         # rest of the grammar are keys_tests.zig's.
@@ -436,7 +432,7 @@ with tempfile.TemporaryDirectory(prefix='vx-keys-') as root:
 # unknown theme is rejected by `config check`.
 with tempfile.TemporaryDirectory(prefix='vx-attach-theme-') as root:
     root = Path(root)
-    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh')
+    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh', NO_COLOR='1')
     path, env, cli = str(vx.socket), vx.env, vx.cli
     # A truecolor screen, whatever colour the test runner asked for.
     screen = {k: v for k, v in dict(env, COLORTERM='truecolor').items() if k != 'NO_COLOR'}
@@ -470,6 +466,18 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-theme-') as root:
         c = Client([f'--pane={probe("trve")}', '--socket', path], screen)
         got = answer('trve', c)
         assert 'rgb:0000/0000/0000' in got and 'rgb:f1f1/f1f1/f1f1' in got, got
+        c.kill(); c.close(); c = None
+        # A screen with colour draws the tiles' frames thin by default;
+        # `layout.frames` is hot and checked.
+        c = Client(['--session', 's0', '--socket', path], screen)
+        TL = '\U0001FB7D'
+        until(lambda: TL + '▔ ' in c.screen() and '▕' in c.screen() and '┃' not in c.screen(), 'thin frames by default')
+        assert cli('config', 'set', '--key=layout.frames', '--value=dotted', code=2)['error']['code'].startswith('invalid_params')
+        cli('config', 'set', '--key=layout.frames', '--value=lines')
+        until(lambda: '┏━ ' in c.screen() and TL not in c.screen(), 'box-line frames')
+        cli('config', 'set', '--key=layout.frames', '--value=thin')
+        until(lambda: TL + '▔ ' in c.screen(), 'thin frames again')
+        print('ok a colour screen draws thin frames by default; layout.frames is hot and checked')
         # A bad theme name never becomes effective.
         r = vx.run('config', 'set', '--key=theme.dark', '--value=../nope')
         assert r.returncode != 0, (r.stdout, r.stderr)

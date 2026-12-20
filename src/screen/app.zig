@@ -2371,11 +2371,13 @@ pub const App = struct {
         return if (self.cols < self.fold_below) layout.Gaps.none else self.gaps;
     }
 
-    /// Whether tiles' frames are drawn thin: `layout.frames` asks for it and
-    /// no two frames share a line, which takes an inner gap on both axes.
+    /// Whether tiles' frames are drawn thin: `layout.frames` asks for it, no
+    /// two frames share a line (an inner gap on both axes), the screen draws
+    /// more than ASCII, and it has colour, the thin focus cue.
     pub fn thinFrames(self: *const App) bool {
         const gaps = self.liveGaps();
-        return self.frames == .thin and gaps.inner.rows > 0 and gaps.inner.cols > 0;
+        return self.frames == .thin and gaps.inner.rows > 0 and gaps.inner.cols > 0 and
+            self.support.heavy and self.chrome.mode != .none;
     }
 
     /// A bar (the status line or the key line) on row `y`: the screen's width
