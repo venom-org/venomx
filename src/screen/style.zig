@@ -218,7 +218,7 @@ test "a transparent ground leaves the background to the host, text stays the the
     );
     try std.testing.expectEqual(term.Surface.Defaults{ .fg = fg }, groundDefaults(truecolor, true));
     try std.testing.expectEqual(
-        term.Surface.Defaults{ .fg = .{ .index = 255 }, .bg = .{ .index = 232 } },
+        term.Surface.Defaults{ .fg = .{ .index = 255 }, .bg = .{ .index = 16 } },
         groundDefaults(.{ .theme = t, .mode = .ansi256 }, false),
     );
     for ([_]Chrome{ .{ .theme = t, .mode = .ansi16 }, .{ .theme = t, .mode = .none } }) |c|
@@ -231,7 +231,7 @@ test "a transparent ground leaves the background to the host, text stays the the
         floatGround(truecolor, false).bg,
     );
     try std.testing.expectEqual(
-        term.Color{ .index = 232 },
+        term.Color{ .index = 16 },
         floatGround(.{ .theme = t, .mode = .ansi256 }, false).bg,
     );
     // A transparent 256-colour screen leaves the float's ground to the

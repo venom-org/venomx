@@ -663,8 +663,7 @@ test "the key line is a bar inset by the outer gap; the bottom frame lines rise 
     try expectEqual(@as(u16, 1), c.app.frameLift(rect));
     const lower = rect.y + rect.height - 1;
     try expectEqual(key - 2, lower);
-    try expect(std.mem.indexOf(u8, surface.get(rect.x + 1, lower).?.text, "─") != null or
-        std.mem.indexOf(u8, surface.get(rect.x + 1, lower).?.text, "━") != null);
+    try expectEqualStrings("▁", surface.get(rect.x + 1, lower).?.text);
     try expectEqualStrings(" ", surface.get(rect.x + 1, key - 1).?.text);
 
     // The copy cursor is on a row that is shown, and the last shown row is reachable.

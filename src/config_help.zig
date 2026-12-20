@@ -274,6 +274,11 @@ pub const descriptions = [_]cfg.FieldPolicy{
     },
 
     .{
+        .key = "layout.frames",
+        .description = "How tiles' frames are drawn: thin (a fine line on the frame's outer edge, " ++
+            "so gaps look their size) or lines (box-drawing lines).",
+    },
+    .{
         .key = "layout.gaps.inner.rows",
         .minimum = 0,
         .maximum = 16,

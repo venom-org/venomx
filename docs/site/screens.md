@@ -33,7 +33,9 @@ changes. `pane open` without a pane of its own opens on the screen whose host
 terminal has focus.
 
 Each screen draws every tile of its workspace as its own framed box, with
-gaps between the boxes and around them ([`layout.gaps`](configuration.md)).
+gaps between the boxes and around them ([`layout.gaps`](configuration.md)),
+in thin lines on the boxes' outer edges or in box-drawing lines
+([`layout.frames`](configuration.md)).
 A pane's size is the inside of its frame. Under 100 columns the gaps fold and
 neighbouring boxes share their lines.
 

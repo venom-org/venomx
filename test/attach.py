@@ -94,7 +94,9 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
     (root / 'cfg' / 'venomx').mkdir(parents=True)
     # Two screens on one workspace: mirror, not the default swap.
     (root / 'cfg' / 'venomx' / 'config.json').write_text('{ "keys": ' + LEADER_KEYS + ', "screens": { "same_workspace": "mirror" } }\n')
-    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh')
+    # No colour, whatever the test runner asked for: frames are box lines,
+    # the focused one heavy (thin frames are checked on a colour screen below).
+    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh', NO_COLOR='1')
     path, env, cli = str(vx.socket), vx.env, vx.cli
 
     def attach(*args):
@@ -345,7 +347,7 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-archive-') as root:
     root = Path(root)
     (root / 'cfg' / 'venomx').mkdir(parents=True)
     (root / 'cfg' / 'venomx' / 'config.json').write_text('{ "keys": ' + LEADER_KEYS + ', "recovery": { "enabled": true, "auto": false, "interval_ms": 3600000, "terminal_text": "plain" } }\n')
-    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh')
+    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh', NO_COLOR='1')
     path, env, cli = str(vx.socket), vx.env, vx.cli
 
     def attach(*args):
@@ -389,7 +391,7 @@ with tempfile.TemporaryDirectory(prefix='vx-keys-') as root:
     (root / 'cfg' / 'venomx').mkdir(parents=True)
     # The defaults, with the leader ctrl+b.
     (root / 'cfg' / 'venomx' / 'config.json').write_text('{ "keys": ' + LEADER_KEYS + ' }\n')
-    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh')
+    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh', NO_COLOR='1')
     path, env, cli = str(vx.socket), vx.env, vx.cli
 
     def capture(pane):
@@ -430,7 +432,7 @@ with tempfile.TemporaryDirectory(prefix='vx-keys-') as root:
 # unknown theme is rejected by `config check`.
 with tempfile.TemporaryDirectory(prefix='vx-attach-theme-') as root:
     root = Path(root)
-    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh')
+    vx = vxtest.Case(EXE, root, socket=root / 'd.sock', PS1='$ ', ENV='', TERM='xterm-256color', SHELL='/bin/sh', NO_COLOR='1')
     path, env, cli = str(vx.socket), vx.env, vx.cli
     # A truecolor screen, whatever colour the test runner asked for.
     screen = {k: v for k, v in dict(env, COLORTERM='truecolor').items() if k != 'NO_COLOR'}
@@ -463,7 +465,19 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-theme-') as root:
         cli('config', 'reload')
         c = Client([f'--pane={probe("trve")}', '--socket', path], screen)
         got = answer('trve', c)
-        assert 'rgb:0c0c/0909/0808' in got and 'rgb:f1f1/f1f1/f1f1' in got, got
+        assert 'rgb:0000/0000/0000' in got and 'rgb:f1f1/f1f1/f1f1' in got, got
+        c.kill(); c.close(); c = None
+        # A screen with colour draws the tiles' frames thin by default;
+        # `layout.frames` is hot and checked.
+        c = Client(['--session', 's0', '--socket', path], screen)
+        TL = '\U0001FB7D'
+        until(lambda: TL + '▔ ' in c.screen() and '▕' in c.screen() and '┃' not in c.screen(), 'thin frames by default')
+        assert cli('config', 'set', '--key=layout.frames', '--value=dotted', code=2)['error']['code'].startswith('invalid_params')
+        cli('config', 'set', '--key=layout.frames', '--value=lines')
+        until(lambda: '┏━ ' in c.screen() and TL not in c.screen(), 'box-line frames')
+        cli('config', 'set', '--key=layout.frames', '--value=thin')
+        until(lambda: TL + '▔ ' in c.screen(), 'thin frames again')
+        print('ok a colour screen draws thin frames by default; layout.frames is hot and checked')
         # A bad theme name never becomes effective.
         r = vx.run('config', 'set', '--key=theme.dark', '--value=../nope')
         assert r.returncode != 0, (r.stdout, r.stderr)

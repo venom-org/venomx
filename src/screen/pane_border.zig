@@ -55,6 +55,11 @@ pub const Input = struct {
     heavy: bool = true,
     /// Frames in ASCII: `+`, `-` and `|` (the Linux console, a non-UTF-8 locale).
     ascii: bool = false,
+    /// Thin frames: a one-eighth line on the outer edge of the frame's
+    /// cells, so the space around a frame looks as wide as its gap. Only
+    /// for frames that share no line; focus is shown by colour alone.
+    /// `ascii` wins.
+    thin: bool = false,
 };
 
 /// A frame: the cells around a pane's rectangle.
@@ -175,6 +180,10 @@ pub fn draw(surface: *Surface, in: Input) !void {
     for (in.lines) |l| {
         if (!drawn(l)) continue;
         const f = frameOf(l);
+        if (in.thin and !in.ascii) {
+            try thinFrame(surface, f, styleOf(in, l.look));
+            continue;
+        }
         var y = f.y0;
         while (y <= f.y1) : (y += 1) {
             var x = f.x0;
@@ -187,6 +196,38 @@ pub fn draw(surface: *Surface, in: Input) !void {
         }
     }
     for (in.lines) |l| try title(surface, in, l);
+}
+
+/// The glyphs of a thin frame: one-eighth lines on the outer edge of each
+/// cell, the corners from Symbols for Legacy Computing.
+const thin = struct {
+    const top = "▔";
+    const bottom = "▁";
+    const left = "▏";
+    const right = "▕";
+    const top_left = "\u{1FB7D}";
+    const top_right = "\u{1FB7E}";
+    const bottom_left = "\u{1FB7C}";
+    const bottom_right = "\u{1FB7F}";
+};
+
+/// Frame `f` drawn thin, in `style`.
+fn thinFrame(surface: *Surface, f: Frame, style: Style) !void {
+    var y = f.y0;
+    while (y <= f.y1) : (y += 1) {
+        var x = f.x0;
+        const edge = y == f.y0 or y == f.y1;
+        const step: i32 = if (edge) 1 else f.x1 - f.x0;
+        while (x <= f.x1) : (x += step) {
+            if (x < 0 or y < 0) continue;
+            const glyph = if (y == f.y0)
+                (if (x == f.x0) thin.top_left else if (x == f.x1) thin.top_right else thin.top)
+            else if (y == f.y1)
+                (if (x == f.x0) thin.bottom_left else if (x == f.x1) thin.bottom_right else thin.bottom)
+            else if (x == f.x0) thin.left else thin.right;
+            try surface.put(@intCast(x), @intCast(y), .{ .text = glyph, .style = style });
+        }
+    }
 }
 
 /// Bidi marks, embeddings, overrides and isolates, and the other invisible
@@ -570,6 +611,48 @@ test "two framed panes with a gap between them" {
     // The focused frame is in the signal, the other in the rule colour.
     try std.testing.expectEqual(Style{ .fg = .{ .index = 11 } }, s.get(0, 2).?.style);
     try std.testing.expectEqual(Style{ .fg = .{ .index = 8 } }, s.get(14, 2).?.style);
+}
+
+test "thin frames: one-eighth lines on the outer edge, focus by colour alone" {
+    const a = std.testing.allocator;
+    var sink: std.Io.Writer.Allocating = .init(a);
+    defer sink.deinit();
+    var s = try Surface.init(a, 26, 5);
+    defer s.deinit(&sink.writer);
+    const lines = [_]Line{
+        .{
+            .rect = .{ .x = 1, .y = 1, .width = 10, .height = 3 },
+            .title = "zsh",
+            .mark = mark_idle,
+            .look = .focus,
+        },
+        .{
+            .rect = .{ .x = 15, .y = 1, .width = 10, .height = 3 },
+            .title = "vim",
+            .mark = mark_idle,
+        },
+    };
+
+    // Heavy is asked for, but a thin line has one weight.
+    try draw(&s, .{ .lines = &lines, .styles = testStyles(), .heavy = true, .thin = true });
+    var out: std.ArrayList([]u8) = .empty;
+    defer {
+        for (out.items) |r| a.free(r);
+        out.deinit(a);
+    }
+
+    try rowsOf(a, &s, 0, 5, &out);
+    try std.testing.expectEqualStrings("\u{1FB7D}▔ ○ zsh ▔▔\u{1FB7E}  \u{1FB7D}▔ ○ vim ▔▔\u{1FB7E}", out.items[0]);
+    try std.testing.expectEqualStrings("▏          ▕  ▏          ▕", out.items[1]);
+    try std.testing.expectEqualStrings("\u{1FB7C}▁▁▁▁▁▁▁▁▁▁\u{1FB7F}  \u{1FB7C}▁▁▁▁▁▁▁▁▁▁\u{1FB7F}", out.items[4]);
+    try std.testing.expectEqual(Style{ .fg = .{ .index = 11 } }, s.get(0, 2).?.style);
+    try std.testing.expectEqual(Style{ .fg = .{ .index = 8 } }, s.get(14, 2).?.style);
+    // Every glyph is one cell wide.
+    try std.testing.expectEqual(@as(usize, 26), text_width.width(out.items[0]));
+
+    // ASCII wins over thin.
+    try draw(&s, .{ .lines = &lines, .styles = testStyles(), .thin = true, .ascii = true });
+    try std.testing.expectEqualStrings("+", s.get(0, 0).?.text);
 }
 
 test "a focused frame is heavy" {
