@@ -122,6 +122,7 @@ fn commandSummary(c: keys.Command) []const u8 {
                 "with none, a shell in it",
             .toggle_right_drawer => return "open or close the session's right drawer here; " ++
                 "with none, a shell in it",
+            .toggle_gaps => return "turn the gaps around tiles off or on, on every screen",
             .pane_to_next_screen => return "move the focused pane to the workspace the next " ++
                 "screen shows",
             .pane_to_prev_screen => return "move the focused pane to the workspace the previous " ++

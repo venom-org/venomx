@@ -1113,7 +1113,7 @@ const Loop = struct {
             floats.configure(self.product, current.floats);
             self.product.screens.config = current.screens;
             self.product.attention = current.attention;
-            self.product.gaps = current.layout.gaps;
+            self.product.gaps = current.layout.gaps.gaps();
             self.product.notify = current.notify;
             self.product.clipboard = current.clipboard;
             self.product.rules = current.rules;
@@ -1222,7 +1222,7 @@ const Daemon = struct {
             .runs = .{ .settings = config.current().run },
             .floats = .{ .config = config.current().floats },
             .attention = config.current().attention,
-            .gaps = config.current().layout.gaps,
+            .gaps = config.current().layout.gaps.gaps(),
             .notify = config.current().notify,
             .clipboard = config.current().clipboard,
             .env_keep = config.current().recovery.env_keep,

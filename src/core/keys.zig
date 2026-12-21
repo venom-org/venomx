@@ -305,6 +305,9 @@ pub const Local = enum {
     /// shell there, opened here (`drawer.set`).
     toggle_left_drawer,
     toggle_right_drawer,
+    /// Turn the gaps between and around tiles off, or on again, on every
+    /// screen (`config.set` of `layout.gaps.enabled`).
+    toggle_gaps,
 };
 
 /// Built-in product mutations. Each names a schema verb, checked at compile
@@ -615,6 +618,7 @@ pub const Section = enum {
                 .dismiss_popup,
                 .toggle_left_drawer,
                 .toggle_right_drawer,
+                .toggle_gaps,
                 .copy_mode,
                 .clear_selection,
                 => .panes,
@@ -824,6 +828,7 @@ pub const builtin_json =
     \\      "K": { "do": "resize-shorter-5", "label": "shorter by 5" },
     \\      "=": { "do": "even-out", "label": "even out" },
     \\      "f": { "do": "pane-flip", "label": "flip split" },
+    \\      "g": { "do": "toggle-gaps", "label": "gaps on or off" },
     \\      "tab": { "do": "focus-next", "label": "next pane" },
     \\      "enter": { "do": "map root", "label": "done", "section": "panes" }
     \\    },

@@ -181,3 +181,73 @@ test "the server keeps measuring with the configured gaps" {
     try expectEqual(@as(u32, 1), c.app.liveGaps().separator(.cols));
     try expectEqual(@as(u32, 4), c.app.gaps.separator(.cols));
 }
+
+/// Feeds the reply to the screen's queued `config.get` of `layout`.
+fn answerLayout(c: *Screen, content: []const u8) !void {
+    const id = for (c.app.pending.items) |p| {
+        if (p.reply == .config and p.reply.config == .layout) break p.id;
+    } else return error.NoLayoutRequest;
+    const line = try std.json.Stringify.valueAlloc(
+        a,
+        .{ .id = id, .ok = .{ .content = content } },
+        .{},
+    );
+    defer a.free(line);
+    try c.app.control(line);
+}
+
+/// The value the screen's queued `config.set` asks for, which it drops.
+fn takeToggle(c: *Screen) !bool {
+    defer {
+        for (c.app.requests.items) |r| a.free(r.params);
+        c.app.requests.clearRetainingCapacity();
+    }
+    for (c.app.requests.items) |r| if (std.mem.eql(u8, r.verb, "config.set")) {
+        const Set = struct { key: []const u8, value: []const u8 };
+        const set = try std.json.parseFromSlice(Set, a, r.params, .{});
+        defer set.deinit();
+        try expectEqualStrings("layout.gaps.enabled", set.value.key);
+        return std.mem.eql(u8, set.value.value, "true");
+    };
+    return error.NoToggle;
+}
+
+test "toggle-gaps turns the gaps off and brings the same sizes back" {
+    var c = try folded(120, 30);
+    defer c.deinit();
+    const changed = "{\"id\":2,\"item\":{\"type\":\"config.changed\"," ++
+        "\"data\":{\"key\":\"layout.gaps.enabled\"}}}";
+    const sizes = "\"inner\":{\"rows\":2,\"cols\":4},\"outer\":{\"rows\":1,\"cols\":3}";
+
+    try c.app.control(changed);
+    try answerLayout(&c, "{\"gaps\":{\"enabled\":true," ++ sizes ++ "}}");
+    const wide = c.app.pane("p0").?.rect;
+    try expectEqual(@as(u32, 6), c.app.liveGaps().separator(.cols));
+
+    try c.app.run(.{ .local = .toggle_gaps });
+    try expect(!try takeToggle(&c));
+    // A screen that shows gaps needs no word about it.
+    try expectEqual(@as(usize, 0), c.app.message.items.len);
+    try c.app.control(changed);
+    try answerLayout(&c, "{\"gaps\":{\"enabled\":false," ++ sizes ++ "}}");
+    // The frames share their lines and the outer one sits at the edge, also
+    // where the screen counts as the server does.
+    try expectEqual(layout.Gaps.none, c.app.liveGaps());
+    try expectEqual(layout.Gaps.none, c.app.gaps);
+    try expectEqual(@as(u16, 1), c.app.pane("p0").?.rect.x);
+    try expect(!c.app.thinFrames());
+
+    try c.app.run(.{ .local = .toggle_gaps });
+    try expect(try takeToggle(&c));
+    try c.app.control(changed);
+    try answerLayout(&c, "{\"gaps\":{\"enabled\":true," ++ sizes ++ "}}");
+    try expectEqual(wide, c.app.pane("p0").?.rect);
+}
+
+test "toggle-gaps on a screen too narrow for gaps says why nothing moves" {
+    var c = try folded(80, 24);
+    defer c.deinit();
+    try c.app.run(.{ .local = .toggle_gaps });
+    try expect(!try takeToggle(&c));
+    try expect(std.mem.indexOf(u8, c.app.message.items, "under 100 columns") != null);
+}

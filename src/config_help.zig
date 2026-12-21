@@ -279,6 +279,11 @@ pub const descriptions = [_]cfg.FieldPolicy{
             "so gaps look their size) or lines (box-drawing lines).",
     },
     .{
+        .key = "layout.gaps.enabled",
+        .description = "Leave gaps between and around the tiles; off, neighbouring frames share " ++
+            "one line and the gap sizes below are kept for later.",
+    },
+    .{
         .key = "layout.gaps.inner.rows",
         .minimum = 0,
         .maximum = 16,

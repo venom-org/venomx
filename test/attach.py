@@ -200,6 +200,17 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
         cli('config', 'set', '--key=layout.gaps.outer.cols', '--value=2')
         until(lambda: all(x.screen().split('\n')[2].startswith('  ┏━ ○ sh ') for x in (a, b)), 'default gaps again')
         print('ok layout.gaps is hot and checked')
+        # `g` in resize mode turns the gaps off on every screen, in the config, and on again.
+        def frame_at(row, start):
+            return all(x.screen().split('\n')[row].startswith(start) for x in (a, b))
+        a.type(b'\x1br')
+        a.type(b'g')
+        until(lambda: frame_at(1, '┏━ ○ sh '), 'no gaps on either screen')
+        assert json.loads((root / 'cfg' / 'venomx' / 'config.json').read_text())['layout']['gaps']['enabled'] is False
+        a.type(b'g')
+        until(lambda: frame_at(2, '  ┏━ ○ sh '), 'the gaps back')
+        a.type(b'\r')
+        print('ok resize mode g turns the gaps off and on')
         # A command that sets no title shows by its
         # sampled process name in the pane's border, and the shell's name after it exits.
         def middle(c):

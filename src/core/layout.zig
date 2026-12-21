@@ -16,7 +16,7 @@ pub const Gap = struct { rows: u8 = 1, cols: u8 = 2 };
 /// frames, `outer` the one between the frames and the workspace area's edges.
 /// A cell is about twice as tall as wide, so 1 row by 2 columns looks even.
 pub const Config = struct {
-    gaps: Gaps = .{},
+    gaps: GapSettings = .{},
     frames: Frames = .thin,
 
     /// The key of the first value out of range, or null.
@@ -37,6 +37,21 @@ pub const Config = struct {
 /// middle of the cells.
 pub const Frames = enum { thin, lines };
 
+/// `layout.gaps` as the file has it. The sizes stay while `enabled` is false,
+/// so turning the gaps on again brings back the ones that were there.
+pub const GapSettings = struct {
+    enabled: bool = true,
+    inner: Gap = .{},
+    outer: Gap = .{},
+
+    pub const enabled_key = "layout.gaps.enabled";
+
+    /// The gaps to lay out and measure with.
+    pub fn gaps(self: GapSettings) Gaps {
+        return if (self.enabled) .{ .inner = self.inner, .outer = self.outer } else .none;
+    }
+};
+
 pub const Gaps = struct {
     inner: Gap = .{},
     outer: Gap = .{},
@@ -53,6 +68,15 @@ pub const Gaps = struct {
         return if (gap == 0) 1 else gap + 2;
     }
 };
+
+test "gaps turned off are none and keep their sizes" {
+    var settings: GapSettings = .{ .inner = .{ .rows = 3, .cols = 4 } };
+    try std.testing.expectEqual(Gap{ .rows = 3, .cols = 4 }, settings.gaps().inner);
+    try std.testing.expectEqual(Gap{}, settings.gaps().outer);
+    settings.enabled = false;
+    try std.testing.expectEqual(Gaps.none, settings.gaps());
+    try std.testing.expectEqual(Gap{ .rows = 3, .cols = 4 }, settings.inner);
+}
 
 /// The cells a separator takes along `axis`. A `sizes` value passed to the
 /// functions below may declare `separator(axis)` to say; without it a

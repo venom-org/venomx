@@ -403,6 +403,7 @@ shows on its border.
 | `H L J K` | The same by five cells |
 | `=` | Every split of the workspace even |
 | `f` | `pane-flip`: turn the focused pane's split between side by side and stacked |
+| `g` | `toggle-gaps`: turn the [gaps](configuration.md) between and around the tiles off or on, on every screen |
 | `tab` | Next pane |
 
 The `root` keys still work in resize mode.
