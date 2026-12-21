@@ -763,9 +763,12 @@ pub const App = struct {
     /// `screens.follow_move`: a pane this screen moves to another workspace
     /// takes the screen with it (`pane-to-workspace`).
     follow_move: bool = false,
-    /// `layout.gaps` as configured: the empty cells between and around tiles.
-    /// Read them through `liveGaps`, which folds them on a narrow screen.
+    /// `layout.gaps` as configured (none while it is off): the empty cells
+    /// between and around tiles. Read them through `liveGaps`, which folds
+    /// them on a narrow screen.
     gaps: layout.Gaps = .{},
+    /// `layout.gaps.enabled`, which `toggle-gaps` turns over.
+    gaps_on: bool = true,
     /// `layout.frames` as configured: how tiles' frames are drawn.
     frames: layout.Frames = .thin,
     /// Screens narrower than this many columns fold the gaps away (0: never).
@@ -1734,8 +1737,10 @@ pub const App = struct {
             self.frames = parsed.value.frames;
             self.dirty = true;
         }
-        if (std.meta.eql(self.gaps, parsed.value.gaps)) return;
-        self.gaps = parsed.value.gaps;
+        self.gaps_on = parsed.value.gaps.enabled;
+        const gaps = parsed.value.gaps.gaps();
+        if (std.meta.eql(self.gaps, gaps)) return;
+        self.gaps = gaps;
         try self.place();
         self.dirty = true;
     }
@@ -3595,6 +3600,7 @@ pub const App = struct {
             .dismiss_popup => try self.dismissPopup(),
             .toggle_left_drawer => try self.toggleDrawer(.left),
             .toggle_right_drawer => try self.toggleDrawer(.right),
+            .toggle_gaps => try self.toggleGaps(),
             .pane_to_next_screen, .pane_to_prev_screen, .swap_screens => {
                 const name = commandName(.{ .local = l });
                 if (self.target != .session or self.screen_id == null or self.raw)
@@ -3605,6 +3611,21 @@ pub const App = struct {
                 try self.requestKeyed("screen.list", .{ .screens = l }, struct {}{});
             },
         }
+    }
+
+    /// Turns `layout.gaps` off or on in the config, so every screen follows
+    /// and a restart keeps it. This screen lays out again when the server
+    /// reports the change; one too narrow for gaps says why it looks the same.
+    fn toggleGaps(self: *App) !void {
+        const on = !self.gaps_on;
+        try self.request("config.set", .{
+            .key = layout.GapSettings.enabled_key,
+            .value = if (on) "true" else "false",
+        });
+        if (self.cols < self.fold_below) self.say(
+            "gaps {s}; a screen under {d} columns never shows them",
+            .{ if (on) "on" else "off", self.fold_below },
+        );
     }
 
     /// A `screen.list` reply for a screen move (`l`): the next or previous

@@ -387,8 +387,8 @@ pub const Product = struct {
     lifecycle: @import("lifecycle.zig").State = .{},
     /// `attention.*` config; the server reads `from_bell`.
     attention: attention.AttentionConfig = .{},
-    /// `layout.gaps`, which `pane.resize` and the clamping of splits measure
-    /// the separators with.
+    /// `layout.gaps` (none while it is off), which `pane.resize` and the
+    /// clamping of splits measure the separators with.
     gaps: layout.Gaps = .{},
     /// `.notify` config: the exec hook on `notify.post`.
     notify: notify.Config = .{},

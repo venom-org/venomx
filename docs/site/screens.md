@@ -35,7 +35,8 @@ terminal has focus.
 Each screen draws every tile of its workspace as its own framed box, with
 gaps between the boxes and around them ([`layout.gaps`](configuration.md)),
 in thin lines on the boxes' outer edges or in box-drawing lines
-([`layout.frames`](configuration.md)).
+([`layout.frames`](configuration.md)). `alt+r` then `g` turns the gaps off and
+on.
 A pane's size is the inside of its frame. Under 100 columns the gaps fold and
 neighbouring boxes share their lines.
 

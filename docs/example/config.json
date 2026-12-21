@@ -123,6 +123,7 @@
   },
   "layout": {
     "gaps": {
+      "enabled": true,
       "inner": { "rows": 1, "cols": 2 },
       "outer": { "rows": 1, "cols": 2 }
     }

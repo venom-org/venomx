@@ -117,8 +117,8 @@ one of your own theme files in `themes/` beside the config file. See
 [Themes](themes.md).
 
 **`layout`** sets the empty space around the tiles and how their frames are
-drawn: `{ "frames": "thin", "gaps": { "inner": { "rows": 1, "cols": 2 },
-"outer": { "rows": 1, "cols": 2 } } }`. Every tile is a framed box. `inner` is the gap between two neighbouring frames
+drawn: `{ "frames": "thin", "gaps": { "enabled": true,
+"inner": { "rows": 1, "cols": 2 }, "outer": { "rows": 1, "cols": 2 } } }`. Every tile is a framed box. `inner` is the gap between two neighbouring frames
 (`rows` between tiles stacked on each other, `cols` between tiles side by
 side) and `outer` is the gap between the frames and the edges of the
 workspace area. Each value is a whole number of cells from 0 to 16; a cell
@@ -128,6 +128,14 @@ size is the inside of its frame, so the gaps and the frame lines cost the
 programs in the panes columns and rows: the defaults take 3 columns off
 every side-by-side split and 2 rows off every stacked one, and 6 columns and
 3 rows off the workspace. A change applies at once and resizes the panes.
+
+`"enabled": false` turns all the gaps off, on every screen, and keeps the
+sizes for when you turn them on again. Tiles then share their lines, as on a
+narrow screen (below). `g` in [resize mode](keys.md#resize-mode) switches it,
+as does `toggle-gaps` at the command prompt or on a key of your own
+(`"mod+g": "toggle-gaps"` in `keys.root`); it is written to your config file,
+so it survives a restart.
+
 On a screen narrower than 100 columns both gaps fold to 0, whatever the
 setting says: neighbouring frames share their lines, drawn with junctions
 (`┬ ┴ ├ ┤ ┼`, heavy where the focused frame runs), the outer frame sits at
@@ -136,7 +144,7 @@ Folding is per screen: another, wider screen on the same workspace keeps its
 gaps, and the panes keep the same split ratios. Floats, popups and toasts keep
 their margin. On the Linux console and in a non-UTF-8 locale the lines are
 ASCII (`+`, `-`, `|`). `pane resize` counts the configured gaps between the
-panes it moves, folded or not. The settings popup shows these values under *appearance*.
+panes it moves, folded or not (none while they are off). The settings popup shows these values under *appearance*.
 
 `frames` is `"thin"` (the default) or `"lines"`. A thin frame is a fine
 line on the outer edge of its cells (`▔` on top, `▁` below, `▏` and `▕` at
