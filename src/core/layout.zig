@@ -38,7 +38,8 @@ pub const Config = struct {
 pub const Frames = enum { thin, lines };
 
 /// `layout.gaps` as the file has it. The sizes stay while `enabled` is false,
-/// so turning the gaps on again brings back the ones that were there.
+/// so turning the gaps on again brings back the ones that were there. While
+/// it is false tiles have no frames either: screens part them by hairlines.
 pub const GapSettings = struct {
     enabled: bool = true,
     inner: Gap = .{},
@@ -57,7 +58,7 @@ pub const Gaps = struct {
     outer: Gap = .{},
 
     pub const max: u8 = 16;
-    /// No gaps: neighbouring frames share their lines.
+    /// No gaps: one shared line between two tiles.
     pub const none: Gaps = .{ .inner = .{ .rows = 0, .cols = 0 }, .outer = .{ .rows = 0, .cols = 0 } };
 
     /// The cells a split along `axis` spends on its separator: the inner gap

@@ -93,7 +93,7 @@ fn lookAt(in: Input, x: i32, y: i32) ?Look {
     return found;
 }
 
-fn maxLook(a: Look, b: Look) Look {
+pub fn maxLook(a: Look, b: Look) Look {
     return if (@backingInt(a) >= @backingInt(b)) a else b;
 }
 
@@ -148,18 +148,24 @@ fn styleOf(in: Input, look: Look) Style {
 /// look of the frames it touches and has all its arms, so where a heavy line
 /// meets a light one the junction is the heavy glyph (`┣`).
 fn lineCell(in: Input, surface: *Surface, x: i32, y: i32, look: Look) !void {
-    const Arm = struct { bit: u4, dx: i32, dy: i32 };
-    const arms = [_]Arm{
-        .{ .bit = 1, .dx = 0, .dy = -1 },
-        .{ .bit = 2, .dx = 0, .dy = 1 },
-        .{ .bit = 4, .dx = -1, .dy = 0 },
-        .{ .bit = 8, .dx = 1, .dy = 0 },
-    };
     var mask: u4 = 0;
     for (arms) |a| {
         if (lookAt(in, x + a.dx, y + a.dy) != null) mask |= a.bit;
     }
+    try putLine(in, surface, x, y, mask, look);
+}
 
+/// A line cell's arm: its bit in a glyph mask and the neighbour it reaches.
+const Arm = struct { bit: u4, dx: i32, dy: i32 };
+pub const arms = [_]Arm{
+    .{ .bit = 1, .dx = 0, .dy = -1 },
+    .{ .bit = 2, .dx = 0, .dy = 1 },
+    .{ .bit = 4, .dx = -1, .dy = 0 },
+    .{ .bit = 8, .dx = 1, .dy = 0 },
+};
+
+/// Puts the line glyph with the arms of `mask` at `x`, `y`, in `look`.
+pub fn putLine(in: Input, surface: *Surface, x: i32, y: i32, mask: u4, look: Look) !void {
     if (in.ascii) {
         const glyph = switch (mask) {
             0 => " ",

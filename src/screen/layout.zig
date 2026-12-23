@@ -37,6 +37,18 @@ pub fn tiledArea(area: Rect, gaps: shared.Gaps) Rect {
     };
 }
 
+/// `tiledArea` for tiles without frames (`hairlines.zig`): `area` less the
+/// title row, its first.
+pub fn titledArea(area: Rect) Rect {
+    const row = @min(area.height, 1);
+    return .{
+        .x = area.x,
+        .y = area.y +| row,
+        .width = area.width,
+        .height = area.height - row,
+    };
+}
+
 /// `nodes` must satisfy `layout.valid`; leaf pane IDs borrow from it.
 pub fn compute(
     a: std.mem.Allocator,

@@ -1,6 +1,7 @@
 //! The narrow-screen fold: under 100 columns the gaps fold to nothing, tiles
 //! share their lines with junctions, and the frames fall back to ASCII where
-//! the terminal cannot draw box lines.
+//! the terminal cannot draw box lines. And the gaps turned off, where tiles
+//! have no frames at any width.
 
 const std = @import("std");
 const term = @import("venom-term");
@@ -230,11 +231,12 @@ test "toggle-gaps turns the gaps off and brings the same sizes back" {
     try expectEqual(@as(usize, 0), c.app.message.items.len);
     try c.app.control(changed);
     try answerLayout(&c, "{\"gaps\":{\"enabled\":false," ++ sizes ++ "}}");
-    // The frames share their lines and the outer one sits at the edge, also
-    // where the screen counts as the server does.
+    // No frames: the panes start at the screen's edge, under the title row,
+    // also where the screen counts as the server does.
     try expectEqual(layout.Gaps.none, c.app.liveGaps());
     try expectEqual(layout.Gaps.none, c.app.gaps);
-    try expectEqual(@as(u16, 1), c.app.pane("p0").?.rect.x);
+    try expectEqual(@as(u16, 0), c.app.pane("p0").?.rect.x);
+    try expectEqual(@as(u16, 2), c.app.pane("p0").?.rect.y);
     try expect(!c.app.thinFrames());
 
     try c.app.run(.{ .local = .toggle_gaps });
@@ -244,10 +246,85 @@ test "toggle-gaps turns the gaps off and brings the same sizes back" {
     try expectEqual(wide, c.app.pane("p0").?.rect);
 }
 
-test "toggle-gaps on a screen too narrow for gaps says why nothing moves" {
+test "gaps of size 0 turned off: the frames go though the gaps stay the same" {
+    var c = try folded(120, 30);
+    defer c.deinit();
+    const changed = "{\"id\":2,\"item\":{\"type\":\"config.changed\"," ++
+        "\"data\":{\"key\":\"layout.gaps.enabled\"}}}";
+    const sizes = "\"inner\":{\"rows\":0,\"cols\":0},\"outer\":{\"rows\":0,\"cols\":0}";
+    for ([_][]const u8{ "true", "false" }, [_]u16{ 1, 0 }) |on, x| {
+        const content = try std.fmt.allocPrint(a, "{{\"gaps\":{{\"enabled\":{s},{s}}}}}", .{ on, sizes });
+        defer a.free(content);
+        try c.app.control(changed);
+        try answerLayout(&c, content);
+        try expectEqual(x, c.app.pane("p0").?.rect.x);
+    }
+}
+
+test "gaps off: panes fill the screen under one title row, with no outer box" {
+    // The same at a width that folds the gaps and at one that does not.
+    for ([_]u16{ 72, 120 }) |cols| {
+        var c = try folded(cols, 12);
+        defer c.deinit();
+        c.app.gaps_on = false;
+        c.app.gaps = .none;
+        try c.app.place();
+        const p0 = c.app.pane("p0").?.rect;
+        const p1 = c.app.pane("p1").?.rect;
+        const p2 = c.app.pane("p2").?.rect;
+        // The status line, the title row, then panes to the last row and column.
+        try expectEqual(@as(u16, 0), p0.x);
+        try expectEqual(@as(u16, 2), p0.y);
+        try expectEqual(@as(u16, 10), p0.height);
+        try expectEqual(p0.width + 1, p1.x);
+        try expectEqual(cols, p1.x + p1.width);
+        try expectEqual(p1.y + p1.height + 1, p2.y);
+        try expectEqual(@as(u16, 12), p2.y + p2.height);
+
+        var s = try render(&c);
+        defer drop(&s);
+        for ([_]u16{ 0, cols - 1 }) |x| for (2..12) |y| {
+            if (x > 0 and y == p2.y - 1) continue;
+            try expectEqualStrings(" ", at(&s, x, @intCast(y)));
+        };
+        // The separator runs down to the last row, on the panes' own ground.
+        const line = s.get(p0.width, 11).?;
+        try expect(!std.mem.eql(u8, line.text, " "));
+        try expect(std.meta.eql(line.style.bg, term.Color.default));
+
+        // A zoomed pane takes everything under the title row.
+        c.app.zoom = try a.dupe(u8, "p1");
+        try c.app.place();
+        const z = c.app.pane("p1").?.rect;
+        try expectEqual(@as(u16, 0), z.x);
+        try expectEqual(cols, z.width);
+        try expectEqual(@as(u16, 10), z.height);
+    }
+}
+
+test "gaps off: the key line covers the panes' last row and no more" {
+    var c = try folded(120, 30);
+    defer c.deinit();
+    c.app.gaps_on = false;
+    c.app.gaps = .none;
+    try c.app.place();
+    const p0 = c.app.pane("p0").?;
+    try expectEqual(@as(u16, 0), c.app.frameLift(p0.rect));
+    try c.app.run(.{ .local = .command_prompt });
+    try expect(c.app.keyLineRow() != null);
+    try expectEqual(@as(u16, 1), c.app.frameLift(p0.rect));
+    try expectEqual(@as(u16, 0), c.app.frameLift(c.app.pane("p1").?.rect));
+}
+
+test "toggle-gaps on a screen too narrow for gaps says why it shows none" {
     var c = try folded(80, 24);
     defer c.deinit();
+    // Turning them off drops the frames, which needs no word.
     try c.app.run(.{ .local = .toggle_gaps });
     try expect(!try takeToggle(&c));
+    try expectEqual(@as(usize, 0), c.app.message.items.len);
+    c.app.gaps_on = false;
+    try c.app.run(.{ .local = .toggle_gaps });
+    try expect(try takeToggle(&c));
     try expect(std.mem.indexOf(u8, c.app.message.items, "under 100 columns") != null);
 }

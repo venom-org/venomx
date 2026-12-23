@@ -94,7 +94,8 @@ a bottom status line). Where that leaves fewer than one gap row between it and
 the lower frame lines of the bottom tiles, those lines are drawn higher, over
 the tiles' last rows, until one gap row remains (with the default gaps, one row
 over each bottom tile; with no outer gap the frame line sits right above the
-bar). No pane is resized when the line comes or goes, and copy mode does not
+bar, and with the gaps off, where tiles have no frames, the bar covers the
+panes' last row). No pane is resized when the line comes or goes, and copy mode does not
 visit the rows the frame covers; it folds while copy mode's search line is
 typed. A float or popup that reaches the bottom row moves up one row while
 the line shows; one as tall as the workspace folds it. A drawer, pushing
@@ -156,7 +157,9 @@ terminal), `"off"` draws none. Where the terminal cannot draw the plain symbols
 Each tiled pane is its own framed box, with the empty space of the
 [`layout.gaps`](configuration.md) between the boxes and around them; the
 frame is drawn on the cells around the pane, so it never covers what the
-program draws.
+program draws. With the gaps off (`layout.gaps.enabled` `false`) tiles have no
+frames: a pane's title is on the line above it, the first one a title row
+under the status line, and single lines part the panes.
 
 By default ([`layout.frames`](configuration.md) `"thin"`) a frame is a fine
 line on the outer edge of its cells (`🭽▔▔🭾`, `▏ ▕`, `🭼▁▁🭿`), with the title

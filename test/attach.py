@@ -205,7 +205,9 @@ with tempfile.TemporaryDirectory(prefix='vx-attach-') as root:
             return all(x.screen().split('\n')[row].startswith(start) for x in (a, b))
         a.type(b'\x1br')
         a.type(b'g')
-        until(lambda: frame_at(1, '┏━ ○ sh '), 'no gaps on either screen')
+        until(lambda: frame_at(1, '━ ○ sh '), 'no gaps on either screen')
+        # A lone pane is as wide as the screen, with no box around it.
+        assert not any(ch in line for x in (a, b) for line in x.screen().split('\n') for ch in '┏┓┗┛┃'), a.screen()
         assert json.loads((root / 'cfg' / 'venomx' / 'config.json').read_text())['layout']['gaps']['enabled'] is False
         a.type(b'g')
         until(lambda: frame_at(2, '  ┏━ ○ sh '), 'the gaps back')

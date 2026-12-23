@@ -280,8 +280,8 @@ pub const descriptions = [_]cfg.FieldPolicy{
     },
     .{
         .key = "layout.gaps.enabled",
-        .description = "Leave gaps between and around the tiles; off, neighbouring frames share " ++
-            "one line and the gap sizes below are kept for later.",
+        .description = "Frame the tiles, with gaps between and around them; off, panes lie " ++
+            "edge to edge, parted by single lines, and the gap sizes below are kept.",
     },
     .{
         .key = "layout.gaps.inner.rows",

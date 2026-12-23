@@ -263,7 +263,8 @@ fn highlight(self: *App, surface: *Surface, p: *const PaneView, top: u64) !void 
 /// signal goes only on the command-mark cell of its prompt rows: the cell of
 /// the tile's own left frame line, which is there for every tiled pane, the
 /// leftmost and a lone one included, so a mark never takes a column from the
-/// pane's PTY. The mark's colour wins over the frame's on that cell.
+/// pane's PTY. The mark's colour wins over the frame's on that cell. Without
+/// frames it is the separator left of the pane, which the leftmost ones lack.
 /// A shell that sends only OSC 133 A (no C) leaves libghostty marking
 /// every row up to the next prompt as continuation, so the signal then
 /// runs down the whole block.
@@ -302,8 +303,9 @@ fn commandBlock(self: *App, surface: *Surface, p: *PaneView, top: u64) !void {
     mark.bg = ground;
     // A tiled pane has its frame's left line at `r.x - 1`; a float and a
     // pane-target screen have none.
+    const first_x = if (self.hairlines()) self.tiledArea().x else 0;
     const on_frame = self.target == .session and
-        self.overlay(p.stream.pane) == null and r.x > 0;
+        self.overlay(p.stream.pane) == null and r.x > first_x;
 
     for (0..r.height) |y| {
         const row = top + y;

@@ -10,6 +10,7 @@ const Vt = @import("vt").Vt;
 const layout = @import("../core/root.zig").layout;
 const geometry = @import("layout.zig");
 const edges = @import("pane_border.zig");
+const hairline = @import("hairlines.zig");
 const text_width = term.widgets.text;
 const manifest = @import("../manifest.zig");
 const pane_stream = @import("pane_stream");
@@ -767,7 +768,7 @@ pub const App = struct {
     /// between and around tiles. Read them through `liveGaps`, which folds
     /// them on a narrow screen.
     gaps: layout.Gaps = .{},
-    /// `layout.gaps.enabled`, which `toggle-gaps` turns over.
+    /// `layout.gaps.enabled`, which `toggle-gaps` turns over; see `hairlines`.
     gaps_on: bool = true,
     /// `layout.frames` as configured: how tiles' frames are drawn.
     frames: layout.Frames = .thin,
@@ -1737,9 +1738,10 @@ pub const App = struct {
             self.frames = parsed.value.frames;
             self.dirty = true;
         }
-        self.gaps_on = parsed.value.gaps.enabled;
+        const on = parsed.value.gaps.enabled;
         const gaps = parsed.value.gaps.gaps();
-        if (std.meta.eql(self.gaps, gaps)) return;
+        if (self.gaps_on == on and std.meta.eql(self.gaps, gaps)) return;
+        self.gaps_on = on;
         self.gaps = gaps;
         try self.place();
         self.dirty = true;
@@ -2376,6 +2378,13 @@ pub const App = struct {
         return if (self.cols < self.fold_below) layout.Gaps.none else self.gaps;
     }
 
+    /// Whether tiles have no frames: with the gaps off, at any width, panes
+    /// lie edge to edge under a title row, parted by one-cell lines. Gaps of
+    /// size 0, and the fold of a narrow screen, keep the frames.
+    pub fn hairlines(self: *const App) bool {
+        return !self.gaps_on;
+    }
+
     /// Whether tiles' frames are drawn thin: `layout.frames` asks for it, no
     /// two frames share a line (an inner gap on both axes), the screen draws
     /// more than ASCII, and it has colour, the thin focus cue.
@@ -2457,8 +2466,9 @@ pub const App = struct {
         try self.onGround(surface, .{ .x = x + w - 1, .y = y, .width = 1, .height = h });
     }
 
-    /// The rows of a pushing drawer's pane that the key line covers.
-    fn drawerLift(self: *const App, r: Rect) u16 {
+    /// The rows of a pane without a lower frame line (a pushing drawer's, a
+    /// tile's between hairlines) that the key line covers.
+    fn coveredRows(self: *const App, r: Rect) u16 {
         const key = self.keyLineRow() orelse return 0;
         const lower = r.y +| r.height;
         if (lower <= key) return 0;
@@ -2470,6 +2480,7 @@ pub const App = struct {
     /// (none when there is no outer gap). The panes are not resized: the
     /// frame covers their last rows, which are not drawn.
     pub fn frameLift(self: *const App, r: Rect) u16 {
+        if (self.hairlines()) return self.coveredRows(r);
         const key = self.keyLineRow() orelse return 0;
         const gap: u16 = @intFromBool(self.liveGaps().outer.rows > 0);
         const lower = r.y +| r.height;
@@ -2674,8 +2685,10 @@ pub const App = struct {
 
     /// The area the layout tree divides: the workspace area less the outer
     /// gap and one frame line on each side. The panes' rectangles in it are
-    /// the insides of their frames.
+    /// the insides of their frames. Without frames, the workspace area less
+    /// the title row.
     pub fn tiledArea(self: *const App) Rect {
+        if (self.hairlines()) return geometry.titledArea(self.paneArea());
         return geometry.tiledArea(self.paneArea(), self.liveGaps());
     }
 
@@ -2760,7 +2773,7 @@ pub const App = struct {
             p.setLift(if (tiled and self.overlay(p.stream.pane) == null)
                 self.frameLift(p.rect)
             else if (pushed)
-                self.drawerLift(p.rect)
+                self.coveredRows(p.rect)
             else
                 0);
         }
@@ -2776,7 +2789,7 @@ pub const App = struct {
         else
             float_geometry.rect(float_place.shownGeometry(self, o), self.overlayArea(o));
         const y = line orelse return r;
-        // A pushing drawer keeps its size (`drawerLift`).
+        // A pushing drawer keeps its size (`coveredRows`).
         if (drawer and self.pushing(o)) return r;
         var out = float_geometry.clearOfLine(r, y, self.paneArea().y, drawer);
         // A drawer cut above the line keeps its strip and edge line.
@@ -3615,16 +3628,16 @@ pub const App = struct {
 
     /// Turns `layout.gaps` off or on in the config, so every screen follows
     /// and a restart keeps it. This screen lays out again when the server
-    /// reports the change; one too narrow for gaps says why it looks the same.
+    /// reports the change; one too narrow for gaps says why turning them on shows none.
     fn toggleGaps(self: *App) !void {
         const on = !self.gaps_on;
         try self.request("config.set", .{
             .key = layout.GapSettings.enabled_key,
             .value = if (on) "true" else "false",
         });
-        if (self.cols < self.fold_below) self.say(
-            "gaps {s}; a screen under {d} columns never shows them",
-            .{ if (on) "on" else "off", self.fold_below },
+        if (on and self.cols < self.fold_below) self.say(
+            "gaps on; a screen under {d} columns never shows them",
+            .{self.fold_below},
         );
     }
 
@@ -5477,13 +5490,13 @@ pub const App = struct {
                     }
                     if (self.zoomed()) |z| {
                         try self.fillFrames(surface, z);
-                        try self.drawBorders(surface, z);
+                        try self.drawBorders(surface, &.{}, z);
                         try pane_draw.drawPane(self, surface, z);
                     } else {
                         var l = try geometry.compute(self.a, w.nodes, self.tiledArea(), self.liveGaps());
                         defer l.deinit(self.a);
                         try self.fillFrames(surface, null);
-                        try self.drawBorders(surface, null);
+                        try self.drawBorders(surface, l.separators.items, null);
                         for (l.leaves.items) |leaf| {
                             const p = self.pane(leaf.pane) orelse continue;
                             try pane_draw.drawPane(self, surface, p);
@@ -5491,7 +5504,7 @@ pub const App = struct {
                     }
                     try self.drawOverlays(surface);
                 } else if (self.overlays.list.items.len > 0) {
-                    try self.drawBorders(surface, null);
+                    try self.drawBorders(surface, &.{}, null);
                     try self.drawOverlays(surface);
                 } else {
                     var buf: [128]u8 = undefined;
@@ -6267,8 +6280,13 @@ pub const App = struct {
     }
 
     /// Draws the frames (with their title lines) of the tiled panes, or of
-    /// the zoomed one alone.
-    fn drawBorders(self: *App, surface: *Surface, zoomed_pane: ?*PaneView) !void {
+    /// the zoomed one alone; `separators` part them when they have none.
+    fn drawBorders(
+        self: *App,
+        surface: *Surface,
+        separators: []const geometry.Separator,
+        zoomed_pane: ?*PaneView,
+    ) !void {
         if (self.target != .session) return;
         var arena = std.heap.ArenaAllocator.init(self.a);
         defer arena.deinit();
@@ -6281,8 +6299,9 @@ pub const App = struct {
             if (p.rect.width > 0 and p.rect.height > 0)
                 try lines.append(arena.allocator(), try self.borderLine(arena.allocator(), p));
         };
+        if (lines.items.len == 0) return;
         const thin = self.thinFrames();
-        try edges.draw(surface, .{
+        const input: edges.Input = .{
             .lines = lines.items,
             .styles = self.borderStyles(),
             // A theme with light focus borders draws them as a terminal
@@ -6290,7 +6309,19 @@ pub const App = struct {
             .heavy = self.support.heavy and self.look.focus_border == .heavy,
             .ascii = !self.support.heavy,
             .thin = thin,
-        });
+        };
+        // The lines stay on `bg_pane`: on the gap ground they would look like
+        // gaps between the panes.
+        if (self.hairlines()) {
+            const area = self.paneArea();
+            return hairline.draw(surface, .{
+                .base = input,
+                .separators = separators,
+                .title_row = .{ .x = area.x, .y = area.y, .width = area.width, .height = 1 },
+                .focus_edges = self.resizing(),
+            });
+        }
+        try edges.draw(surface, input);
         // A thin frame's line is the outer edge of the tile: its cells and
         // the title in them stay on `bg_pane`, like the inside.
         if (!thin) for (lines.items) |l| try self.ringOnGround(surface, l.rect);
