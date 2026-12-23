@@ -130,14 +130,17 @@ every side-by-side split and 2 rows off every stacked one, and 6 columns and
 3 rows off the workspace. A change applies at once and resizes the panes.
 
 `"enabled": false` turns all the gaps off, on every screen, and keeps the
-sizes for when you turn them on again. Tiles then share their lines, as on a
-narrow screen (below). `g` in [resize mode](keys.md#resize-mode) switches it,
+sizes for when you turn them on again. Tiles then have no frames, as in tmux
+with pane titles on top: panes lie edge to edge and fill the workspace under
+one title row, a single line parts neighbours, and nothing is drawn at the
+screen's edges. A pane's title is on the line above it. That is the same at
+any width, and `frames` does not apply. `g` in [resize mode](keys.md#resize-mode) switches it,
 as does `toggle-gaps` at the command prompt or on a key of your own
 (`"mod+g": "toggle-gaps"` in `keys.root`); it is written to your config file,
 so it survives a restart.
 
-On a screen narrower than 100 columns both gaps fold to 0, whatever the
-setting says: neighbouring frames share their lines, drawn with junctions
+While the gaps are on, a screen narrower than 100 columns folds both to 0,
+whatever their sizes: neighbouring frames share their lines, drawn with junctions
 (`┬ ┴ ├ ┤ ┼`, heavy where the focused frame runs), the outer frame sits at
 the edge of the screen, and the status line and key line span its full width.
 Folding is per screen: another, wider screen on the same workspace keeps its
@@ -160,8 +163,8 @@ middle of the cells, heavy on the focused frame. Frames that share a line
 with lines, and so is the ASCII fallback. A change applies at once.
 
 With the mouse, a left drag on the gap between two tiles moves the divider
-of that split, as the resize keys do; with an inner gap of 0 the shared line
-between the two frames is the grip. The frame lines belong to the tiles, and
+of that split, as the resize keys do; with an inner gap of 0, or the gaps
+off, the line between the two tiles is the grip. The frame lines belong to the tiles, and
 a float, popup or drawer over a gap takes the click.
 
 **`keys`** holds `mod`, the leader, the menu delay and your key maps. See
