@@ -143,7 +143,7 @@ can be five lines:
 | `roles` | Any of `bg`, `bg_pane`, `bg_raised`, `bg_bar`, `selection`, `border`, `border_strong`, `fg`, `fg_dim`, `muted`, `faint`, `accent`, `on_accent`, `ok`, `warn`, `danger`, `info`, `cursor`, as `#rrggbb` |
 | `hues` | Any of `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, as `#rrggbb` |
 | `ansi` | All 16 ANSI colours, as `#rrggbb`; a truecolor screen paints programs' colours 0 to 15 in them |
-| `chrome` | `float_border`: `"rounded"` (default) or `"single"` corners on floats and boxes; `focus_border`: `"heavy"` (default) or `"light"` lines on the focused pane when [`layout.frames`](configuration.md) is `"lines"` |
+| `chrome` | `float_border`: `"rounded"` (default) or `"single"` corners on floats and boxes; `focus_border`: `"heavy"` (default) or `"light"` lines on the focused pane when [`layout.frames`](layout.md#frames) is `"lines"` |
 
 On a terminal without truecolor, a colour you set falls back to the ANSI
 colour the built-in theme at the root of its `inherits` chain uses for that role.

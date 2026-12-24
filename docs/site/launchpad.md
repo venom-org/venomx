@@ -12,6 +12,8 @@ It is `venomx launchpad`, a small program in the venomx binary that uses only
 public verbs, so you can bind the key to another menu instead (an fzf script
 over `venomx launchpad list --json` and `venomx launchpad run`).
 
+![The launchpad over a workspace, with a list of apps](img/launchpad.png)
+
 ## What it lists
 
 The apps of the `launchpad` config section (see

@@ -15,8 +15,8 @@ Part of [Venom](https://venom.tools). Status: **alpha**; interfaces may still ch
 
 With no desktop program and one config file, venomx gives you:
 
-- auto-tiling with numbered workspaces, floats, popups, drawers and stashed panes
-  ([Keys](docs/site/keys.md), [Apps](docs/site/apps.md));
+- auto-tiling with gaps, numbered workspaces, floats, popups, drawers and stashed panes
+  ([Panes and layout](docs/site/layout.md), [Keys](docs/site/keys.md), [Apps](docs/site/apps.md));
 - several terminals as the screens of one session, each with its own focus
   ([Screens](docs/site/screens.md));
 - direct `alt` keys, a which-key menu that lists them, a leader if you want one, and copy mode
@@ -25,6 +25,10 @@ With no desktop program and one config file, venomx gives you:
   ([Status line](docs/site/status-line.md));
 - notifications with a centre, do-not-disturb and actions
   ([Notifications](docs/site/notifications.md));
+- a command palette (`alt+p`) that goes to anything and runs any action
+  ([The command palette](docs/site/palette.md));
+- named servers side by side, each with its own config file if you like
+  ([Several servers](docs/site/daemon.md#several-servers));
 - a launchpad (`launchpad`), a settings popup (`settings`) and themes
   ([Launchpad](docs/site/launchpad.md), [Themes](docs/site/themes.md));
 - placement rules, autostart and layouts applied with `workspace apply`
@@ -85,7 +89,7 @@ venomx
 The bare command starts a server if none is running, creates a session named after the working
 directory with your login shell in it, and attaches. Run it in a second terminal and that one
 joins the same session as another screen. Every key is an `alt` chord with no prefix: `alt+t`
-opens a shell next to the focused pane, `alt+D` detaches (`venomx` brings you back), `alt+Q`
+opens a shell, `alt+p` the command palette, `alt+D` detaches (`venomx` brings you back), `alt+Q`
 stops the server and `alt+/` searches every key.
 
 [Getting started](docs/site/getting-started.md) walks through a first session, `venomx new`,

@@ -22,7 +22,7 @@ battery level.
 }
 ```
 
-The line is a bar inset by the outer gap of [`layout.gaps`](configuration.md):
+The line is a bar inset by the outer gap of [`layout.gaps`](layout.md#gaps):
 two columns of the terminal's ground at each end by default, with its own
 ground between them. Its row of the outer gap is the one gap row between the
 line and the tiles: under it with `position` `top`, above it with `bottom`.
@@ -155,13 +155,13 @@ terminal), `"off"` draws none. Where the terminal cannot draw the plain symbols
 ## Pane borders
 
 Each tiled pane is its own framed box, with the empty space of the
-[`layout.gaps`](configuration.md) between the boxes and around them; the
+[`layout.gaps`](layout.md#gaps) between the boxes and around them; the
 frame is drawn on the cells around the pane, so it never covers what the
 program draws. With the gaps off (`layout.gaps.enabled` `false`) tiles have no
 frames: a pane's title is on the line above it, the first one a title row
 under the status line, and single lines part the panes.
 
-By default ([`layout.frames`](configuration.md) `"thin"`) a frame is a fine
+By default ([`layout.frames`](layout.md#frames) `"thin"`) a frame is a fine
 line on the outer edge of its cells (`🭽▔▔🭾`, `▏ ▕`, `🭼▁▁🭿`), with the title
 on the pane's ground under its top line; the focused pane's frame and name
 are in the session's signal colour, the others' frames in `border`. With

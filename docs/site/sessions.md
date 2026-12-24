@@ -117,6 +117,9 @@ list and a second `esc` the box; with the list closed, `tab` moves between the
 lines again. `enter` makes the session with the line as typed, list open or
 not.
 
+Sessions share one server. To keep some apart, with their own config if you
+like, run [several servers](daemon.md#several-servers).
+
 A session can also be made for you when the server starts: see
 [Autostart](configuration.md#autostart).
 

@@ -140,6 +140,11 @@ Every key is an `alt` chord, with no prefix. A few to start with:
 
 The full table is in [Keys and the screen](keys.md).
 
+![Opening panes, moving the focus, swapping and zooming](img/first-session.gif)
+
+`alt+r` then `g` turns the [gaps](layout.md#gaps) between the panes off, if you
+want every cell for your programs.
+
 ## Detach and come back
 
 `alt+D` (or `alt+s d`) detaches. Your shells keep running in the server.
@@ -166,6 +171,10 @@ fresh, empty server. The old one's checkpoints are kept:
 `venomx recovery list` and `venomx recovery restore --checkpoint <id>` bring
 one back (see [Checkpoints and restore](daemon.md#checkpoints-and-restore)).
 See [Server lifetime](daemon.md).
+
+To keep two sets of sessions apart, work and home say, give each a server of
+its own: `venomx --server work` starts one, or attaches to it. See
+[Several servers](daemon.md#several-servers).
 
 ## Shell integration
 
@@ -200,6 +209,8 @@ venomx completions --shell fish > ~/.config/fish/completions/venomx.fish
 
 - [Keys and the screen](keys.md): the default `alt` binds, maps, modes, and
   how to change them.
+- [Panes and layout](layout.md): split, move, resize and zoom, and the gaps
+  between panes.
 - [Sessions and workspaces](sessions.md): numbered workspaces, named
   sessions, moving panes between them.
 - [Floats and popups](floats.md): panes above the tiles, and popups on one
@@ -242,6 +253,6 @@ venomx completions --shell fish > ~/.config/fish/completions/venomx.fish
 **Run and look up**
 
 - [Server lifetime and recovery](daemon.md): who starts the server, how panes
-  end, checkpoints.
+  end, checkpoints, several servers.
 - [Performance](performance.md): measured against tmux, zellij and tuios.
 - [Command reference](reference/commands.md): every verb and flag.
