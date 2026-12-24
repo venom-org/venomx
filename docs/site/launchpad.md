@@ -81,7 +81,7 @@ the file.
 | `ctrl+v` / `ctrl+s` | open it to the right of / below that pane |
 | `ctrl+f` | open it as a float |
 | `ctrl+t` | open it in a new workspace |
-| `ctrl+g` | start it stashed (hidden, running) |
+| `ctrl+g` | start it [minimized](layout.md#minimizing-a-pane): it runs, and the status line lists it |
 | `ctrl+o` | open it and keep the menu open |
 | `shift+delete` | forget the picked app's launches |
 | `tab` | the next mode: apps, switch, run, folders, commands |

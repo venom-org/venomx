@@ -9,6 +9,7 @@ const keys = @import("../core/root.zig").keys;
 const key_line = @import("key_line.zig");
 const leader_overlay = @import("leader_overlay.zig");
 const surface_keys = @import("../core/root.zig").surface_keys;
+const minimized = @import("minimized.zig");
 const float_geometry = @import("../core/root.zig").float_geometry;
 const App = app_mod.App;
 const KeyMap = app_mod.KeyMap;
@@ -257,6 +258,7 @@ pub fn pickerSurface(kind: @FieldType(Picker, "kind")) []const u8 {
         .keys => "keys",
         .workspace => "workspaces",
         .session => "sessions",
+        .minimized => "minimized",
     };
 }
 
@@ -436,7 +438,9 @@ fn shownPopup(self: *App, args: ?Value) ?*app_mod.Overlay {
 fn focusUnderPopup(self: *App) !void {
     const o = self.overlay(self.focus orelse return) orelse return;
     const back = if (o.layer == .popup) o.back orelse return else return;
-    if (self.visibleNow(back) and self.overlay(back) == null) try self.setFocus(back);
+    if (!self.visibleNow(back)) return;
+    if (self.overlay(back)) |x| if (x.layer != .float) return;
+    try self.setFocus(back);
 }
 
 /// The palette and the launchpad take each other's place: opening one with
@@ -492,6 +496,9 @@ pub fn runTarget(self: *App, target: keys.Target) !void {
                     if (d.args) |args| return paneToWorkspace(self, args);
                 if (c == .verb and c.verb == .workspace_here)
                     if (d.args) |args| return workspaceHere(self, args);
+                if (c == .verb and c.verb == .restore_pane) if (d.args) |args|
+                    return minimized.restore(self, json.str(args, "pane") orelse
+                        return self.say("restore-pane: args.pane is a pane", .{}));
                 return self.run(c);
             }
             if (!d.isVerb()) return self.say("{s}: unknown action", .{d.name});

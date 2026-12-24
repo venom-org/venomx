@@ -2031,7 +2031,7 @@ const pane_open: s.Verb = .{
         },
         .{
             .name = "stashed",
-            .summary = "Start the pane stashed (hidden, running) where it would have opened; " ++
+            .summary = "Start the pane minimized (stashed: hidden, running) where it would have opened; " ++
                 "pane.show shows it. Default: the first matching config rule's stashed, else false",
             .type = boolean,
         },
@@ -2065,6 +2065,14 @@ const stash_param: s.Field = .{
 const stashed_error: s.ErrorDecl = .{
     .code = "conflict.stashed",
     .summary = "The pane is stashed; show it first",
+};
+
+/// Grows with every stash of the server, so every screen lists the stashed
+/// panes in one order.
+const stash_order: s.Field = .{
+    .name = "stash_order",
+    .summary = "When the pane was stashed, among all stashes: the highest was stashed last",
+    .type = int,
 };
 
 const stash_result = obj(&.{ pane, workspace, field("stashed", boolean, true) });
@@ -2409,8 +2417,8 @@ const apply_verbs = [_]s.Verb{
 const stash_verbs = [_]s.Verb{
     .{
         .name = "pane.stash",
-        .summary = "Hide a tiled or floating pane from its workspace for every screen; its " ++
-            "process keeps running at its PTY size and its attention still counts. A tiled pane " ++
+        .summary = "Minimize a tiled or floating pane: hide it from its workspace " ++
+            "for every screen; its process keeps running at its PTY size and its attention still counts. A tiled pane " ++
             "remembers its slot for pane.show, a float its geometry. Popups don't stash. " ++
             "Stashing a stashed pane changes nothing.",
         .params = &.{pane},
@@ -2420,7 +2428,7 @@ const stash_verbs = [_]s.Verb{
     },
     .{
         .name = "pane.show",
-        .summary = "Put a stashed pane back in its old slot, or split the workspace's largest " ++
+        .summary = "Restore a stashed (minimized) pane to its old slot, or split the workspace's largest " ++
             "tiled pane when that slot is gone; a stashed float shows as a float with its " ++
             "geometry, above the others. Showing a shown pane changes nothing.",
         .params = &.{pane},
@@ -4721,6 +4729,7 @@ pub const events = blk: {
                 field("info", int, false),
                 field("stashed", boolean, false),
                 field("ticket", str, false),
+                stash_order,
                 field("count", int, false),
                 field("scope", str, false),
                 field("anchor", str, false),
@@ -4974,6 +4983,7 @@ const base_events = blk: {
             field("tags", tag_map, false),
             field("argv0", argv0_type, false),
             field("stashed", boolean, false),
+            stash_order,
         };
     } else if (@import("std").mem.eql(u8, e.name, "command.started") and
         !hasField(e.fields, "cmdline"))
@@ -5267,7 +5277,7 @@ pub const catalog = base_events ++ [_]proto.events.catalog.Entry{
     .{
         .name = "pane.stashed",
         .resource_kind = "pane",
-        .fields = &.{ pane, workspace, field("layer", layer_type, false) },
+        .fields = &.{ pane, workspace, field("layer", layer_type, false), stash_order },
     },
     .{
         .name = "pane.shown",

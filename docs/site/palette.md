@@ -18,15 +18,17 @@ public verbs, so you can bind the key to another one instead.
 
 With nothing typed:
 
-- **On** the pane you opened it from: split, zoom, float, move, copy mode,
-  resize, close. On an empty workspace there is none of this.
-- **Go to:** the panes that need attention, the session's other workspaces, and
-  the other sessions.
+- **On** the pane you opened it from: split, zoom, float, minimize, move,
+  copy mode, resize, close. On an empty workspace there is none of this.
+- **Go to:** the panes that need attention, the session's
+  [minimized panes](layout.md#minimizing-a-pane), its other workspaces, and the
+  other sessions.
 - **venomx:** a new terminal, workspace or session, the launchpad, the
-  notifications, the settings, every key, detach and quit.
+  notifications, the settings, every key, detach and quit, and bringing back the
+  last minimized pane when the workspace has one.
 
 Typing finds the rest: every session, workspace and pane, by name, title,
-directory or number, and every action, by its title or its name. The part with
+directory or number (`minimized` finds every minimized pane), and every action, by its title or its name. The part with
 the best match comes first. Each action shows the key it is bound to in your
 config, so the palette also teaches the keys.
 
@@ -44,7 +46,7 @@ launchpad's [command mode](launchpad.md#commands).
 |---|---|
 | typing | filters the list |
 | `up` `down`, `ctrl+p` `ctrl+n`, `ctrl+k` `ctrl+j` | pick a row |
-| `enter` | go there, or run it on the pane you came from |
+| `enter` | go there (a minimized pane comes back), or run it on the pane you came from |
 | `tab`, `ctrl+l` | go to the right side, for what else can be done with a place |
 | `ctrl+h`, `esc` | back to the list |
 | `esc` | close the palette |

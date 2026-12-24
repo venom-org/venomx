@@ -177,6 +177,9 @@ fn commandSummary(c: keys.Command) []const u8 {
                 "pane-to-workspace <n> [--follow]",
             .workspace_here => return "show a workspace on this screen: workspace-here <n>",
             .open_terminal => return "a shell after the last tiled pane, where the focused one is",
+            .minimize_pane => return "put the focused pane away: it runs on, listed in the " ++
+                "status line",
+            .restore_pane => return "bring back the pane minimized last, or: restore-pane <pane>",
             .pane_flip => return "turn the focused pane's split between side by side and stacked",
             else => {},
         },
@@ -535,13 +538,15 @@ pub fn args(a: std.mem.Allocator, v: *const s.Verb, line: []const u8) !Args {
     return .{ .ok = try std.json.Stringify.valueAlloc(a, std.json.Value{ .object = obj }, .{}) };
 }
 
-/// A prompt line of a command that takes a workspace number, as its bind
-/// args: `pane-to-workspace 3` (`{"workspace":3}`), with `--follow`,
+/// A prompt line of a command that takes arguments, as its bind args:
+/// `pane-to-workspace 3` (`{"workspace":3}`), with `--follow`,
 /// `--follow=true` or `--follow=false` for `args.follow`, and
-/// `workspace-here 3`. `--workspace 3` also names the number. Null for
-/// any other command.
-pub fn numbered(a: std.mem.Allocator, line: []const u8) !?Args {
+/// `workspace-here 3`. `--workspace 3` also names the number.
+/// `restore-pane p3` names a pane (`{"pane":"p3"}`); alone it takes no
+/// args. Null for any other command.
+pub fn lineArgs(a: std.mem.Allocator, line: []const u8) !?Args {
     const name = head(line).word;
+    if (eq(u8, name, keys.commandName(.{ .verb = .restore_pane }))) return paneArg(a, line);
     const moves = eq(u8, name, keys.commandName(.{ .verb = .pane_to_workspace }));
     if (!moves and !eq(u8, name, keys.commandName(.{ .verb = .workspace_here }))) return null;
     var number: ?u32 = null;
@@ -576,6 +581,19 @@ pub fn numbered(a: std.mem.Allocator, line: []const u8) !?Args {
     };
 
     return .{ .ok = try std.fmt.allocPrint(a, "{{\"workspace\":{d}}}", .{n}) };
+}
+
+/// The pane after a command name, `p3` or `--pane p3`.
+fn paneArg(a: std.mem.Allocator, line: []const u8) !?Args {
+    var it = std.mem.tokenizeAny(u8, line, " =");
+    _ = it.next();
+    var word = it.next() orelse return null;
+    if (eq(u8, word, "--pane"))
+        word = it.next() orelse return .{ .bad = .{ .why = "no value for ", .what = word } };
+    if (std.mem.startsWith(u8, word, "--"))
+        return .{ .bad = .{ .why = "unexpected ", .what = word } };
+    if (it.next()) |more| return .{ .bad = .{ .why = "unexpected ", .what = more } };
+    return .{ .ok = try std.json.Stringify.valueAlloc(a, .{ .pane = word }, .{}) };
 }
 
 fn parseValue(a: std.mem.Allocator, t: s.Type, text: []const u8) ?std.json.Value {
@@ -885,15 +903,20 @@ test "numbered: a workspace number, and follow for pane-to-workspace" {
         .{ .line = "pane-to-workspace x", .json = null },
         .{ .line = "pane-to-workspace 3 4", .json = null },
         .{ .line = "workspace-here 3 --follow", .json = null },
+        .{ .line = "restore-pane p3", .json = "{\"pane\":\"p3\"}" },
+        .{ .line = "restore-pane --pane=p3", .json = "{\"pane\":\"p3\"}" },
+        .{ .line = "restore-pane p3 p4", .json = null },
+        .{ .line = "restore-pane --all", .json = null },
     };
     for (cases) |c| {
-        const r = (try numbered(a, c.line)).?;
+        const r = (try lineArgs(a, c.line)).?;
         if (c.json) |want| {
             defer a.free(r.ok);
             try t.expectEqualStrings(want, r.ok);
         } else try t.expect(r == .bad);
     }
-    try t.expect(try numbered(a, "split-right") == null);
+    try t.expect(try lineArgs(a, "split-right") == null);
+    try t.expect(try lineArgs(a, "restore-pane") == null);
 }
 
 test "history: back and forth, no repeats, capped" {

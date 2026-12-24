@@ -598,7 +598,9 @@ fn placeName(a: Allocator, row: switcher.Row) ![]const u8 {
 fn stateOf(a: Allocator, row: switcher.Row) ![]const w.Span {
     if (row.kind != .pane) return launchpad.tui.attentionSpans(a, row.attention);
     if (row.exited) return a.dupe(w.Span, &.{.{ .text = "exited", .role = .muted }});
-    if (row.stashed) return a.dupe(w.Span, &.{.{ .text = "stashed", .role = .muted }});
+    const needs_you = row.attention.urgent + row.attention.warn > 0;
+    if (row.stashed and !needs_you)
+        return a.dupe(w.Span, &.{.{ .text = "minimized", .role = .muted }});
     return launchpad.tui.paneAttention(a, row.attention);
 }
 
@@ -641,7 +643,8 @@ fn drawAbout(state: *State, a: Allocator, s: *Surface, col: Column) !void {
             y += 1;
             for (deeds, 0..) |deed, n| {
                 if (y >= s.height - 1) break;
-                try drawDeed(state, a, s, y, col, deed, state.side == .about and n == state.deed);
+                const is_picked = state.side == .about and n == state.deed;
+                try drawDeed(state, a, s, y, col, deed, row.stashed, is_picked);
                 y += 1;
             }
         },
@@ -655,6 +658,7 @@ fn drawDeed(
     y: u16,
     col: Column,
     deed: model.Deed,
+    stashed: bool,
     is_picked: bool,
 ) !void {
     _ = try surface_rows.row(
@@ -664,7 +668,7 @@ fn drawDeed(
         is_picked,
     );
     const what = switch (deed) {
-        .go => "Go there",
+        .go => if (stashed) "Restore" else "Go there",
         .move_pane => try std.fmt.allocPrint(a, "Move {s} here", .{state.beside}),
         .close => "Close it…",
     };

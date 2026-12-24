@@ -17,6 +17,7 @@ with it; the launchpad, the settings and the notification centre are popups.
 | `alt+T` | A new shell in a float |
 | `alt+v` | Float the focused pane, or put a float back in the tiles |
 | `alt+o` | Focus the next float |
+| `alt+m` / `alt+M` | [Minimize](layout.md#minimizing-a-pane) the focused float / bring back the pane minimized last |
 | `alt+V` | Show or hide floats on this screen |
 | `alt+q` | Close the focused pane or popup |
 

@@ -236,11 +236,14 @@ pub const Go = union(enum) {
     /// Another session's pane: `screen.focus` with `all`, so this screen
     /// moves to the pane and the others switch too.
     across: []const u8,
+    /// A minimized pane, of any session: the screen runs `restore-pane`.
+    restore: []const u8,
 };
 
 pub fn plan(here: Here, row: Row) Go {
     const same = if (here.session) |s| std.mem.eql(u8, s, row.session) else false;
     if (row.kind == .session) return if (same) .stay else .{ .switch_session = row.session };
+    if (row.kind == .pane and row.stashed) if (row.id) |p| return .{ .restore = p };
     if (same) {
         if (row.kind == .pane) if (row.pane) |p| return .{ .focus = p };
         const w = row.workspace.?;
@@ -325,6 +328,15 @@ pub fn go(ctx: *menu_cli.Ctx, here: Here, row: Row) !?[]const u8 {
             a,
             "screen.focus",
             try ctx.request("screen.focus", .{ .from_pane = here.own.?, .pane = p }),
+        ),
+        .restore => |p| return check(
+            a,
+            "screen.run",
+            try ctx.request("screen.run", .{
+                .from_pane = here.own.?,
+                .command = "restore-pane",
+                .args = try std.json.Stringify.valueAlloc(a, .{ .pane = p }, .{}),
+            }),
         ),
         .switch_session => |s| return check(
             a,
@@ -500,14 +512,16 @@ test "enter: show, focus, switch with every screen, or across sessions" {
         ).focus,
     );
 
-    // A stashed pane: its workspace.
-    try testing.expectEqualStrings(
-        "w3",
-        plan(
-            here,
-            .{ .kind = .pane, .session = "s0", .session_name = "", .name = "", .workspace = "w3" },
-        ).show,
-    );
+    // A minimized pane comes back, in this session or another.
+    for ([_][]const u8{ "s0", "s1" }) |session| try testing.expectEqualStrings("p4", plan(here, .{
+        .kind = .pane,
+        .session = session,
+        .session_name = "",
+        .name = "",
+        .workspace = "w3",
+        .id = "p4",
+        .stashed = true,
+    }).restore);
 
     // Another session: a pane is focused, a workspace (empty too) landed on.
     try testing.expectEqualStrings(

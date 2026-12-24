@@ -30,6 +30,7 @@ A new shell starts in the directory of the focused pane's program. After
 | `alt+h j k l`, `alt+arrows` | Focus the pane in that direction |
 | `alt+H J K L`, `alt+shift+arrows` | Swap the focused pane with its neighbour |
 | `alt+shift+1`-`9` | Move the pane to [another workspace](sessions.md#moving-a-pane-to-a-workspace) |
+| `alt+m` / `alt+M` | [Minimize the pane](#minimizing-a-pane) / bring back the last minimized one |
 | `alt+z` | Zoom the pane to the whole workspace, on this screen only; again to go back |
 
 Focus and zoom are your screen's own. The tiles and their sizes are the
@@ -131,17 +132,32 @@ are ASCII (`+`, `-`, `|`). With the gaps off there are no frames, so `frames`
 does not apply. What a frame's title says is in
 [Status line](status-line.md#pane-borders).
 
-## Hiding a pane
+## Minimizing a pane
 
-A **stashed** pane leaves the tiles and keeps running, for every screen.
-Showing it puts it back in its place:
+`alt+m` minimizes the focused pane, a tile or a float: it leaves the layout and
+keeps running, for every screen. The [status line](status-line.md#minimized-panes)
+lists it after the open panes, as `▁ ○ name`, and turns it to the warning colour
+while it needs you. To bring it back where it was, with the focus on it:
+
+| What you do | What comes back |
+|---|---|
+| `alt+M` | The pane of this workspace you minimized last; again, the one before it |
+| Click it in the status line | That pane |
+| `alt+p`, then pick it | That pane, from any workspace or session |
+| `alt+a` | It, when it is the next pane that needs attention |
+
+Popups and drawers do not minimize: they have their own keys to hide them.
+
+From the CLI, and in the API, a minimized pane is **stashed**. `pane open` can
+start one that way:
 
 ```sh
+venomx pane open --stashed=true --argv '["make"]'
 venomx pane stash --pane p2
 venomx pane show --pane p2
 ```
 
-The launchpad's `ctrl+g` starts an app stashed, and the
+The launchpad's `ctrl+g` starts an app minimized, and the
 [`stash-toggle` action](keys.md#actions-by-tag) hides or shows panes by their
 tags with one key.
 

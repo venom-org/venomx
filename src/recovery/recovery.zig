@@ -1319,6 +1319,8 @@ pub const Recovery = struct {
                 .tags = tags,
                 .spec = saved,
             };
+            // Checkpoints hold no order: stashed panes come back as listed.
+            if (x.layer == .stash) stash.setOrder(p, x, p.last_stash + 1);
             st.panes.appendAssumeCapacity(x);
             m.* = .{ .previous = rec.pane, .current = id };
         }
@@ -1504,6 +1506,7 @@ pub const Recovery = struct {
                 .session = x.home().id,
                 .workspace = if (x.layer == .stash) x.workspace.?.id else null,
                 .stashed = if (x.layer == .stash) @as(?bool, true) else null,
+                .stash_order = if (x.layer == .stash) @as(?u64, x.stash_order) else null,
                 .tags = x.tags.items.items,
             },
         );

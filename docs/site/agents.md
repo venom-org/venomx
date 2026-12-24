@@ -180,7 +180,8 @@ A [placement rule](configuration.md#placement-rules) in the config may pick
 the layer, float, workspace or screen the call leaves out.
 `--workspace` names a workspace by ID or by name (a missing name is created),
 `--layer float` or `--float <preset>` opens it as a float, and
-`--stashed=true` starts it hidden. The result names the pane's `layer`.
+`--stashed=true` starts it [minimized](layout.md#minimizing-a-pane): it runs, takes
+no focus, and the status line lists it until someone brings it back. The result names the pane's `layer`.
 
 A launchpad started from a key passes the key's screen ticket with
 `--ticket`. The new pane then belongs to that screen, not to the launchpad: it

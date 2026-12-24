@@ -10,6 +10,7 @@ const text_width = term.widgets.text;
 const scroll = term.widgets.list;
 const app_mod = @import("app.zig");
 const attach_keys = @import("app_keys.zig");
+const minimized = @import("minimized.zig");
 const top_line = @import("top_line.zig");
 const geometry = @import("layout.zig");
 const edges = @import("pane_border.zig");
@@ -62,6 +63,9 @@ pub const Picker = struct {
         open: bool = false,
         /// For `keys`: the index of the fold row this row is one of.
         fold: ?usize = null,
+        /// For `minimized`: the pane's state mark; `kind` is `needs you`
+        /// while it does.
+        mark: ?edges.Mark = null,
 
         fn level(self: Item) cs.Level {
             return if (self.counts[0] > 0)
@@ -76,7 +80,7 @@ pub const Picker = struct {
     };
 
     pub const max_query = 64;
-    kind: enum { workspace, session, keys },
+    kind: enum { workspace, session, keys, minimized },
     items: std.ArrayList(Item) = .empty,
     /// Indexes into `items`: those that match `query`, best first, then
     /// (for a session list) the rest in list order (`filter`).
@@ -93,9 +97,10 @@ pub const Picker = struct {
     /// Workspace picker: whether a first `ctrl+x` asks to close the selected
     /// workspace.
     closing: bool = false,
-    /// Session list only: drawn as a dropdown from the session block, whose
-    /// left edge is this column, listing the other sessions; else a box
-    /// over the pane area listing every session.
+    /// Drawn as a dropdown from the status line block whose left edge is
+    /// this column: the session block's, listing the other sessions (without
+    /// it, a box over the pane area lists every session), or the minimized
+    /// panes' count.
     anchor: ?u16 = null,
     preview: Preview = .{},
 
@@ -321,6 +326,20 @@ pub fn set(self: *App, picker: Picker) !void {
     self.dirty = true;
 }
 
+/// Goes to what `item` of the open picker is, closing the picker.
+fn choose(self: *App, item: *const Picker.Item) !void {
+    const kind = self.picker.?.kind;
+    const id = try self.a.dupe(u8, item.id);
+    defer self.a.free(id);
+    close(self);
+    return switch (kind) {
+        .workspace => self.selectWorkspaceId(id),
+        .session => self.switchSessionAll(id),
+        .minimized => minimized.restore(self, id),
+        .keys => unreachable,
+    };
+}
+
 /// A list with a query line: typing filters, `⏎` types the selected
 /// keys or switches to the selected session or workspace.
 fn filterKey(self: *App, k: term.Input.Key, act: ?surface_keys.Picker) !void {
@@ -337,12 +356,7 @@ fn filterKey(self: *App, k: term.Input.Key, act: ?surface_keys.Picker) !void {
             close(self);
             return self.runPicked(map, seq);
         }
-        const kind = picker.kind;
-        const id = try self.a.dupe(u8, item.id);
-        defer self.a.free(id);
-        close(self);
-        if (kind == .workspace) return self.selectWorkspaceId(id);
-        return self.switchSessionAll(id);
+        return choose(self, item);
     }
 
     if (act == .open_fold or act == .close_fold)
@@ -651,6 +665,11 @@ pub fn key(self: *App, k: term.Input.Key) !void {
             k,
         ),
         .keys => attach_keys.surfaceAct(surface_keys.Picker, &surface_keys.keys_picker, k),
+        .minimized => attach_keys.surfaceAct(
+            surface_keys.Picker,
+            &surface_keys.minimized_picker,
+            k,
+        ),
     };
     if (self.picker.?.kind == .workspace) return workspaceKey(self, k, act);
     if (self.picker.?.kind == .session) return sessionKey(self, k, act);
@@ -692,7 +711,7 @@ pub fn draw(self: *App, surface: *Surface, picker: *Picker) !void {
 
     var count_buf: [48]u8 = undefined;
     const count = switch (picker.kind) {
-        .workspace, .session => surface_frame.count(
+        .workspace, .session, .minimized => surface_frame.count(
             &count_buf,
             picker.matched,
             picker.items.items.len,
@@ -700,11 +719,7 @@ pub fn draw(self: *App, surface: *Surface, picker: *Picker) !void {
         .keys => surface_frame.count(&count_buf, n, keysTotal(picker.items.items)),
     };
 
-    try self.drawFrame(surface, outer, switch (picker.kind) {
-        .workspace => "workspaces",
-        .session => "sessions",
-        .keys => "keys",
-    }, count);
+    try self.drawFrame(surface, outer, attach_keys.pickerSurface(picker.kind), count);
 
     var ground_dim = self.chrome.text(self.chrome.theme.roles.fg_dim);
     ground_dim.bg = styles.floatGround(self.chrome, self.look.transparent).bg;
@@ -830,9 +845,9 @@ pub fn draw(self: *App, surface: *Surface, picker: *Picker) !void {
     }
 }
 
-// ---- The session dropdown ----
+// ---- The dropdowns: sessions, minimized panes ----
 
-/// The most sessions the dropdown lists at once; more scroll.
+/// The most rows a dropdown lists at once; more scroll.
 const dropdown_rows = 12;
 /// The dropdown's narrowest box, border included: room for its title,
 /// the count and `no other sessions`.
@@ -872,7 +887,7 @@ fn drawDropdown(self: *App, surface: *Surface, picker: *Picker) !void {
         ""
     else
         surface_frame.count(&count_buf, picker.matched, picker.items.items.len);
-    try self.drawFrame(surface, box, "sessions", count);
+    try self.drawFrame(surface, box, attach_keys.pickerSurface(picker.kind), count);
 
     const line: Rect = .{ .x = in.x, .y = in.y, .width = in.width, .height = 1 };
     try self.drawInput(surface, line, picker.query.items, "type to filter");
@@ -921,10 +936,9 @@ fn drawDropdown(self: *App, surface: *Surface, picker: *Picker) !void {
     }
 }
 
-/// The mouse while the dropdown is open: a click on a session switches
-/// every screen of this session to it, as `⏎` does; a click outside the
-/// box closes it (a click on the session block too, so the block opens
-/// and closes it); the wheel moves the selection.
+/// The mouse while a dropdown is open: a click on a row does as `⏎` does;
+/// a click outside the box closes it (a click on its block too, so the
+/// block opens and closes it); the wheel moves the selection.
 pub fn dropdownMouse(self: *App, m: term.Input.Mouse) !void {
     const picker = &self.picker.?;
     switch (m.button) {
@@ -945,10 +959,7 @@ pub fn dropdownMouse(self: *App, m: term.Input.Mouse) !void {
     const at = picker.top + @as(usize, @intCast(@as(i32, m.y) - list.y));
     if (at >= picker.shown.items.len) return;
 
-    const id = try self.a.dupe(u8, picker.items.items[picker.shown.items[at]].id);
-    defer self.a.free(id);
-    close(self);
-    return self.switchSessionAll(id);
+    return choose(self, &picker.items.items[picker.shown.items[at]]);
 }
 
 /// The workspace picker, an M box titled with the count: the query
@@ -1389,8 +1400,8 @@ fn drawSessionRow(
         end,
         row.y,
         2,
-        if (lv == .none) "" else cs.glyph(cs.levelStyle(lv)),
-        level_style,
+        if (item.mark) |m| m.glyph else if (lv == .none) "" else cs.glyph(cs.levelStyle(lv)),
+        if (item.mark) |m| tint(m.style, bg) else level_style,
     );
 
     try put(

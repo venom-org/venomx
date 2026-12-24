@@ -42,6 +42,7 @@ pub fn list(a: std.mem.Allocator, from: Source, query: []const u8) ![]Item {
     for (from.actions, 0..) |x, i| {
         if (x.on == .pane and from.near == null) continue;
         if (!typed and !x.first) continue;
+        if (eq(u8, x.name, "restore-pane") and !anyMinimizedHere(from)) continue;
         const score = fuzzy.scoreFields(&.{ x.title, x.name }, query) orelse continue;
         try out.append(a, .{
             .section = if (x.on == .pane) .pane else .venomx,
@@ -78,25 +79,41 @@ pub fn list(a: std.mem.Allocator, from: Source, query: []const u8) ![]Item {
 }
 
 /// How well a place matches: by what it is too, as its row says
-/// (`workspace 3`, `session work`).
+/// (`workspace 3`, `session work`, `minimized`).
 fn scorePlace(r: switcher.Row, query: []const u8) ?i32 {
     return fuzzy.scoreFields(switch (r.kind) {
         .session => &.{ r.name, "session" },
         .workspace => &.{ r.name, r.number_text, r.session_name, "workspace" },
-        .pane => return switcher.score(r, query),
+        .pane => {
+            const own = switcher.score(r, query);
+            if (!r.stashed) return own;
+            const minimized = fuzzy.scoreFields(&.{"minimized"}, query) orelse return own;
+            return @max(own orelse minimized, minimized);
+        },
     }, query);
 }
 
+/// Whether the shown workspace has a minimized pane, for `restore-pane`.
+fn anyMinimizedHere(from: Source) bool {
+    const shown = from.here.workspace orelse return false;
+    for (from.rows) |r| if (r.stashed and eq(u8, shown, r.workspace orelse "")) return true;
+    return false;
+}
+
 /// Whether a place is listed with nothing typed, the higher the earlier:
-/// panes that need attention, this session's other workspaces, the other
-/// sessions. Not where the screen is.
+/// panes that need attention, this session's minimized panes (the shown
+/// workspace's first), its other workspaces, the other sessions. Not where
+/// the screen is.
 fn worth(from: Source, r: switcher.Row) ?i32 {
     const same = if (from.here.session) |s| eq(u8, s, r.session) else false;
     switch (r.kind) {
         .pane => {
             if (from.near) |n| if (eq(u8, n, r.id orelse "")) return null;
-            if (r.attention.urgent > 0) return 4;
-            return if (r.attention.warn > 0) 3 else null;
+            if (r.attention.urgent > 0) return 6;
+            if (r.attention.warn > 0) return 5;
+            if (!same or !r.stashed) return null;
+            const shown = from.here.workspace orelse "";
+            return if (eq(u8, shown, r.workspace orelse "")) 4 else 3;
         },
         .workspace => {
             if (!same) return null;
@@ -213,6 +230,41 @@ test "nothing typed lists the pane's actions, places worth going to, and venomx'
     empty.near = null;
     try expectItems("p4 p3 p5 a2", try list(a, empty, ""));
     try expectItems("", try list(a, empty, "flip"));
+}
+
+test "minimized panes stand before the workspaces, the shown workspace's first" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const minimized = struct {
+        fn row(session: []const u8, workspace: []const u8, id: []const u8) switcher.Row {
+            return .{
+                .kind = .pane,
+                .session = session,
+                .session_name = session,
+                .workspace = workspace,
+                .name = "make",
+                .id = id,
+                .stashed = true,
+            };
+        }
+    }.row;
+    const actions = [_]Action{
+        .{ .name = "restore-pane", .title = "Restore", .on = .venomx, .first = true, .asks = false },
+    };
+    var from = test_source;
+    from.actions = &actions;
+    // Nothing is minimized: no action to bring it back.
+    try expectItems("p4 p3 p5", try list(a, from, ""));
+
+    // Another session's is found only by typing.
+    from.rows = &(test_rows ++ [_]switcher.Row{
+        minimized("s0", "w1", "p7"),
+        minimized("s0", "w0", "p8"),
+        minimized("s1", "w9", "p9"),
+    });
+    try expectItems("p4 p7 p6 p3 p5 a0", try list(a, from, ""));
+    try expectItems("p6 p7 p8", try list(a, from, "minimized"));
 }
 
 test "typing finds everything, the best match's section first" {

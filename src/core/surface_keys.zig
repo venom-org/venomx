@@ -204,6 +204,11 @@ pub const session_picker = [_]Entry(Picker){
     .{ .key = "ctrl+n", .act = .new, .label = "new session", .hint = true },
 } ++ picker_filter;
 
+/// The status line's list of minimized panes.
+pub const minimized_picker = [_]Entry(Picker){
+    .{ .key = "enter", .act = .choose, .label = "restore", .hint = true },
+} ++ picker_filter;
+
 /// The rename box: typing edits the name.
 pub const Rename = enum { rename, cancel, delete, clear };
 
@@ -297,6 +302,7 @@ pub const surfaces = [_]Surface{
     .{ .name = "keys", .keys = listed(Picker, &keys_picker) },
     .{ .name = "workspaces", .keys = listed(Picker, &workspace_picker) },
     .{ .name = "sessions", .keys = listed(Picker, &session_picker) },
+    .{ .name = "minimized", .keys = listed(Picker, &minimized_picker) },
     .{ .name = "rename", .keys = listed(Rename, &rename) },
     .{ .name = "new session", .keys = listed(NewSession, &new_session) },
     .{ .name = "new session cwd list", .keys = listed(CwdList, &cwd_list) },
@@ -335,6 +341,7 @@ test "surface keys: every key parses, and the first entry for a key wins" {
         .{ Picker, &keys_picker },
         .{ Picker, &workspace_picker },
         .{ Picker, &session_picker },
+        .{ Picker, &minimized_picker },
         .{ Rename, &rename },
         .{ NewSession, &new_session },
         .{ CwdList, &cwd_list },
