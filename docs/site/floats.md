@@ -84,7 +84,8 @@ process exits, when you dismiss it, or when the screen detaches. Unlike a
 float, a popup dims everything behind it except the status line, the key line
 and toasts: text goes to the faint colour and grounds to the background (with
 a transparent theme only the text dims). It has the same moat as a float. `alt+p`
-(the [launchpad](launchpad.md)), `alt+n` (the
+(the [command palette](palette.md)), `alt+d` (the
+[launchpad](launchpad.md)), `alt+n` (the
 [notification centre](notifications.md#the-notification-centre)) and `alt+,`
 ([settings](configuration.md#the-settings-popup)) each open one; press the
 key again to close it.

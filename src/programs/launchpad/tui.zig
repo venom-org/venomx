@@ -723,26 +723,10 @@ fn closeRow(state: *State, i: usize) !void {
     state.info = try std.fmt.allocPrint(
         state.ctx.a,
         "closed {s}",
-        .{try rowLabel(state.ctx.a, row)},
+        .{try switcher.label(state.ctx.a, row)},
     );
     try state.reload();
     try state.rerank();
-}
-
-/// How a row is named in a confirm or a notice.
-fn rowLabel(a: std.mem.Allocator, row: switcher.Row) ![]const u8 {
-    return switch (row.kind) {
-        .session => std.fmt.allocPrint(a, "session {s}", .{row.name}),
-        .workspace => if (row.name.len > 0)
-            std.fmt.allocPrint(
-                a,
-                "workspace {d} {s} of {s}",
-                .{ row.number, row.name, row.session_name },
-            )
-        else
-            std.fmt.allocPrint(a, "workspace {d} of {s}", .{ row.number, row.session_name }),
-        .pane => std.fmt.allocPrint(a, "pane {s} ({s})", .{ row.id orelse "", row.name }),
-    };
 }
 
 /// Which keys the menu takes now, for the key line: switch mode names
@@ -1083,7 +1067,7 @@ fn draw(state: *State, s: *Surface) !void {
     if (last == 0) return;
     if (state.confirm) |i| {
         const row = state.world.?.rows[i];
-        const what = try rowLabel(a, row);
+        const what = try switcher.label(a, row);
         const tail: []const u8 = switch (row.kind) {
             .pane => "",
             else => " and every pane in it",
@@ -1417,7 +1401,7 @@ const info_mark: w.Span = .{ .text = "◆", .role = .info };
 
 /// A session's attention: `✕ 2  ▲ 1`, each glyph in its status colour and
 /// the counts in muted; empty when nothing needs attention.
-fn attentionSpans(a: std.mem.Allocator, x: switcher.Attention) ![]const w.Span {
+pub fn attentionSpans(a: std.mem.Allocator, x: switcher.Attention) ![]const w.Span {
     var out: std.ArrayList(w.Span) = .empty;
     for ([_]struct { w.Span, u32 }{ .{ urgent_mark, x.urgent }, .{ warn_mark, x.warn } }) |p| {
         if (p[1] == 0) continue;
@@ -1430,7 +1414,7 @@ fn attentionSpans(a: std.mem.Allocator, x: switcher.Attention) ![]const w.Span {
 
 /// A pane's worst attention: `✕ urgent`, `▲ warn` or `◆ info`, the glyph
 /// in its status colour and the word in muted; empty for none.
-fn paneAttention(a: std.mem.Allocator, x: switcher.Attention) ![]const w.Span {
+pub fn paneAttention(a: std.mem.Allocator, x: switcher.Attention) ![]const w.Span {
     const mark: w.Span, const word: []const u8 = if (x.urgent > 0)
         .{ urgent_mark, " urgent" }
     else if (x.warn > 0)
@@ -1442,14 +1426,14 @@ fn paneAttention(a: std.mem.Allocator, x: switcher.Attention) ![]const w.Span {
     return a.dupe(w.Span, &.{ mark, .{ .text = word, .role = .muted } });
 }
 
-fn spansWidth(spans: []const w.Span) usize {
+pub fn spansWidth(spans: []const w.Span) usize {
     var n: usize = 0;
     for (spans) |x| n += w.text.width(x.text);
     return n;
 }
 
 /// `path` with the home directory as `~`.
-fn shortPath(a: std.mem.Allocator, path: []const u8, home: ?[]const u8) ![]const u8 {
+pub fn shortPath(a: std.mem.Allocator, path: []const u8, home: ?[]const u8) ![]const u8 {
     const h = home orelse return path;
     if (h.len < 2 or !std.mem.startsWith(u8, path, h)) return path;
     if (path.len == h.len) return "~";

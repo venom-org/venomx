@@ -54,6 +54,7 @@ pub const Context = struct {
         "launchpad.list",
         "launchpad.run",
         "notify.center",
+        "palette",
         "settings",
     };
 
@@ -71,6 +72,7 @@ pub const Context = struct {
 
         if (std.mem.eql(u8, local.name, "launchpad.menu")) return launchpadMenu(ctx, local);
         if (std.mem.eql(u8, local.name, "notify.center")) return notifyCenter(ctx, local);
+        if (std.mem.eql(u8, local.name, "palette")) return commandPalette(ctx, local);
         if (std.mem.eql(u8, local.name, "settings")) return settingsPopup(ctx, local);
         if (std.mem.startsWith(u8, local.name, "launchpad.")) return launchpad(ctx, local);
         if (std.mem.eql(u8, local.name, "new")) return newSession(ctx, local);
@@ -188,6 +190,22 @@ fn launchpadMenu(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
     else
         .apps;
     return tui.run(&app_ctx, ctx.gpa, ctx.io, ctx.environ_map, near, mode);
+}
+
+/// `palette`: the command palette, on a setup connection with the caller's
+/// credentials (in its popup, the grants its bind passed), in this terminal.
+fn commandPalette(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
+    var client = programClient(ctx, local) catch |err| return .{ .failure = connectFailure(err) };
+    defer client.deinit();
+    const programs = @import("../programs/root.zig");
+    var app_ctx: programs.launchpad.cli.Ctx = .{
+        .a = local.allocator,
+        .io = ctx.io,
+        .environ = ctx.environ,
+        .call = .{ .client = &client, .stopped = ctx.stopped },
+    };
+    const near = json.str(local.params, "near");
+    return programs.palette.tui.run(&app_ctx, ctx.gpa, ctx.io, ctx.environ_map, near);
 }
 
 /// `notify center`: the notification centre, on a setup connection with

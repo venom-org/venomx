@@ -132,7 +132,8 @@ Every key is an `alt` chord, with no prefix. A few to start with:
 | `alt+h j k l` or `alt+arrows` | move focus |
 | `alt+1`-`9` | go to workspace 1-9 (an unused number starts it empty) |
 | `alt+q` | close the focused pane |
-| `alt+p` | the launchpad |
+| `alt+p` | the command palette: go to anything, run anything |
+| `alt+d` | the launchpad: start an app |
 | `alt+D` | detach (also `alt+s d`) |
 | `alt+Q` | quit: stop the server and every pane |
 | `alt+/` | search every key |
@@ -203,7 +204,9 @@ venomx completions --shell fish > ~/.config/fish/completions/venomx.fish
   sessions, moving panes between them.
 - [Floats and popups](floats.md): panes above the tiles, and popups on one
   screen.
-- [The launchpad](launchpad.md): `alt+p` opens a popup to start apps.
+- [The command palette](palette.md): `alt+p` goes to anything and runs any
+  action.
+- [The launchpad](launchpad.md): `alt+d` opens a popup to start apps.
 - [Drawers](drawers.md): a pane at the screen's edge on every workspace,
   `alt+e h` / `alt+e l`.
 - [Screens](screens.md): name terminals; each name returns where it was.

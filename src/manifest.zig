@@ -5946,7 +5946,7 @@ pub const local = .{ .{
 }, .{
     .name = "launchpad.menu",
     .summary = "The launchpad (bare `venomx launchpad` runs it too): a small full-screen " ++
-        "program for a popup (the built-in mod+p bind opens it in a popup with the venomx.launchpad " ++
+        "program for a popup (the built-in mod+d bind opens it in a popup with the venomx.launchpad " ++
         "float preset). Type to filter the apps of launchpad list; up and down (or ctrl+p, " ++
         "ctrl+n) pick one. enter opens it beside the reference pane and focuses it, ctrl+v to " ++
         "its right, ctrl+s below it, ctrl+f as a float, ctrl+t in a new workspace, ctrl+g " ++
@@ -6022,6 +6022,32 @@ pub const local = .{ .{
             .summary = "The caller cannot manage notifications (write on notify:root)",
         },
     },
+}, .{
+    .name = "palette",
+    .summary = "The command palette: a small full-screen program for a popup (the built-in mod+p " ++
+        "bind opens it in a popup with the venomx.palette float preset). It goes to any session, " ++
+        "workspace or pane and runs any action of the screen, by title, with the key each one is " ++
+        "bound to. With nothing typed it lists the actions for the reference pane, what needs " ++
+        "attention, the other workspaces and sessions, and venomx's own actions; typing finds the " ++
+        "rest. up and down (or ctrl+p, ctrl+n, ctrl+k, ctrl+j) pick a row and enter goes there or " ++
+        "runs it, on the pane the palette was opened from (screen.run from its own pane). A side " ++
+        "on the right, beside the list from 96 columns and in its place below, says what the row " ++
+        "is; tab or ctrl+l goes there to move the pane to a workspace or to close what is picked " ++
+        "(after a y, where the palette holds write: the built-in bind, its own session). An " ++
+        "action that needs a workspace asks for it in the same box. A refusal keeps the palette " ++
+        "open with the reason. esc goes back, then closes. It uses public verbs only, so another " ++
+        "program can replace it.",
+    .interactive = true,
+    .params = .{
+        .{
+            .name = "near",
+            .summary = "The pane the actions are for (the bind passes the focused pane, {pane?}; " ++
+                "none on an empty workspace)",
+            .type = .{ .kind = .string },
+        },
+    },
+    .result = .{ .kind = .object, .fields = .{} },
+    .errors = .{},
 }, .{
     .name = "settings",
     .summary = "Settings: a small full-screen program for a popup (the built-in mod+, bind " ++

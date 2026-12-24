@@ -140,7 +140,7 @@ The screens are one person's, so what is meant for that person appears
 once, on one screen:
 
 - a toast, and the notification forwarded to the host terminal;
-- the launchpad (`mod+p`), the notification centre (`mod+n`) and any popup a
+- the command palette (`mod+p`), the launchpad (`mod+d`), the notification centre (`mod+n`) and any popup a
   key opens;
 - a session drawer a desktop opens without naming a screen.
 

@@ -308,6 +308,44 @@ pub const Local = enum {
     /// Turn the gaps between and around tiles off, or on again, on every
     /// screen (`config.set` of `layout.gaps.enabled`).
     toggle_gaps,
+    /// Open one of the built-in popups, or close it when it shows here:
+    /// what the bind that opens it does (`Shortcut`).
+    open_palette,
+    open_launchpad,
+    open_notifications,
+    open_settings,
+    /// Keep the resize map open, as its bind does.
+    resize_mode,
+
+    /// What a bind of this action's own key looks like, for the actions
+    /// whose keys are popup and map binds rather than the action's name.
+    pub fn shortcut(self: Local) ?Shortcut {
+        return switch (self) {
+            .open_palette => .{ .popup = "venomx.palette" },
+            .open_launchpad => .{ .popup = "venomx.launchpad" },
+            .open_notifications => .{ .popup = "venomx.notify" },
+            .open_settings => .{ .popup = "venomx.settings" },
+            .resize_mode => .{ .map = resize_map },
+            else => null,
+        };
+    }
+};
+
+/// A bind known by what it opens: a `pane.popup` of a float preset, or a
+/// map. A desktop's registered bind is never one: it runs for its owner.
+pub const Shortcut = union(enum) {
+    popup: []const u8,
+    map: []const u8,
+
+    pub fn is(self: Shortcut, b: *const Bind) bool {
+        if (b.source == .registered) return false;
+        return switch (self) {
+            .popup => |preset| b.target == .do and
+                eq(u8, b.target.do.name, "pane.popup") and
+                eq(u8, json.str(b.target.do.args, "preset") orelse "", preset),
+            .map => |name| b.target == .map and eq(u8, b.target.map.name, name),
+        };
+    }
 };
 
 /// Built-in product mutations. Each names a schema verb, checked at compile
@@ -619,6 +657,7 @@ pub const Section = enum {
                 .toggle_left_drawer,
                 .toggle_right_drawer,
                 .toggle_gaps,
+                .resize_mode,
                 .copy_mode,
                 .clear_selection,
                 => .panes,
@@ -653,6 +692,10 @@ pub const Section = enum {
                 => .go,
                 .send_leader,
                 .command_prompt,
+                .open_palette,
+                .open_launchpad,
+                .open_notifications,
+                .open_settings,
                 .all_keys,
                 .lock,
                 .quit,
@@ -705,7 +748,13 @@ pub const builtin_json =
     \\{
     \\  "root": {
     \\    "mod+t": { "do": "open-terminal", "label": "terminal" },
-    \\    "mod+p": { "do": "pane.popup", "label": "launchpad", "short": "launchpad", "section": "system",
+    \\    "mod+p": { "do": "pane.popup", "label": "palette", "short": "palette", "section": "system",
+    \\      "args": { "preset": "venomx.palette", "program": "{venomx}", "on_exit": "keep_failed",
+    \\        "argv": ["venomx", "palette", "--near={pane?}"],
+    \\        "grants": [{ "right": "read", "scope": "server:root" }, { "right": "read", "scope": "keys:root" },
+    \\          { "right": "write", "scope": "self" }, { "right": "write", "scope": "screen:{popup_screen}" },
+    \\          { "right": "write", "scope": "session:{popup_session}" }] } },
+    \\    "mod+d": { "do": "pane.popup", "label": "launchpad", "short": "launchpad", "section": "system",
     \\      "args": { "preset": "venomx.launchpad", "program": "{venomx}", "on_exit": "keep_failed",
     \\        "argv": ["venomx", "launchpad", "--near={pane?}"],
     \\        "grants": [{ "right": "read", "scope": "config:launchpad" }, { "right": "read", "scope": "server:root" },
@@ -2665,6 +2714,7 @@ test "the built-in binds parse, with known actions and no clash" {
         },
         .{ "alt+#", "pane-to-workspace" },  .{ "alt+t", "open-terminal" },
         .{ "alt+p", "pane.popup" },         .{ "alt+q", "close-pane" },
+        .{ "alt+d", "pane.popup" },
         .{
             "alt+v",
             "toggle-pane-float",
@@ -2710,12 +2760,23 @@ test "the built-in binds parse, with known actions and no clash" {
         want[1],
         km.lookup(root, &.{ drawers[0], parseChord(want[0]).? }, null).exact.target.do.name,
     );
+    // The palette and the launchpad, each found by its action too.
+    for ([_]struct { []const u8, Local, Local }{
+        .{ "alt+p", .open_palette, .open_launchpad },
+        .{ "alt+d", .open_launchpad, .open_palette },
+        .{ "alt+n", .open_notifications, .open_settings },
+        .{ "alt+,", .open_settings, .open_notifications },
+        .{ "alt+r", .resize_mode, .open_palette },
+    }) |want| {
+        const b = km.lookup(root, &.{parseChord(want[0]).?}, null).exact;
+        try testing.expect(want[1].shortcut().?.is(b));
+        try testing.expect(!want[2].shortcut().?.is(b));
+    }
     // Readline and agent CLI keys stay with the pane.
     for ([_][]const u8{
         "alt+enter",
         "alt+b",
         "alt+f",
-        "alt+d",
         "alt+backspace",
         "alt+.",
     }) |k| try testing.expect(km.lookup(root, &.{parseChord(k).?}, null) == .none);
@@ -2751,7 +2812,7 @@ test "the built-in popups run the server's own venomx and stay when they fail" {
         try testing.expectEqualStrings("keep_failed", json.str(args, "on_exit").?);
         popups += 1;
     };
-    try testing.expectEqual(@as(usize, 3), popups);
+    try testing.expectEqual(@as(usize, 4), popups);
 }
 
 test "a shifted key: its shift+ spelling first, unless the character's bind is stronger" {

@@ -4,9 +4,10 @@ order: 50
 section: Use it
 ---
 
-`alt+p` (`mod+p`) opens the launchpad in a popup on your screen: a line to
+`alt+d` (`mod+d`) opens the launchpad in a popup on your screen: a line to
 type in, the apps best first, and a line that says where the app will open.
-Pressed again while the menu is open on that screen, it closes it.
+Pressed again while the menu is open on that screen, it closes it. To run an
+action or go somewhere, use the [command palette](palette.md) (`alt+p`).
 It is `venomx launchpad`, a small program in the venomx binary that uses only
 public verbs, so you can bind the key to another menu instead (an fzf script
 over `venomx launchpad list --json` and `venomx launchpad run`).
@@ -193,7 +194,7 @@ The built-in bind is a `pane.popup` with the `venomx.launchpad` float preset
 
 ```json
 "root": {
-  "mod+p": { "do": "pane.popup", "args": {
+  "mod+d": { "do": "pane.popup", "args": {
     "preset": "venomx.launchpad", "argv": ["venomx", "launchpad", "--near={pane?}"],
     "grants": [{ "right": "read", "scope": "config:launchpad" }, { "right": "read", "scope": "server:root" },
       { "right": "spawn", "scope": "session:{popup_session}" }, { "right": "write", "scope": "self" },
@@ -238,4 +239,4 @@ else the launch fails with `denied.delegation`. So the launchpad never gives
 an app more than it holds. If you widen `grants.interactive`, widen the
 bind's grants to match.
 
-`venomx` must be on the server's `PATH`. Bind `mod+p` to `false` to drop it.
+`venomx` must be on the server's `PATH`. Bind `mod+d` to `false` to drop it.

@@ -3614,6 +3614,12 @@ pub const App = struct {
             .toggle_left_drawer => try self.toggleDrawer(.left),
             .toggle_right_drawer => try self.toggleDrawer(.right),
             .toggle_gaps => try self.toggleGaps(),
+            .open_palette,
+            .open_launchpad,
+            .open_notifications,
+            .open_settings,
+            .resize_mode,
+            => try attach_keys.runShortcut(self, l.shortcut().?),
             .pane_to_next_screen, .pane_to_prev_screen, .swap_screens => {
                 const name = commandName(.{ .local = l });
                 if (self.target != .session or self.screen_id == null or self.raw)
