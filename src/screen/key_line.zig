@@ -543,7 +543,7 @@ test "key line: the default root line folds runs, drops aliases and keeps the ma
     // As the screen draws it: one cell in, the leader at the right.
     const room = 120 - (width(line.right.?) + 1) - 1 - 2;
     const shown = line.hints[0..fit(line.hints, room)];
-    for ([_][]const u8{ "alt+t", "alt+p", "alt+q", "alt+/" }) |k| {
+    for ([_][]const u8{ "alt+t", "alt+p", "alt+d", "alt+q", "alt+/" }) |k| {
         for (shown) |h| {
             if (std.mem.eql(u8, h.keys, k)) break;
         } else return error.TestExpectedEqual;

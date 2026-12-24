@@ -122,14 +122,15 @@ All in `root`, shown with `mod` as `alt`:
 | `alt+;` | `command-prompt` | Type a command name |
 | `alt+Q` | `quit` | Stop venomx: every pane ends and every screen detaches. While panes run it asks first (`y` stops, `esc` keeps). Needs admin: every screen has it unless [isolation](isolation.md) is on, then only the owner's |
 | `alt+escape` | `map lock pass` | [Lock mode](#lock-mode) |
-| `alt+p` | `pane.popup` | The [launchpad](launchpad.md) |
+| `alt+p` | `pane.popup` | The [command palette](palette.md): go to anything, run any action |
+| `alt+d` | `pane.popup` | The [launchpad](launchpad.md): start an app |
 | `alt+/` | `all-keys` | Searchable list of every key |
 
 A default key no longer reaches the pane. If your shell or editor needs
 `alt+←` and `alt+→` (word moves, say), unbind them with `false` and they go
 to the pane again: `"keys": { "root": { "mod+left": false, "mod+right": false } }`.
 
-The three popup keys (`alt+p`, `alt+n`, `alt+,`) run the venomx the server
+The four popup keys (`alt+p`, `alt+d`, `alt+n`, `alt+,`) run the venomx the server
 itself runs (`"program": "{venomx}"` in their args), not the first `venomx`
 on your `PATH`, so a dev build or an upgrade you have not restarted yet
 opens its own popups. A popup whose program fails stays open with what it
@@ -137,11 +138,18 @@ printed (`"on_exit": "keep_failed"`); press its key again to close it. A
 `pane.popup` bind of your own can use `{venomx}` the same way.
 
 Kept out on purpose, so shells and agent CLIs get them: `alt+enter` (a
-newline in several agent CLIs), `alt+b`, `alt+f`, `alt+d`, `alt+.` and
-`alt+backspace` (readline word keys and last argument). `alt+1`-`9` do take
+newline in several agent CLIs), `alt+b`, `alt+f`, `alt+.` and
+`alt+backspace` (readline word keys and last argument). `alt+d` does take
+readline's delete-word from shells; to give it back, unbind it with `false`
+and bind the launchpad to another key. `alt+1`-`9` do take
 readline's digit argument from shells; if you use it, unbind them with
 `false` (`"mod+1": false`, and so on). Other `alt` keys can still collide with
 a program; see [Changing the keys](#changing-the-keys).
+
+Each popup key and `alt+r` also has an action name, for a key of your own, the
+command prompt or `screen run`: `open-palette`, `open-launchpad`,
+`open-notifications`, `open-settings` and `resize-mode`. An action does what
+your bind of that popup does, else what the built-in one does.
 
 The [toast](notifications.md) actions `notify-open`, `notify-dismiss` and
 `notify-act-1` to `notify-act-4` (on the newest toast) have no default key:
@@ -267,7 +275,7 @@ A bind whose placeholder has no value does not run, and the status line says
 which one. Add `?` to make one optional: `{pane?}`, `{workspace?}`,
 `{session?}`. Without a value, an argv element that is the placeholder, or
 `--flag={pane?}`, is dropped, and so is an `args` member whose value is one;
-with a value it is filled in (`--near=p3`). The launchpad's `mod+p` passes
+with a value it is filled in (`--near=p3`). The launchpad's `mod+d` passes
 `--near={pane?}`, so on an empty workspace it opens the app as the
 workspace's first pane.
 

@@ -827,6 +827,17 @@ test "a screen popup bind pressed while its popup shows on that screen closes it
         c.app.requests.items[c.app.requests.items.len - 1].verb,
     );
     dropRequests(c);
+    // The palette takes the launchpad's place, for the pane under both.
+    try c.app.setFocus(popup);
+    try c.app.runTarget(
+        try verbTarget("pane.popup", "{\"argv\":[\"true\"],\"preset\":\"venomx.palette\"}"),
+    );
+    const swap = c.app.requests.items;
+    try expectEqualStrings("pane.kill", swap[swap.len - 2].verb);
+    try expect(std.mem.indexOf(u8, swap[swap.len - 2].params, popup) != null);
+    try expectEqualStrings("screen.ticket", swap[swap.len - 1].verb);
+    try expect(!std.mem.eql(u8, popup, c.app.focus.?));
+    dropRequests(c);
     // The same bind again closes the shown one instead of opening a second.
     try c.app.runTarget(try verbTarget("pane.popup", launchpad));
     const req = c.app.requests.items[c.app.requests.items.len - 1];

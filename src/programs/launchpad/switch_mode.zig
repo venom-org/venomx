@@ -171,6 +171,32 @@ fn app(p: Value) []const u8 {
     return json.str(p, "title") orelse "";
 }
 
+/// How well `r` matches `query`; null when it does not.
+pub fn score(r: Row, query: []const u8) ?i32 {
+    const fields: []const []const u8 = switch (r.kind) {
+        .session => &.{r.name},
+        .workspace => &.{ r.name, r.number_text, r.session_name },
+        .pane => &.{ r.name, r.title, r.cwd orelse "", r.session_name },
+    };
+    return fuzzy.scoreFields(fields, query);
+}
+
+/// How a row is named in a confirm or a notice.
+pub fn label(a: std.mem.Allocator, row: Row) ![]const u8 {
+    return switch (row.kind) {
+        .session => std.fmt.allocPrint(a, "session {s}", .{row.name}),
+        .workspace => if (row.name.len > 0)
+            std.fmt.allocPrint(
+                a,
+                "workspace {d} {s} of {s}",
+                .{ row.number, row.name, row.session_name },
+            )
+        else
+            std.fmt.allocPrint(a, "workspace {d} of {s}", .{ row.number, row.session_name }),
+        .pane => std.fmt.allocPrint(a, "pane {s} ({s})", .{ row.id orelse "", row.name }),
+    };
+}
+
 /// The rows matching `query`, as indexes: with no query all of them in
 /// order; else best first (fuzzy match over the name, a workspace's number,
 /// a pane's title and cwd and the session's name), then in order.
@@ -179,12 +205,7 @@ pub fn rank(a: std.mem.Allocator, rows: []const Row, query: []const u8) ![]usize
     var scored: std.ArrayList(Scored) = .empty;
     defer scored.deinit(a);
     for (rows, 0..) |r, i| {
-        const fields: []const []const u8 = switch (r.kind) {
-            .session => &.{r.name},
-            .workspace => &.{ r.name, r.number_text, r.session_name },
-            .pane => &.{ r.name, r.title, r.cwd orelse "", r.session_name },
-        };
-        const s = fuzzy.scoreFields(fields, query) orelse continue;
+        const s = score(r, query) orelse continue;
         try scored.append(a, .{ .index = i, .score = s });
     }
     std.sort.insertion(Scored, scored.items, {}, struct {

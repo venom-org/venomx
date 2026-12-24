@@ -432,6 +432,29 @@ fn shownPopup(self: *App, args: ?Value) ?*app_mod.Overlay {
     return null;
 }
 
+/// Gives the focus of a popup to the tiled pane it took it from.
+fn focusUnderPopup(self: *App) !void {
+    const o = self.overlay(self.focus orelse return) orelse return;
+    const back = if (o.layer == .popup) o.back orelse return else return;
+    if (self.visibleNow(back) and self.overlay(back) == null) try self.setFocus(back);
+}
+
+/// The palette and the launchpad take each other's place: opening one with
+/// `args` closes the other, so both are about the pane under them.
+fn replacePicker(self: *App, args: ?Value) !void {
+    const o = self.overlay(self.focus orelse return) orelse return;
+    const shown = o.preset orelse return;
+    const opens = json.str(args, "preset") orelse return;
+    if (o.layer != .popup or o.global or !isPicker(shown) or !isPicker(opens)) return;
+    try self.request("pane.kill", .{ .pane = o.pane, .remove = true });
+    try focusUnderPopup(self);
+}
+
+fn isPicker(preset: []const u8) bool {
+    return std.mem.eql(u8, preset, keys.Local.open_palette.shortcut().?.popup) or
+        std.mem.eql(u8, preset, keys.Local.open_launchpad.shortcut().?.popup);
+}
+
 /// `screen.run` for this screen: another program asks it to run an action
 /// by name, as if its key were pressed. A popup with the focus (the
 /// launchpad, say) hands it to the pane it took the focus from, so the
@@ -449,9 +472,15 @@ pub fn screenRun(self: *App, data: Value) !void {
         null;
     const d: keys.Target.Do = .{ .name = name, .args = args };
     if (keys.commandOf(d) == null) return self.say("{s}: unknown action", .{name});
-    if (self.focus) |f| if (self.overlay(f)) |o| if (o.layer == .popup) if (o.back) |b|
-        if (self.visibleNow(b) and self.overlay(b) == null) try self.setFocus(b);
+    try focusUnderPopup(self);
     return runTarget(self, .{ .do = d });
+}
+
+/// Runs what the bind that `s` describes runs: the one of the keys as they
+/// are, else (the user unbound it) the built-in one.
+pub fn runShortcut(self: *App, s: keys.Shortcut) !void {
+    for (self.keyboard.map.keymap.binds) |b| if (s.is(b)) return runTarget(self, b.target);
+    for (keys.builtinList()) |*b| if (s.is(b)) return runTarget(self, b.target);
 }
 
 pub fn runTarget(self: *App, target: keys.Target) !void {
@@ -468,11 +497,13 @@ pub fn runTarget(self: *App, target: keys.Target) !void {
             if (!d.isVerb()) return self.say("{s}: unknown action", .{d.name});
             // A popup bind toggles: pressed again while its popup shows
             // on this screen, it closes it.
-            if (std.mem.eql(u8, d.name, "pane.popup"))
+            if (std.mem.eql(u8, d.name, "pane.popup")) {
                 if (shownPopup(self, d.args)) |o| return self.request(
                     "pane.kill",
                     .{ .pane = o.pane, .remove = true },
                 );
+                try replacePicker(self, d.args);
+            }
             var arena = std.heap.ArenaAllocator.init(self.a);
             defer arena.deinit();
             self.needs_ticket = false;
