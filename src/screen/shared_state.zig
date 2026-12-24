@@ -143,6 +143,9 @@ pub const PaneInfo = struct {
     /// from server events. Observations only; `none` is no report.
     program: Program = .none,
     command: Command = .none,
+    /// How its process ended, `none` while it runs: for a pane this screen
+    /// has no stream of. Killed by a signal is `failed`.
+    ended: Command = .none,
     /// The basename of the pane's spawn `argv[0]`; null
     /// when the server has none (a restored pane). Untrusted display text.
     argv0: ?[]u8 = null,
@@ -493,6 +496,8 @@ pub const State = struct {
         if (tags) |*t| std.mem.swap(Tags, &p.tags, t);
         p.hidden = hiddenIn(v);
         try self.setStash(p, json.flag(v, "stashed"), v);
+        p.ended = .none;
+        if (json.flag(v, "exited")) try self.paneExited(v);
         try self.setAttention(p, level, reason);
     }
 
@@ -556,6 +561,12 @@ pub const State = struct {
         (self.pane(id) orelse return).title_current = title.len > 0;
     }
 
+    /// `pane.exited`, and a pane entity that says `exited`.
+    pub fn paneExited(self: *State, data: Value) !void {
+        const p = self.pane(json.str(data, "pane") orelse return error.BadEvent) orelse return;
+        p.ended = if (json.int(data, "exit_code") orelse -1 == 0) .ok else .failed;
+    }
+
     /// `command.finished` sets it from `exit_code`; absent means unknown, and
     /// a present value must be an integer in 0..255. Unknown panes are ignored.
     pub fn commandFinished(self: *State, data: Value) !void {
@@ -598,6 +609,7 @@ pub const State = struct {
         if (tags) |*t| std.mem.swap(Tags, &p.tags, t);
         p.hidden = hiddenIn(data);
         try self.setStash(p, json.flag(data, "stashed"), data);
+        p.ended = .none;
     }
 
     /// `keys.hints_changed`, or a `key_hints` snapshot entity: the keys the

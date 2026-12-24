@@ -1648,6 +1648,8 @@ pub const App = struct {
             try self.shared.programChanged(data);
         } else if (is(u8, kind, "command.started")) {
             try self.shared.commandStarted(data);
+        } else if (is(u8, kind, "pane.exited")) {
+            try self.shared.paneExited(data);
         } else if (is(u8, kind, "command.finished")) {
             try self.shared.commandFinished(data);
         } else if (is(u8, kind, "pane.process_changed")) {
@@ -6012,7 +6014,12 @@ pub const App = struct {
     /// The state mark of a pane this screen has no stream of, from what the
     /// server says of it.
     pub fn markOf(self: *const App, id: []const u8) edges.Mark {
-        const m = self.chrome.statusMark(self.serverStatus(id));
+        const ended = if (self.shared.pane(id)) |info| info.ended else .none;
+        const m = self.chrome.statusMark(switch (ended) {
+            .ok => .ok,
+            .failed => .danger,
+            .none => self.serverStatus(id),
+        });
         return .{ .glyph = m.glyph, .style = m.style };
     }
 
@@ -6057,6 +6064,7 @@ pub const App = struct {
     pub fn paneNeedsYou(self: *const App, pane_id: []const u8) bool {
         // An exited pane no longer waits for anyone.
         if (self.pane(pane_id)) |p| if (p.stream.exit != null) return false;
+        if (self.shared.pane(pane_id)) |info| if (info.ended != .none) return false;
         return switch (self.level(pane_id)) {
             .warn, .urgent => true,
             .info => false,

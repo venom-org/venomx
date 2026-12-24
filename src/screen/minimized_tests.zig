@@ -153,3 +153,42 @@ test "a minimized pane that needs you marks its workspace, and alt+a restores it
     try expectEqualStrings("w1", app.active.?);
     try expectEqualStrings("p2", app.focus.?);
 }
+
+test "a minimized pane whose program ended shows how it ended, and no longer needs you" {
+    var s = try scene(160);
+    defer s.deinit();
+    const app = &s.screen.app;
+    try s.d.ok(&s.d.owner, "pane.stash", "{\"pane\":\"p1\"}");
+    try s.d.ok(&s.d.owner, "pane.attention", "{\"pane\":\"p1\",\"level\":\"warn\",\"reason\":\"asks\"}");
+    try s.screen.sync(s.d);
+    try expectStatus(&s.screen, "▁ ▲ true", true);
+
+    for ([_]struct { []const u8, []const u8 }{
+        .{ ",\"exit_code\":1", "▁ ✕ true" },
+        .{ ",\"exit_code\":0", "▁ ● true" },
+        // Killed by a signal: no code.
+        .{ "", "▁ ✕ true" },
+    }) |case| {
+        const line = try std.fmt.allocPrint(
+            a,
+            "{{\"id\":2,\"item\":{{\"type\":\"pane.exited\",\"data\":{{\"pane\":\"p1\"{s}}}}}}}",
+            .{case[0]},
+        );
+        defer a.free(line);
+        try app.control(line);
+        try expectStatus(&s.screen, case[1], true);
+        try expect(!app.paneNeedsYou("p1"));
+    }
+
+    // A screen that attaches later reads it from the snapshot.
+    const entity = try std.json.parseFromSlice(
+        std.json.Value,
+        a,
+        "{\"pane\":\"p1\",\"session\":\"s0\",\"workspace\":\"w0\",\"stashed\":true," ++
+            "\"stash_order\":1,\"exited\":true,\"exit_code\":0}",
+        .{},
+    );
+    defer entity.deinit();
+    try app.shared.paneEntity(entity.value);
+    try expectStatus(&s.screen, "▁ ● true", true);
+}
