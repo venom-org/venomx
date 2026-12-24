@@ -14,9 +14,24 @@ const Daemon = harness.Daemon;
 /// A value no reply, event or error may carry.
 const canary = "canary-5b1f0e";
 
-/// The environment of process `pid` (caller frees). A /proc file reports
-/// no size, so it is read until its end.
+/// The environment process `pid` was started with (caller frees). Between
+/// its fork and its exec a child still shows this process's own one, or
+/// none, so those are waited out.
 fn environOf(pid: std.c.pid_t) ![]u8 {
+    const own = try readEnviron(std.c.getpid());
+    defer a.free(own);
+    for (0..5000) |_| {
+        const environ = try readEnviron(pid);
+        if (environ.len > 0 and !std.mem.eql(u8, environ, own)) return environ;
+        a.free(environ);
+        _ = std.c.poll(&[0]std.c.pollfd{}, 0, 1);
+    }
+    return error.TestUnexpectedResult;
+}
+
+/// `/proc/<pid>/environ` as it is now (caller frees). A /proc file reports
+/// no size, so it is read until its end.
+fn readEnviron(pid: std.c.pid_t) ![]u8 {
     var path_buf: [32]u8 = undefined;
     const path = try std.fmt.bufPrintSentinel(&path_buf, "/proc/{d}/environ", .{pid}, 0);
     const fd = std.c.open(path, .{});

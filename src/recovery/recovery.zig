@@ -1898,19 +1898,7 @@ const Job = struct {
 
 /// SHA-256 input is the absolute socket path with its existing
 /// parent directory resolved.
-fn absoluteSocket(a: std.mem.Allocator, socket: []const u8) ![]u8 {
-    const dir = std.fs.path.dirname(socket) orelse ".";
-    const dz = try a.dupeSentinel(u8, dir, 0);
-    defer a.free(dz);
-    var buf: [4096]u8 = undefined;
-    const resolved = c.realpath(dz, &buf) orelse return error.InsecurePath;
-    const parent = std.mem.span(resolved);
-    return std.fmt.allocPrint(
-        a,
-        "{s}{s}{s}",
-        .{ parent, if (eq(u8, parent, "/")) "" else "/", std.fs.path.basename(socket) },
-    );
-}
+const absoluteSocket = @import("../core/root.zig").server_name.absoluteSocket;
 
 test "recovery: settings ranges and text policy" {
     try (Settings{}).check();

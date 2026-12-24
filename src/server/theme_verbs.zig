@@ -24,8 +24,8 @@ const fail = @import("../core/root.zig").error_text.fail;
 pub const Themes = struct {
     product: *Product,
     io: std.Io,
-    /// The user theme files' directory (`themes/` beside the config
-    /// file); null: built-ins only.
+    /// The user theme files' directory (`themes/` in venomx's
+    /// config directory); null: built-ins only.
     dir: ?[]const u8 = null,
     /// The active theme and what venomx draws beside it.
     theme: *const term.theme.Theme = &term.theme.trve,

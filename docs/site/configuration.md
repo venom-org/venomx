@@ -25,6 +25,27 @@ config and says which layer each value came from. It needs `read` on
 `config:root`, or on `config:<section>` to read one top-level section
 (such as `config:launchpad`).
 
+## Another config file
+
+A server started with `--config` uses that file as its user layer, instead of
+the one in the table:
+
+```sh
+venomx --server work --config ~/work.json
+```
+
+`venomx`, `venomx new` and `venomx serve` take `--config`; `VENOMX_CONFIG` does
+the same from the environment, below the flag. If the file does not exist, the
+server says so and runs with the default settings (not with those of your usual
+config file), and the first setting you change creates it. Themes and the
+launchpad catalogue still come from `~/.config/venomx/`.
+
+The file belongs to the server for as long as it runs, and a stopped server
+does not remember it: pass `--config` again at the next start. Joining a
+running server with a `--config` other than its own fails with
+`conflict.config`. `venomx server get` and the settings popup name the file in
+use.
+
 ## Changing config
 
 Edit the file, or let the verbs do it. The server watches your file and
@@ -113,7 +134,7 @@ signal colour, and whether the background is your terminal's: `{ "dark":
 false }`: dark `trve` by default, whatever your terminal shows; `"mode":
 "auto"` follows your terminal's dark or light instead. Either theme can be
 any built-in (Catppuccin, Tokyo Night, gruvbox and Rosé Pine among them) or
-one of your own theme files in `themes/` beside the config file. See
+one of your own theme files in `~/.config/venomx/themes/`. See
 [Themes](themes.md).
 
 **`layout`** sets the empty space around the tiles and how their frames are

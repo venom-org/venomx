@@ -3111,7 +3111,8 @@ pub const theme_verbs = [_]s.Verb{
     .{
         .name = "theme.list",
         .summary = "List the themes there are, built-in ones first, then the user theme files " ++
-            "(themes/<name>.json beside the config file) by name, each with its kind, and name " ++
+            "(themes/<name>.json in the venomx config directory) by name, each with its kind, " ++
+            "and name " ++
             "the active one. A user file that does not load has no kind and says why in error. " ++
             "Needs no grant.",
         .params = &.{},
@@ -4491,6 +4492,47 @@ pub const product = [_]s.Verb{
         verb("workspace.even", &.{workspace}, obj(&.{ workspace, revision }), .write),
         "Give every split of a workspace equal shares again, for every screen.",
     ),
+    described(
+        verb(
+            "server.get",
+            &.{},
+            obj(&.{
+                .{
+                    .name = "name",
+                    .summary = "What --server calls it; absent for a socket outside the " ++
+                        "runtime directory",
+                    .type = str,
+                },
+                .{
+                    .name = "socket",
+                    .summary = "Absolute path of its socket",
+                    .type = str,
+                    .required = true,
+                },
+                .{
+                    .name = "config",
+                    .summary = "Absolute path of the config file it reads and writes",
+                    .type = str,
+                    .required = true,
+                },
+                .{
+                    .name = "config_exists",
+                    .summary = "False while there is no such file: the settings are the defaults",
+                    .type = boolean,
+                    .required = true,
+                },
+                .{
+                    .name = "sessions",
+                    .summary = "How many sessions the caller may read",
+                    .type = int,
+                    .required = true,
+                },
+            }),
+            .none,
+        ),
+        "Say which server this is: its name, socket, config file and how many sessions it has. " ++
+            "Needs no grant.",
+    ),
     .{
         .name = "server.stop",
         .summary = "Stop the server: tell every screen to detach (server.stopping), end every " ++
@@ -5518,6 +5560,14 @@ pub const local = .{ .{
             .default = false,
         },
         .{
+            .name = "config",
+            .summary = "Config file of the server this starts, instead of VENOMX_CONFIG or " ++
+                "$XDG_CONFIG_HOME/venomx/config.json. A file that does not exist means the " ++
+                "default settings; changing a setting creates it. A running server that uses " ++
+                "another file is an error",
+            .type = .{ .kind = .string },
+        },
+        .{
             .name = "argv",
             .summary = "Program and arguments to run instead of the login shell; default: " ++
                 "$SHELL (absolute and executable), else the password-database shell, else " ++
@@ -5564,6 +5614,11 @@ pub const local = .{ .{
             .summary = "attach_existing matched several sessions; data.sessions lists their IDs",
         },
         .{
+            .code = "conflict.config",
+            .summary = "The running server uses another config file than --config; " ++
+                "data.config names it",
+        },
+        .{
             .code = "unavailable.not_running",
             .summary = "No server runs and starting one is not allowed " ++
                 "(daemon.interactive_start=false, or --nested)",
@@ -5592,6 +5647,43 @@ pub const local = .{ .{
         .{ .code = "denied.spawn", .summary = "The caller cannot start processes" },
         .{ .code = "not_found.session", .summary = "The session vanished before attach" },
     },
+}, .{
+    .name = "server.list",
+    .summary = "List the running servers: the default one and those started with --server " ++
+        "<name>. A server on a --socket outside the runtime directory is not listed.",
+    .params = .{},
+    .result = .{ .kind = .object, .fields = .{
+        .{
+            .name = "servers",
+            .summary = "The default server first, then by name",
+            .type = .{ .kind = .array, .items = .{ .kind = .object, .fields = .{
+                .{
+                    .name = "name",
+                    .summary = "What --server calls it",
+                    .type = .{ .kind = .string },
+                    .required = true,
+                },
+                .{
+                    .name = "socket",
+                    .summary = "Absolute path of its socket",
+                    .type = .{ .kind = .string },
+                    .required = true,
+                },
+                .{
+                    .name = "sessions",
+                    .summary = "How many sessions it has; absent when it does not say",
+                    .type = .{ .kind = .integer },
+                },
+                .{
+                    .name = "config",
+                    .summary = "Absolute path of its config file; absent when it does not say",
+                    .type = .{ .kind = .string },
+                },
+            } } },
+            .required = true,
+        },
+    } },
+    .errors = .{},
 }, .{
     .name = "shell.init",
     .summary = "Print the shell integration snippet for zsh, bash or fish: inside a venomx pane " ++
@@ -6112,6 +6204,12 @@ pub const serve_params = .{ .{
         "grants anything",
     .type = .{ .kind = .string, .choices = .{ "serve", "interactive", "session_create" } },
     .default = "serve",
+}, .{
+    .name = "config",
+    .summary = "Config file to use instead of VENOMX_CONFIG or " ++
+        "$XDG_CONFIG_HOME/venomx/config.json. A file that does not exist means the default " ++
+        "settings; changing a setting creates it",
+    .type = .{ .kind = .string },
 } };
 
 pub const startup = .{

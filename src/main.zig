@@ -156,6 +156,10 @@ const notes =
     \\and panes write within self. The server reads it only at start. Check
     \\`whoami --json`, never assume either. Use named flags. Agents
     \\use headless verbs and events.
+    \\Several servers run side by side: --server <name> (or VENOMX_SERVER) picks
+    \\one on any command, and `venomx server list` shows them. A server started
+    \\with --config <path> (or VENOMX_CONFIG) uses that file instead of the one
+    \\below; `venomx server get` says which.
     \\Config is strict JSON at $XDG_CONFIG_HOME/venomx/config.json (otherwise
     \\$HOME/.config/venomx/config.json), above a read-only defaults file: the
     \\first venomx/defaults.json in $XDG_CONFIG_DIRS (default /etc/xdg), which
@@ -497,6 +501,23 @@ const Checks = struct {
 
         try openFilesCheck(r, self.open_files, fix);
         try lastSessionCheck(r, p, fix);
+        const config_missing = if (std.Io.Dir.cwd().access(
+            self.config.options.io,
+            p.config_path,
+            .{},
+        )) |_| false else |err| err == error.FileNotFound;
+        try r.add(
+            "config.file",
+            .ok,
+            try r.print(
+                "{s}{s}",
+                .{
+                    p.config_path,
+                    if (config_missing) " does not exist: the settings are the defaults" else "",
+                },
+            ),
+            config_fix,
+        );
         if (try @import("screen/root.zig").log.path(r.arena, p.environ)) |log_path| {
             try r.add(
                 "attach.log",
@@ -537,7 +558,7 @@ const Checks = struct {
     /// ignored by selector-less attach.
     fn lastSessionCheck(r: *cli.doctor.Report, p: *Product, fix: []const u8) !void {
         const standalone = @import("cli/root.zig").standalone;
-        const last = try standalone.readLast(r.arena, p.environ) orelse return r.add(
+        const last = try standalone.readLast(r.arena, p.environ, p.socket) orelse return r.add(
             "attach.last_session",
             .ok,
             "no last-session file",
@@ -554,7 +575,7 @@ const Checks = struct {
                 fix,
             );
 
-        const path = try standalone.lastPath(r.arena, p.environ) orelse return r.addWhy(
+        const path = try standalone.lastPath(r.arena, p.environ, p.socket) orelse return r.addWhy(
             "attach.last_session",
             .warn,
             "last-session file is stale (another server epoch or a removed session)",
@@ -1173,9 +1194,21 @@ const Daemon = struct {
         var events = try proto.events.Log.init(self.a, "venomx", .{}, null);
         defer events.deinit();
         events.catalog = &manifest.catalog;
-        const config_path = try cfg.configPath(self.a, "venomx", self.environ);
+        const config_flag = json.str(params, "config");
+        const config_path = if (config_flag) |named|
+            try cfg.absolutePath(self.a, named)
+        else
+            try cfg.configPath(self.a, "venomx", self.environ);
         defer self.a.free(config_path);
         try lifecycle.regularOrMissing(self.a, config_path);
+        if (config_flag != null or named: {
+            const value = self.environ.getPosix("VENOMX_CONFIG") orelse break :named false;
+            break :named value.len > 0;
+        }) std.Io.Dir.cwd().access(self.io, config_path, .{}) catch |err|
+            if (err == error.FileNotFound) logger.warn(
+                "the config file does not exist, using the default settings",
+                .{ .config = config_path },
+            );
         var retention: Retention = .{};
         const defaults = try cfg.defaultsPaths(self.a, "venomx", self.environ);
         defer cfg.freePaths(self.a, defaults);
@@ -1218,6 +1251,7 @@ const Daemon = struct {
             .events = &events,
             .registry = &registry,
             .environ = self.environ,
+            .config_path = config_path,
             .lifecycle = .{ .lifetime = lifetime, .origin = origin },
             .runs = .{ .settings = config.current().run },
             .floats = .{ .config = config.current().floats },
@@ -1283,11 +1317,22 @@ const Daemon = struct {
             b.handler = proto.VerbHandler.init(&exec_guard);
         };
 
-        // User themes live in `themes/` beside the config file.
-        const themes_dir = try std.fs.path.join(
+        // User themes live in venomx's config directory, whichever config
+        // file is used.
+        const themes_dir = xdg.toolPath(
             self.a,
-            &.{ std.fs.path.dirname(config_path) orelse ".", "themes" },
-        );
+            .config,
+            "venomx",
+            "themes",
+            .{ .environ = self.environ, .uid = 0 },
+        ) catch |err| switch (err) {
+            // No home at all: beside the config file that was named.
+            error.NoHome => try std.fs.path.join(
+                self.a,
+                &.{ std.fs.path.dirname(config_path) orelse ".", "themes" },
+            ),
+            else => return err,
+        };
 
         defer self.a.free(themes_dir);
         var themes: theme_verbs.Themes = .{ .product = &product, .io = self.io, .dir = themes_dir };
@@ -1559,7 +1604,7 @@ fn isHuman(args: []const []const u8, first: []const u8, second: []const u8) bool
         if (std.mem.startsWith(u8, x, "--json") or
             std.mem.eql(u8, x, "--help") or
             std.mem.eql(u8, x, "-h")) return false;
-        if (std.mem.eql(u8, x, "--socket")) {
+        if (std.mem.eql(u8, x, "--socket") or std.mem.eql(u8, x, "--server")) {
             i += 1;
         } else if (!std.mem.startsWith(u8, x, "-") and n < 2) {
             words[n] = x;
@@ -1595,6 +1640,24 @@ fn printKeys(a: std.mem.Allocator, captured: []const u8, w: *std.Io.Writer) !voi
     ) catch return w.writeAll(captured);
     if (parsed != .object or parsed.object.get("binds") == null) return w.writeAll(captured);
     try @import("core/root.zig").keys.writeTable(a, w, parsed);
+}
+
+/// A successful `server list` result becomes its table; anything else passes
+/// through unchanged.
+fn printServers(
+    a: std.mem.Allocator,
+    captured: []const u8,
+    home: ?[]const u8,
+    w: *std.Io.Writer,
+) !void {
+    const parsed = std.json.parseFromSliceLeaky(
+        std.json.Value,
+        a,
+        captured,
+        .{},
+    ) catch return w.writeAll(captured);
+    if (parsed != .object or parsed.object.get("servers") == null) return w.writeAll(captured);
+    try @import("cli/root.zig").server_list.writeTable(w, parsed, home);
 }
 
 /// Whether `args` is a human `notify post --wait`, whose result
@@ -1769,10 +1832,11 @@ pub fn main(init: std.process.Init) !void {
     const doctor = if (request) |r| r.doctor else null;
     const script = isHumanShellInit(argv[1..]);
     const key_table = isHuman(argv[1..], "keys", "list");
+    const servers = isHuman(argv[1..], "server", "list");
     const action = isHumanWait(argv[1..]);
     const home = init.environ_map.get("HOME");
     var status = App.run(init.gpa, if (doctor) |d| d.args else args, .{
-        .stdout = if (doctor != null or script or key_table or action)
+        .stdout = if (doctor != null or script or key_table or servers or action)
             &captured.writer
         else
             &out.interface,
@@ -1807,6 +1871,14 @@ pub fn main(init: std.process.Init) !void {
         printKeys(
             init.arena.allocator(),
             captured.written(),
+            &out.interface,
+        ) catch |e| return noReader(e);
+
+    if (servers)
+        printServers(
+            init.arena.allocator(),
+            captured.written(),
+            home,
             &out.interface,
         ) catch |e| return noReader(e);
 

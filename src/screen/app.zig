@@ -847,6 +847,8 @@ pub const App = struct {
     zoom: ?[]u8 = null,
     /// Started inside a venomx pane.
     nested: bool = false,
+    /// The server's name, when it is not the default one.
+    server_name: ?[]u8 = null,
     /// What the host terminal can draw (heavy lines, the fang).
     support: @import("../core/root.zig").glyphs.Support = .{},
     /// The top line's own state (`top_line.zig`).
@@ -962,6 +964,7 @@ pub const App = struct {
     pub fn deinit(self: *App) void {
         self.freeTheme();
         if (self.session_name) |n| self.a.free(n);
+        if (self.server_name) |n| self.a.free(n);
         if (self.want_workspace) |x| self.a.free(x);
         self.top_line.deinit(self.a);
         self.app_glyphs.deinit();

@@ -21,6 +21,7 @@ pub const os = @import("os.zig");
 pub const pane_name = @import("pane_name.zig");
 pub const pane_policy = @import("pane_policy.zig");
 pub const scrub = @import("scrub.zig");
+pub const server_name = @import("server_name.zig");
 pub const spawn_check = @import("spawn_check.zig");
 pub const state_file = @import("state_file.zig");
 pub const status_layout = @import("status_layout.zig");
@@ -49,6 +50,7 @@ test {
     _ = @import("pane_name.zig");
     _ = @import("pane_policy.zig");
     _ = @import("scrub.zig");
+    _ = @import("server_name.zig");
     _ = @import("spawn_check.zig");
     _ = @import("state_file.zig");
     _ = @import("status_layout.zig");

@@ -221,10 +221,10 @@ joins, first match wins:
 3. the session a screen of yours attached to last;
 4. the newest session.
 
-The session of step 3 is kept in `$XDG_STATE_HOME/venomx/last-session` (else
-`~/.local/state/venomx/last-session`), with the server it belongs to;
-`venomx doctor` warns when the file names another server or a removed
-session.
+The session of step 3 is kept in a `last-session-<key>.json` file in
+`$XDG_STATE_HOME/venomx/` (else `~/.local/state/venomx/`), one for each
+[server](daemon.md#several-servers); `venomx doctor` warns when the file is
+from an earlier run of the server or names a removed session.
 
 With no session at all (or no server), plain `venomx` makes one, starting
 the server if needed; `venomx attach` fails instead. Both need a

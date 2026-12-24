@@ -58,11 +58,11 @@ pub const Request = union(enum) {
 };
 
 /// The command's verb: the first argument that is not an option, skipping
-/// the value of `--socket <path>`.
+/// the values of `--socket` and `--server`.
 fn verbOf(args: []const []const u8) ?[]const u8 {
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
-        if (std.mem.eql(u8, args[i], "--socket")) {
+        if (std.mem.eql(u8, args[i], "--socket") or std.mem.eql(u8, args[i], "--server")) {
             i += 1;
         } else if (!std.mem.startsWith(u8, args[i], "-")) return args[i];
     }

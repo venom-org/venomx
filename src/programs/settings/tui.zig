@@ -301,7 +301,7 @@ pub fn run(
         .data = .init(gpa),
         .filter = .init(gpa, .{ .placeholder = "/ filters every section" }),
         .edit = .init(gpa, .{}),
-        .path = try configPath(long, ctx.environ),
+        .path = try configPath(long, ctx),
         .own = ctx.environ.getPosix("VENOMX_PANE"),
     };
     defer state.deinit();
@@ -353,10 +353,12 @@ pub fn run(
     }
 }
 
-/// `$XDG_CONFIG_HOME/venomx/config.json`, with the home directory as `~`.
-fn configPath(a: std.mem.Allocator, environ: std.process.Environ) ![]const u8 {
-    const path = cfg.configPath(a, "venomx", environ) catch return "config.json";
-    const home = environ.getPosix("HOME") orelse return path;
+/// The config file the server uses, with the home directory as `~`.
+fn configPath(a: std.mem.Allocator, ctx: *Ctx) ![]const u8 {
+    const reply = try ctx.call.request(a, "server.get", struct {}{});
+    const server = okValue(reply) orelse return "config.json";
+    const path = json.str(server, "config") orelse return "config.json";
+    const home = ctx.environ.getPosix("HOME") orelse return path;
     if (home.len > 1 and
         std.mem.startsWith(u8, path, home) and
         path.len > home.len and

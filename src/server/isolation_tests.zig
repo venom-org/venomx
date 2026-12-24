@@ -913,6 +913,8 @@ test "the settings popup's grants change the config and nothing else" {
     );
 
     try expectEqualStrings("ok", try codeVia(&dispatcher, &app, "config.reload", "{}", &buf));
+    // It names the server's config file in its title.
+    try expectEqualStrings("ok", try codeVia(&dispatcher, &app, "server.get", "{}", &buf));
     try expectEqualStrings(
         "denied.write",
         try codeVia(&dispatcher, &app, "pane.kill", "{\"pane\":\"p0\"}", &buf),
