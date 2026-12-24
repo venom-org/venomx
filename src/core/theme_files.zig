@@ -1,4 +1,4 @@
-//! User themes: `themes/<name>.json` beside the config file
+//! User themes: `themes/<name>.json` in the venomx config directory
 //! (`$XDG_CONFIG_HOME/venomx/themes/`). A file holds a theme's public
 //! names, every key optional, over the theme it `inherits` (a built-in or
 //! another user theme; without one, the built-in of its `kind`):

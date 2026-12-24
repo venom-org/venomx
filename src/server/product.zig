@@ -2,7 +2,9 @@
 //! containment and ownership stay resolvable during retained event replay.
 
 const std = @import("std");
+const sys = @import("sys");
 const omitNull = @import("proto").json.omitNull;
+const server_name = @import("../core/root.zig").server_name;
 const proto = @import("proto");
 const monotonicMs = @import("../core/root.zig").clock.monotonicMs;
 const g = proto.grants;
@@ -377,6 +379,8 @@ pub const Product = struct {
     principals: ?*principal_events.Emitter = null,
     environ: std.process.Environ,
     socket: []const u8 = "",
+    /// Absolute path of the user's config file, which may not exist yet.
+    config_path: []const u8 = "",
     sessions: std.ArrayList(*Session) = .empty,
     workspaces: std.ArrayList(*Workspace) = .empty,
     panes: std.ArrayList(*Pane) = .empty,
@@ -874,6 +878,7 @@ pub const Product = struct {
         if (eq(u8, verb, "pane.open")) return pane_open.call(self, c);
 
         // Verbs with no one target.
+        if (eq(u8, verb, "server.get")) return self.serverGet(c);
         if (eq(u8, verb, "server.stop")) return self.serverStop(c);
         if (eq(u8, verb, "session.create")) return self.createSession(c);
         if (eq(u8, verb, "session.list")) return self.sessionList(c);
@@ -1528,6 +1533,27 @@ pub const Product = struct {
     /// Answers, tells the screens, and latches `stopping`: the reactor then
     /// returns into the server's shutdown, which ends the panes and writes
     /// the final checkpoint.
+    /// `server.get`.
+    fn serverGet(self: *Product, c: *proto.Call) !void {
+        const a = c.arena();
+        var sessions: usize = 0;
+        for (self.sessions.items) |s| if (!s.removed and self.allowed(c, "session", s.id)) {
+            sessions += 1;
+        };
+        const missing = if (sys.fs.statAt(
+            sys.c.AT.FDCWD,
+            try a.dupeSentinel(u8, self.config_path, 0),
+            0,
+        )) |_| false else |err| err == error.FileNotFound;
+        return c.ok(try jsonValue(a, .{
+            .name = try server_name.of(a, self.socket, self.environ),
+            .socket = self.socket,
+            .config = self.config_path,
+            .config_exists = !missing,
+            .sessions = sessions,
+        }));
+    }
+
     fn serverStop(self: *Product, c: *proto.Call) !void {
         if (!try self.admit(c, .admin, .{ .kind = "server", .id = "root" })) return;
         var batch = try Batch.init(self.events);

@@ -288,9 +288,22 @@ pub fn Launcher(
                 if (std.mem.eql(u8, key, "VENOMX_TOKEN") or
                     std.mem.eql(u8, key, "VENOMX_PRINCIPAL") or
                     std.mem.eql(u8, key, "VENOMX_PANE") or
-                    std.mem.eql(u8, key, "VENOMX_SOCKET")) continue;
+                    std.mem.eql(u8, key, "VENOMX_SOCKET") or
+                    std.mem.eql(u8, key, "VENOMX_SERVER") or
+                    std.mem.eql(u8, key, "VENOMX_CONFIG")) continue;
                 try envs.append(a, entry);
             }
+            // The file the launcher read is the one the server uses.
+            const environ = self.env(ctx);
+            if (environ.getPosix("VENOMX_CONFIG")) |named| if (named.len > 0) try envs.append(
+                a,
+                try std.fmt.allocPrintSentinel(
+                    a,
+                    "VENOMX_CONFIG={s}",
+                    .{try cfg.absolutePath(a, named)},
+                    0,
+                ),
+            );
             const envp = try a.allocSentinel(?[*:0]const u8, envs.items.len, null);
             @memcpy(envp, envs.items);
             const exe = try selfExe(a);

@@ -13,7 +13,7 @@ Terminal multiplexer for humans and agents
 
 - Subcommands are space-separated (`venomx grant issue`); the exact dotted wire name is also accepted (`venomx grant.issue`).
 - Every parameter is a named flag: `--name value` or `--name=value`. Values starting with `-` must use `=`. A boolean flag alone means true; otherwise give `=true` or `=false`; arrays and objects take one JSON value. Flags cannot repeat and there are no positional arguments.
-- Global options: `--json`, `--socket <path>`, `--help`. With `--json`, stdout holds only the result or `{"error":...}`; diagnostics go to stderr.
+- Global options: `--json`, `--server <name>`, `--socket <path>`, `--help`. With `--json`, stdout holds only the result or `{"error":...}`; diagnostics go to stderr.
 - Streaming commands with `--json` print one JSON item per line; the final success summary is validated (and sets the exit status) but not printed.
 - Match `error.code` and the exit status, never English messages.
 
@@ -887,6 +887,7 @@ Start a new session with one shell and attach to it, like tmux new-session. Bare
 | `--join` | boolean | no | false | When a session exists, attach to it as another screen instead of creating one: the session the screen's name showed last, else the one attached last, else the newest (bare venomx) |
 | `--detached` | boolean | no | false | Create the session but do not attach (-d); prints the new IDs |
 | `--nested` | boolean | no | false | Allow running inside a venomx pane against a running server with the caller's own token; never starts a server |
+| `--config` | string | no |  | Config file of the server this starts, instead of VENOMX\_CONFIG or $XDG\_CONFIG\_HOME/venomx/config.json. A file that does not exist means the default settings; changing a setting creates it. A running server that uses another file is an error |
 | `--argv` | array of string | no |  | Program and arguments to run instead of the login shell; default: $SHELL (absolute and executable), else the password-database shell, else /bin/sh, as a login shell |
 | `--history` | integer [0..] | no | 10000 | Scrollback rows to backfill per pane |
 
@@ -896,6 +897,7 @@ Result: object { session: string, workspace: string, pane: string, attached: boo
 |---|---|---|
 | `denied.startup_context` | 4 | Run inside a venomx pane (VENOMX\_PANE or VENOMX\_PRINCIPAL set) without --nested=true, or with no server running and a manager's marker above the caller |
 | `conflict.ambiguous_name` | 5 | attach\_existing matched several sessions; data.sessions lists their IDs |
+| `conflict.config` | 5 | The running server uses another config file than --config; data.config names it |
 | `unavailable.not_running` | 6 | No server runs and starting one is not allowed (daemon.interactive\_start=false, or --nested) |
 | `unavailable.startup_failed` | 6 | The server candidate failed during startup |
 | `unavailable.startup_deadline` | 6 | The server did not become ready within daemon.startup\_timeout\_ms |
@@ -2847,6 +2849,7 @@ Start the daemon
 |---|---|---|---|---|
 | `--lifetime` | string (one of: persistent, on-demand) | no | "persistent" | Server lifetime policy |
 | `--origin` | string (one of: serve, interactive, session\_create) | no | "serve" | Who started the server, set by the launcher; reported by doctor only, never grants anything |
+| `--config` | string | no |  | Config file to use instead of VENOMX\_CONFIG or $XDG\_CONFIG\_HOME/venomx/config.json. A file that does not exist means the default settings; changing a setting creates it |
 
 Result: object {}
 
@@ -2857,6 +2860,55 @@ Result: object {}
 | `unavailable.startup_failed` | 6 | Daemon launch or initialization failed |
 | `unavailable.startup_deadline` | 6 | Daemon did not become ready within the startup budget |
 | `unavailable.startup_result` | 6 | Mutation outcome is unknown; inspect state before retrying |
+
+### `venomx server get`
+
+Say which server this is: its name, socket, config file and how many sessions it has. Needs no grant.
+
+- Wire name: `server.get`
+- MCP tool: `server_dget`
+- Grant: `none`
+- Exit status: standard error mapping
+
+No parameters.
+
+Result: object { name: string, socket: string (required), config: string (required), config_exists: boolean (required), sessions: integer [0..9007199254740991] (required) }
+
+| Error | Exit | Meaning |
+|---|---|---|
+| `invalid_params.name` | 2 | The name is not valid |
+| `invalid_params.argv` | 2 | Argv is empty or not valid |
+| `invalid_params.size` | 2 | The size is out of range |
+| `not_found.session` | 3 | No such session |
+| `not_found.workspace` | 3 | No such workspace |
+| `not_found.pane` | 3 | No such pane |
+| `denied.read` | 4 | The caller cannot read the target |
+| `denied.write` | 4 | The caller cannot write the target |
+| `denied.spawn` | 4 | The caller cannot start processes here |
+| `denied.delegation` | 4 | The caller cannot hand out rights it does not hold |
+| `conflict.not_empty` | 5 | It still holds sessions, workspaces or panes |
+| `conflict.pane_running` | 5 | The pane's process is still running; kill it first |
+| `conflict.pane_exited` | 5 | The pane's process has exited |
+| `unavailable.spawn` | 6 | The program could not be started |
+| `unavailable.input` | 6 | The pane does not accept input right now |
+| `unavailable.shutdown` | 6 | The server is stopping |
+| `unsupported.result_size` | 10 | The reply is larger than the connection's max\_frame |
+| `conflict.pane_terminating` | 5 | The pane's process is being terminated |
+| `conflict.removing` | 5 | The pane, workspace or session is being removed |
+| `timeout.terminate` | 7 | The pane's process did not exit in time |
+
+### `venomx server list`
+
+List the running servers: the default one and those started with --server \<name\>. A server on a --socket outside the runtime directory is not listed.
+
+- Wire name: `server.list`
+- MCP tool: none (local command)
+- Grant: `none`
+- Exit status: standard error mapping
+
+No parameters.
+
+Result: object { servers: array of object { name: string (required), socket: string (required), sessions: integer, config: string } (required) }
 
 ### `venomx server stop`
 
@@ -3484,7 +3536,7 @@ Result: object { name: string (required), kind: string (one of: dark, light) (re
 
 ### `venomx theme list`
 
-List the themes there are, built-in ones first, then the user theme files (themes/\<name\>.json beside the config file) by name, each with its kind, and name the active one. A user file that does not load has no kind and says why in error. Needs no grant.
+List the themes there are, built-in ones first, then the user theme files (themes/\<name\>.json in the venomx config directory) by name, each with its kind, and name the active one. A user file that does not load has no kind and says why in error. Needs no grant.
 
 - Wire name: `theme.list`
 - MCP tool: `theme_dlist`

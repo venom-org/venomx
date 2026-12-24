@@ -45,8 +45,33 @@ the server logs a warning and `doctor` warns under `daemon.open_files`;
 The server listens on `$XDG_RUNTIME_DIR/venomx/venomx.sock` (without
 `XDG_RUNTIME_DIR`, `${TMPDIR:-/tmp}/venomx-<uid>/venomx.sock`), in a directory
 only you can open, with the owner file and the lock next to it. `--socket <path>` on any command,
-or `VENOMX_SOCKET`, picks another server. Processes in a pane get
+or `VENOMX_SOCKET`, picks another server by its socket. Processes in a pane get
 `VENOMX_SOCKET` set to the server that started them.
+
+## Several servers
+
+Servers run side by side when each has a name:
+
+```sh
+venomx --server work                       # attach to it, start it if needed
+venomx pane list --server work             # any command
+venomx server list                         # names, sessions, config files
+venomx server stop --server work
+```
+
+A name is 1 to 64 letters, digits, `-` and `_`, not starting with `-`. The
+server listens on `<name>.sock` in the directory above, and plain `venomx` is
+the server named `venomx`. The status line shows the name before the session's
+(`work/api`) unless it is the default server.
+
+`VENOMX_SERVER=work` picks a server too. `--server` and `--socket` win over
+both variables, and `VENOMX_SOCKET` over `VENOMX_SERVER`, so a command in a
+pane talks to the pane's own server unless you name another one. Giving
+`--server` and `--socket` together is an error.
+
+Sessions, checkpoints, notifications and the last attached session are each
+server's own. All servers use the same config file, unless you start one with
+[its own](configuration.md#another-config-file).
 
 ## Stopping
 

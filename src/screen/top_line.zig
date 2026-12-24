@@ -1384,7 +1384,15 @@ fn statusItemsAt(self: *App, a: std.mem.Allocator, fit: TopFit) ![]cs.Item {
             const shown = trimBlank(
                 text_width.fitPrefix(edges.clean(&nbuf, name), session_name_cells),
             );
-            break :blk try a.dupe(u8, if (shown.len > 0) shown else s);
+            const label = if (shown.len > 0) shown else s;
+            break :blk if (self.server_name) |server|
+                try std.fmt.allocPrint(
+                    a,
+                    "{s}/{s}",
+                    .{ text_width.fitPrefix(server, session_name_cells), label },
+                )
+            else
+                try a.dupe(u8, label);
         },
         .pane => |p| p,
     };

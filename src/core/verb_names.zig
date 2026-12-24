@@ -70,6 +70,7 @@ pub const names = [_][]const u8{
     "screen.size",
     "screen.switch",
     "screen.ticket",
+    "server.get",
     "server.stop",
     "session.create",
     "session.env",

@@ -7,6 +7,7 @@
 const std = @import("std");
 const c = std.c;
 const state_file = @import("../core/root.zig").state_file;
+const server_name = @import("../core/root.zig").server_name;
 const Value = std.json.Value;
 const eq = std.mem.eql;
 
@@ -43,27 +44,24 @@ pub const Host = struct {
 // ------------------------------------------------------------ argv shim
 
 /// Command-line forms the shared parser does not have: bare
-/// `venomx` (optionally with only `--socket`/`--json`) means
-/// `new --join=true`; inside
+/// `venomx` (optionally with only `--server`, `--socket`, `--config` or
+/// `--json`) means `new --join=true`. The same options before a command go
+/// after its first word, so the forms below hold for it too. Inside
 /// `new`, `-A`, `-d` and bare `--nested` are the boolean flags and a
 /// trailing `-- program args...` becomes `--argv=<json>`. Everything else
 /// is passed through unchanged to the generated parser.
 pub fn rewriteArgs(a: std.mem.Allocator, argv: []const []const u8) ![]const []const u8 {
-    var only_globals = true;
-    var i: usize = 0;
-    while (i < argv.len) : (i += 1) {
-        const arg = argv[i];
-        if (eq(u8, arg, "--json")) continue;
-        if (std.mem.startsWith(u8, arg, "--socket=")) continue;
-        if (eq(u8, arg, "--socket") and i + 1 < argv.len) {
-            i += 1;
-            continue;
-        }
-        only_globals = false;
-        break;
+    const lead = leading(argv);
+    if (lead > 0 and lead < argv.len and argv[lead].len > 0 and argv[lead][0] != '-') {
+        const rest = try rewriteArgs(a, argv[lead..]);
+        const out = try a.alloc([]const u8, argv.len - argv[lead..].len + rest.len);
+        out[0] = rest[0];
+        @memcpy(out[1..][0..lead], argv[0..lead]);
+        @memcpy(out[1 + lead ..], rest[1..]);
+        return out;
     }
 
-    if (only_globals) {
+    if (lead == argv.len) {
         const out = try a.alloc([]const u8, argv.len + 2);
         out[0] = "new";
         out[1] = "--join=true";
@@ -101,7 +99,7 @@ pub fn rewriteArgs(a: std.mem.Allocator, argv: []const []const u8) ![]const []co
     if (argv.len == 0 or !eq(u8, argv[0], "new")) return argv;
     var out: std.ArrayList([]const u8) = .empty;
     try out.append(a, "new");
-    i = 1;
+    var i: usize = 1;
     while (i < argv.len) : (i += 1) {
         const arg = argv[i];
         if (eq(u8, arg, "--")) {
@@ -126,6 +124,26 @@ pub fn rewriteArgs(a: std.mem.Allocator, argv: []const []const u8) ![]const []co
     }
 
     return out.items;
+}
+
+/// How many arguments at the start are options of bare `venomx`, with their
+/// values.
+fn leading(argv: []const []const u8) usize {
+    var i: usize = 0;
+    next: while (i < argv.len) : (i += 1) {
+        const arg = argv[i];
+        if (eq(u8, arg, "--json")) continue;
+        for ([_][]const u8{ "--server", "--socket", "--config" }) |option| {
+            if (!std.mem.startsWith(u8, arg, option)) continue;
+            if (arg.len > option.len and arg[option.len] == '=') continue :next;
+            if (arg.len == option.len and i + 1 < argv.len) {
+                i += 1;
+                continue :next;
+            }
+        }
+        break;
+    }
+    return i;
 }
 
 // ------------------------------------------------------------ defaults
@@ -186,14 +204,28 @@ pub fn currentDir(a: std.mem.Allocator) ![]const u8 {
 
 pub const Last = struct { epoch: []const u8, session: []const u8 };
 
-/// `$XDG_STATE_HOME/venomx/last-session`, else `$HOME/.local/state/...`.
-pub fn lastPath(a: std.mem.Allocator, environ: std.process.Environ) !?[]const u8 {
-    return state_file.path(a, environ, "last-session");
+/// `$XDG_STATE_HOME/venomx/last-session-<key>.json`, else
+/// `$HOME/.local/state/...`: one file per server, by its `socket`. Null
+/// without a state directory or when the socket's directory is gone.
+pub fn lastPath(
+    a: std.mem.Allocator,
+    environ: std.process.Environ,
+    socket: []const u8,
+) !?[]const u8 {
+    const absolute = server_name.absoluteSocket(a, socket) catch |err|
+        return if (err == error.OutOfMemory) err else null;
+    const key = server_name.socketKey(absolute);
+    const name = try std.fmt.allocPrint(a, "last-session-{s}.json", .{key[0..16]});
+    return state_file.path(a, environ, name);
 }
 
 /// Bounded read; any malformed or oversized file reads as absent.
-pub fn readLast(a: std.mem.Allocator, environ: std.process.Environ) !?Last {
-    const path = (try lastPath(a, environ)) orelse return null;
+pub fn readLast(
+    a: std.mem.Allocator,
+    environ: std.process.Environ,
+    socket: []const u8,
+) !?Last {
+    const path = (try lastPath(a, environ, socket)) orelse return null;
     const bytes = try state_file.read(a, path, 1024) orelse return null;
     const parsed = std.json.parseFromSliceLeaky(
         Value,
@@ -212,19 +244,21 @@ pub fn readLast(a: std.mem.Allocator, environ: std.process.Environ) !?Last {
 pub fn writeLast(
     a: std.mem.Allocator,
     environ: std.process.Environ,
+    socket: []const u8,
     epoch: []const u8,
     session: []const u8,
 ) void {
-    writeLastFallible(a, environ, epoch, session) catch {};
+    writeLastFallible(a, environ, socket, epoch, session) catch {};
 }
 
 fn writeLastFallible(
     a: std.mem.Allocator,
     environ: std.process.Environ,
+    socket: []const u8,
     epoch: []const u8,
     session: []const u8,
 ) !void {
-    const path = (try lastPath(a, environ)) orelse return;
+    const path = (try lastPath(a, environ, socket)) orelse return;
     const body = try std.fmt.allocPrint(
         a,
         "{f}\n",
@@ -281,6 +315,15 @@ test "standalone: argv shim" {
     const sock = try rewriteArgs(a, &.{ "--socket", "/x", "--json" });
     try t.expectEqualStrings("new", sock[0]);
     try t.expectEqualStrings("/x", sock[3]);
+    const named = try rewriteArgs(a, &.{ "--server", "work", "--config=/c.json" });
+    try t.expectEqualStrings("--join=true", named[1]);
+    try t.expectEqual(@as(usize, 5), named.len);
+    const lead = try rewriteArgs(a, &.{ "--server", "work", "new", "-d", "--", "htop" });
+    for ([_][]const u8{ "new", "--server", "work", "--detached=true", "--argv=[\"htop\"]" }, lead) |want, got|
+        try t.expectEqualStrings(want, got);
+    const verb = try rewriteArgs(a, &.{ "--server=work", "session", "list" });
+    for ([_][]const u8{ "session", "--server=work", "list" }, verb) |want, got|
+        try t.expectEqualStrings(want, got);
     const help = try rewriteArgs(a, &.{"--help"});
     try t.expectEqualStrings("--help", help[0]);
     const n = try rewriteArgs(

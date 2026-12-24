@@ -8,6 +8,7 @@ config and state root with the default socket inside it. Every daemon this
 test starts is killed in `finally`, and the test fails if one is left.
 """
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -95,6 +96,11 @@ class Case(vxtest.Case):
     def sessions(self):
         return self.cli('session', 'list')['sessions']
 
+    def last_session(self, socket=None):
+        """The file that remembers the last session of the server on `socket`."""
+        key = hashlib.sha256(str(socket or self.socket).encode()).hexdigest()[:16]
+        return self.root / 'state' / 'venomx' / f'last-session-{key}.json'
+
     def checks(self):
         return {k['id']: k for k in self.cli('doctor', token=None)['checks']}
 
@@ -177,7 +183,74 @@ def marker(c):
     return f"{m['source']}:{m['seq']}"
 
 
+def named_servers():
+    """Servers side by side, each with its own name, config file and last session."""
+    c = Case()
+    blah, own = c.root / 'blah.json', c.root / 'cfg' / 'venomx' / 'config.json'
+    before = own.read_text()
+
+    # `--server` before the command starts that server, and a config file that
+    # does not exist means the defaults, said on the screen.
+    first = c.pty('--server', 'blah', '--config', str(blah))
+    until(lambda: b'does not exist' in first.out, 'the missing config file is named')
+    until(lambda: b'blah/' in first.out, 'the status line names the server')
+    assert not blah.exists()
+    got = c.cli('server', 'get', '--server', 'blah')
+    assert got['name'] == 'blah' and got['config'] == str(blah) and not got['config_exists'], got
+    assert c.err('ping', code=6)['data']['socket'] == str(c.socket), 'the default server must not run'
+
+    # A changed setting creates that file and leaves the default one alone.
+    c.cli('config', 'set', '--server', 'blah', '--key', 'theme.dark', '--value', 'bone')
+    assert json.loads(blah.read_text()) == {'theme': {'dark': 'bone'}} and own.read_text() == before
+
+    # The default server beside it: other config, other sessions, no name.
+    plain = c.pty()
+    until(lambda: b'proj' in plain.out and c.run('ping').returncode == 0, 'the default server')
+    assert b'venomx/' not in plain.out
+    c.cli('session', 'create', '--name', 'second')
+    listed = c.cli('server', 'list')['servers']
+    assert [(s['name'], s['sessions'], s['config']) for s in listed] == [
+        ('venomx', 2, str(own)), ('blah', 1, str(blah))], listed
+    ok('--server and --config start a second server beside the default one; server list shows both')
+
+    # Attaching to one server leaves what the other remembers.
+    other = c.socket.with_name('blah.sock')
+    until(lambda: c.last_session().exists() and c.last_session(other).exists(), 'both last sessions')
+    epochs = [json.loads(c.last_session(s).read_text())['epoch'] for s in (None, other)]
+    assert epochs[0] != epochs[1], epochs
+    # Panes know their server by its socket and inherit no config file.
+    dump = c.root / 'env'
+    c.cli('session', 'create', '--server', 'blah', '--name', 'probe')
+    probe = [s for s in c.cli('session', 'list', '--server', 'blah')['sessions'] if s['name'] == 'probe'][0]['session']
+    c.cli('workspace', 'create', '--server', 'blah', '--session', probe, '--cwd', str(c.cwd), '--cols=80', '--rows=24',
+          '--argv', json.dumps(['/bin/sh', '-c', f'env > {dump}.tmp; mv {dump}.tmp {dump}']))
+    until(dump.exists, 'the pane environment')
+    env = dict(line.split('=', 1) for line in dump.read_text().splitlines() if '=' in line)
+    assert env['VENOMX_SOCKET'] == str(other) and not {'VENOMX_CONFIG', 'VENOMX_SERVER'} & set(env), env
+
+    # The same file joins the running server, another one is refused; the
+    # variable only matters when a server starts.
+    refused = c.pty('--server=blah', '--config', str(own))
+    code, err = refused.wait()
+    assert code == 5 and 'conflict.config' in err + refused.out.decode(), (code, err, refused.out)
+    for args, extra in ((['--config', str(blah)], {}), ([], {'VENOMX_CONFIG': str(own)})):
+        again = c.pty('--server=blah', *args, env=dict(c.env, **extra))
+        until(lambda: b'blah/' in again.out, 'joining the running server')
+        assert again.running(), again.wait()
+        again.kill()
+    ok('last sessions, panes and a running server\'s config file stay each server\'s own')
+
+    # Both variables select a server and its file; a relative path is made absolute.
+    env = dict(c.env, VENOMX_SERVER='work', VENOMX_CONFIG='work.json')
+    third = c.pty(env=env)
+    until(lambda: b'work/' in third.out, 'the server VENOMX_SERVER names')
+    got = c.cli('server', 'get', env=env)
+    assert got['name'] == 'work' and got['config'] == str(c.cwd / 'work.json'), got
+    ok('VENOMX_SERVER and VENOMX_CONFIG do the same')
+
+
 def main():
+    named_servers()
     # No terminal, no entry point; nothing is started.
     c = Case()
     for args in ([], ['new'], ['new', '-d', '--name', 'x']):
@@ -207,7 +280,7 @@ def main():
     events = subprocess.Popen([EXE, 'events', '--types=["pane.removed","workspace.removed","session.removed"]', '--json'],
                               stdin=subprocess.DEVNULL, env=c.env, stdout=subprocess.PIPE, text=True)
     time.sleep(.3)
-    last = json.loads((c.root / 'state' / 'venomx' / 'last-session').read_text())
+    last = json.loads(c.last_session().read_text())
     assert last['session'] == s[0]['session'] and last['epoch'].startswith('venomx/'), last
     p.type(b'exit\r')
     # The session stays with its empty workspace, and the screen on it.
@@ -307,7 +380,7 @@ def main():
     code, err = p.wait()
     assert code == 0 and f'detached from {inner}' in err, (code, err)
     assert 'live session' in c.checks()['attach.last_session']['message']
-    (c.root / 'state' / 'venomx' / 'last-session').write_text(json.dumps({'epoch': 'venomx/stale', 'session': inner}) + '\n')
+    c.last_session().write_text(json.dumps({'epoch': 'venomx/stale', 'session': inner}) + '\n')
     assert c.checks()['attach.last_session']['status'] == 'warn'
     ok('selector-less attach uses the last-session file; doctor flags a stale one')
 
@@ -408,7 +481,7 @@ def main():
     until(lambda: len(c.sessions()) == 1, 'first session removal')
     time.sleep(.5)
     assert p.running(), p.wait()
-    until(lambda: json.loads((c.root / 'state' / 'venomx' / 'last-session').read_text())['session'] == other, 'attached to the next session')
+    until(lambda: json.loads(c.last_session().read_text())['session'] == other, 'attached to the next session')
     p.type(PREFIX + b'd')
     code, err = p.wait()
     assert code == 0 and f'detached from {other}' in err, (code, err)

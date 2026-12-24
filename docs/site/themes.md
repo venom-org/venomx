@@ -119,9 +119,9 @@ info, `○` idle. `danger` means an error, and a critical notification is a
 
 ## Theme files
 
-A theme file is `themes/<name>.json` beside your config file:
-`$XDG_CONFIG_HOME/venomx/themes/`, else `~/.config/venomx/themes/`. The name
-is the file name: 1 to 64 letters, digits, `-` and `_`. A built-in's name
+A theme file is `<name>.json` in `$XDG_CONFIG_HOME/venomx/themes/`, else
+`~/.config/venomx/themes/`, for every server and
+[config file](configuration.md#another-config-file). The name is the file name: 1 to 64 letters, digits, `-` and `_`. A built-in's name
 wins over a file of the same name.
 
 Every key is optional. A file starts from the theme it `inherits`, a

@@ -8,6 +8,7 @@ const stream_capability = @import("../core/root.zig").version.stream_capability;
 const proto = @import("proto");
 const json = proto.json;
 const cli = @import("cli");
+const cfg = @import("cfg");
 const term = @import("venom-term");
 const app_mod = @import("app.zig");
 const KeyMode = @import("../core/root.zig").keys.StartMode;
@@ -49,6 +50,7 @@ pub const Context = struct {
     pub const commands = .{
         "attach",
         "new",
+        "server.list",
         "shell.init",
         "launchpad.menu",
         "launchpad.list",
@@ -65,6 +67,13 @@ pub const Context = struct {
         ctx.environ = local.path.environ orelse self.environ;
         ctx.stopped = local.interrupted orelse self.stopped;
         ctx.stderr = local.stderr;
+        if (std.mem.eql(u8, local.name, "server.list"))
+            return @import("../cli/root.zig").server_list.call(
+                ctx.gpa,
+                ctx.io,
+                try ownerEnviron(local.allocator, ctx.environ) orelse ctx.environ,
+                local.allocator,
+            );
         // Every verb here but `launchpad list|run` draws in this terminal.
         if (!std.mem.eql(u8, local.name, "launchpad.list") and
             !std.mem.eql(u8, local.name, "launchpad.run"))
@@ -284,11 +293,17 @@ fn pick(ctx: Context, a: std.mem.Allocator, path: proto.SocketOptions, exclude: 
         .failure = connectFailure(err),
     };
     defer client.deinit();
-    return pickOn(ctx, a, &client, exclude);
+    return pickOn(ctx, a, &client, path, exclude);
 }
 
 /// `pick` on a ready setup connection.
-fn pickOn(ctx: Context, a: std.mem.Allocator, client: *proto.Client, exclude: ?[]const u8) !Pick {
+fn pickOn(
+    ctx: Context,
+    a: std.mem.Allocator,
+    client: *proto.Client,
+    path: proto.SocketOptions,
+    exclude: ?[]const u8,
+) !Pick {
     const listed = try request(a, client, 1, "session.list", struct {}{}, ctx.stopped);
     if (errorCode(listed)) |code| return .{
         .failure = .{
@@ -301,7 +316,7 @@ fn pickOn(ctx: Context, a: std.mem.Allocator, client: *proto.Client, exclude: ?[
     };
     const sessions = json.get(okValue(listed), "sessions").?.array.items;
     const epoch = try daemonEpoch(a, client, ctx.stopped);
-    const last = try standalone.readLast(a, ctx.environ);
+    const last = try standalone.readLast(a, ctx.environ, try selectedSocket(a, path));
     const id = standalone.choose(sessions, last, epoch, exclude) orelse return .{
         .failure = .{
             .code = "not_found.session",
@@ -575,9 +590,16 @@ const Value = std.json.Value;
 
 /// Ensure a server, create a session and its shell workspace
 /// with ordinary verbs, then attach unless detached.
-fn newSession(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
+fn newSession(given: Context, local: cli.Local.Context) !cli.Local.Outcome {
     const a = local.allocator;
     const params = local.params;
+    var ctx = given;
+    // `--config` is `VENOMX_CONFIG` for this start.
+    const config: ?[]const u8 = if (json.str(params, "config")) |named|
+        try cfg.absolutePath(a, named)
+    else
+        null;
+    if (config) |file| ctx.environ = try withVariable(a, ctx.environ, "VENOMX_CONFIG", file);
     const env = ctx.environ;
     const nested = json.flag(params, "nested");
     // Before connecting: managed-context markers refuse, even when empty.
@@ -596,6 +618,7 @@ fn newSession(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
         );
     // Owner intent is implicit outside a pane.
     const owner: ?std.process.Environ = if (nested) null else try ownerEnviron(a, env);
+    var started = false;
     var client = setupClient(ctx, local.path, owner) catch |err| blk: {
         if (err != error.NotRunning) return .{ .failure = connectFailure(err) };
         if (nested)
@@ -604,6 +627,7 @@ fn newSession(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
                 "no venomx server is running; --nested never starts one",
             );
         var denial: []const u8 = "";
+        started = true;
         break :blk startDaemon(
             ctx,
             a,
@@ -618,10 +642,26 @@ fn newSession(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
     var open = true;
     defer if (open) client.deinit();
 
+    var notice: ?[]const u8 = null;
+    const named = ctx.environ.getPosix("VENOMX_CONFIG") orelse "";
+    if (config != null or (started and named.len > 0)) {
+        const reply = try request(a, &client, 15, "server.get", struct {}{}, ctx.stopped);
+        const server = okValue(reply) orelse return relay(a, reply);
+        const used = json.str(server, "config").?;
+        // Also when another start won the race with a file of its own.
+        if (config) |file| if (!std.mem.eql(u8, file, used)) return configConflict(a, file, used);
+        if (started and !json.flag(server, "config_exists"))
+            notice = try std.fmt.allocPrint(
+                a,
+                "{s} does not exist: using the default settings",
+                .{used},
+            );
+    }
+
     // `--join` (bare venomx): a running session gets another screen, which
     // starts in the session its name showed last when that one is live.
     if (json.flag(params, "join") and !json.flag(params, "detached"))
-        switch (try pickOn(ctx, a, &client, null)) {
+        switch (try pickOn(ctx, a, &client, local.path, null)) {
             .session => |id| {
                 client.deinit();
                 open = false;
@@ -634,6 +674,7 @@ fn newSession(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
                         .raw = false,
                         .history = @intCast(json.int(params, "history").?),
                         .name = screenName(ctx, .{ .object = .empty }) orelse null,
+                        .notice = notice,
                         .recall = true,
                     },
                 );
@@ -748,7 +789,8 @@ fn newSession(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
         return relay(a, workspace);
     }
     const w = okValue(workspace);
-    if (json.flag(params, "detached"))
+    if (json.flag(params, "detached")) {
+        if (notice) |text| note(ctx, "venomx: {s}", .{text});
         return localResult(
             a,
             .{
@@ -757,6 +799,7 @@ fn newSession(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
                 .pane = json.str(w, "pane").?,
             },
         );
+    }
     client.deinit();
     open = false;
     return present(
@@ -764,12 +807,27 @@ fn newSession(ctx: Context, local: cli.Local.Context) !cli.Local.Outcome {
         a,
         .{
             .target = .{ .session = sid },
+            .notice = notice,
             .path = local.path,
             .raw = false,
             .history = @intCast(json.int(params, "history").?),
             .name = screenName(ctx, .{ .object = .empty }) orelse null,
         },
     );
+}
+
+fn configConflict(a: std.mem.Allocator, asked: []const u8, used: []const u8) !cli.Local.Outcome {
+    var data: Value = .{ .object = .empty };
+    try data.object.put(a, "config", .{ .string = used });
+    return .{ .failure = .{
+        .code = "conflict.config",
+        .message = try std.fmt.allocPrint(
+            a,
+            "the running server uses {s}, not {s}; stop it first, or leave out --config",
+            .{ used, asked },
+        ),
+        .data = data,
+    } };
 }
 
 fn localResult(a: std.mem.Allocator, value: anytype) !cli.Local.Outcome {
@@ -864,6 +922,25 @@ fn startDaemon(
     }
 }
 
+/// The name of the server on `path`, for the status line; null for the
+/// default server and for a socket outside the runtime directory.
+fn serverName(
+    a: std.mem.Allocator,
+    path: proto.SocketOptions,
+    environ: std.process.Environ,
+) !?[]u8 {
+    const names = @import("../core/root.zig").server_name;
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const socket = selectedSocket(
+        arena.allocator(),
+        .{ .socket = path.socket, .environ = environ },
+    ) catch |err| return if (err == error.OutOfMemory) error.OutOfMemory else null;
+    const name = try names.of(arena.allocator(), socket, environ) orelse return null;
+    if (std.mem.eql(u8, name, names.default)) return null;
+    return try a.dupe(u8, name);
+}
+
 fn selectedSocket(a: std.mem.Allocator, path: proto.SocketOptions) ![]const u8 {
     const selected = try proto.os.socketPath(a, "venomx", path);
     if (std.fs.path.isAbsolute(selected)) return selected;
@@ -874,11 +951,27 @@ fn selectedSocket(a: std.mem.Allocator, path: proto.SocketOptions) ![]const u8 {
 /// chose a token. The shared credential loader does the secure read.
 fn ownerEnviron(a: std.mem.Allocator, environ: std.process.Environ) !?std.process.Environ {
     if (environ.getPosix("VENOMX_TOKEN") != null) return null;
+    return try withVariable(a, environ, "VENOMX_TOKEN", "@owner");
+}
+
+/// `environ` with `name` set to `value`, in place of what it had.
+fn withVariable(
+    a: std.mem.Allocator,
+    environ: std.process.Environ,
+    name: []const u8,
+    value: []const u8,
+) !std.process.Environ {
     const old = environ.block.view().slice;
-    const slice = try a.allocSentinel(?[*:0]const u8, old.len + 1, null);
-    for (old, 0..) |entry, i| slice[i] = entry;
-    slice[old.len] = "VENOMX_TOKEN=@owner";
-    return .{ .block = .{ .slice = slice } };
+    var out: std.ArrayList(?[*:0]const u8) = .empty;
+    for (old) |entry| {
+        const bytes = std.mem.span(entry);
+        if (std.mem.startsWith(u8, bytes, name) and
+            bytes.len > name.len and
+            bytes[name.len] == '=') continue;
+        try out.append(a, entry);
+    }
+    try out.append(a, try std.fmt.allocPrintSentinel(a, "{s}={s}", .{ name, value }, 0));
+    return .{ .block = .{ .slice = try out.toOwnedSliceSentinel(a, null) } };
 }
 
 pub const Link = struct {
@@ -1220,6 +1313,7 @@ fn runSession(ctx: Context, args: Args, keep: ?std.mem.Allocator) !Ended {
             .ok => |v| if (json.str(v, "source")) |src| standalone.writeLast(
                 a,
                 ctx.environ,
+                try selectedSocket(a, args.path),
                 src,
                 args.target.session,
             ),
@@ -1359,6 +1453,7 @@ fn configureApp(
         errdefer ctx.gpa.free(pane_owned);
         app.want_focus = .{ .pane = pane_owned, .workspace = try ctx.gpa.dupe(u8, f.workspace) };
     }
+    if (try serverName(app.a, args.path, ctx.environ)) |name| app.server_name = name;
     app.nested = ctx.environ.getPosix("VENOMX_PANE") != null;
     app.support = @import("../core/root.zig").glyphs.hostSupport(ctx.environ);
     if (!args.raw) try app.requestConfig() else try app.requestKeys();

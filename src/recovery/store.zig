@@ -23,12 +23,7 @@ pub const Fault = enum {
     text_export,
 };
 
-/// Lowercase SHA-256 of the absolute socket path.
-pub fn socketKey(socket: []const u8) [64]u8 {
-    var digest: [32]u8 = undefined;
-    std.crypto.hash.sha2.Sha256.hash(socket, &digest, .{});
-    return std.fmt.bytesToHex(digest, .lower);
-}
+pub const socketKey = @import("../core/root.zig").server_name.socketKey;
 
 fn z(buf: []u8, name: []const u8) [:0]const u8 {
     @memcpy(buf[0..name.len], name);
