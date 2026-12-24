@@ -228,12 +228,21 @@ def named_servers():
     env = dict(line.split('=', 1) for line in dump.read_text().splitlines() if '=' in line)
     assert env['VENOMX_SOCKET'] == str(other) and not {'VENOMX_CONFIG', 'VENOMX_SERVER'} & set(env), env
 
+    # A pane sees every server, its own token going only to its own; another
+    # server takes a command without it.
+    seen = c.cli('server', 'list', env=env, token=None)['servers']
+    assert [(s['name'], 'config' in s) for s in seen] == [('venomx', True), ('blah', True)], seen
+    assert c.err('pane', 'list', '--server=venomx', env=env, token=None, code=4)['code'] == 'denied.token'
+    c.cli('pane', 'list', '--server=venomx', env={k: v for k, v in env.items() if k != 'VENOMX_TOKEN'}, token=None)
+
     # The same file joins the running server, another one is refused; the
     # variable only matters when a server starts.
     refused = c.pty('--server=blah', '--config', str(own))
     code, err = refused.wait()
     assert code == 5 and 'conflict.config' in err + refused.out.decode(), (code, err, refused.out)
-    for args, extra in ((['--config', str(blah)], {}), ([], {'VENOMX_CONFIG': str(own)})):
+    (c.root / 'link').symlink_to(c.root)
+    for args, extra in ((['--config', str(blah)], {}), (['--config', str(c.root / 'link' / 'blah.json')], {}),
+                        ([], {'VENOMX_CONFIG': str(own)})):
         again = c.pty('--server=blah', *args, env=dict(c.env, **extra))
         until(lambda: b'blah/' in again.out, 'joining the running server')
         assert again.running(), again.wait()

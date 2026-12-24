@@ -71,6 +71,7 @@ pub const Context = struct {
             return @import("../cli/root.zig").server_list.call(
                 ctx.gpa,
                 ctx.io,
+                ctx.environ,
                 try ownerEnviron(local.allocator, ctx.environ) orelse ctx.environ,
                 local.allocator,
             );
@@ -649,7 +650,7 @@ fn newSession(given: Context, local: cli.Local.Context) !cli.Local.Outcome {
         const server = okValue(reply) orelse return relay(a, reply);
         const used = json.str(server, "config").?;
         // Also when another start won the race with a file of its own.
-        if (config) |file| if (!std.mem.eql(u8, file, used)) return configConflict(a, file, used);
+        if (config) |file| if (!try sameFile(a, file, used)) return configConflict(a, file, used);
         if (started and !json.flag(server, "config_exists"))
             notice = try std.fmt.allocPrint(
                 a,
@@ -717,8 +718,10 @@ fn newSession(given: Context, local: cli.Local.Context) !cli.Local.Outcome {
         }
         if (matches.items.len == 1) {
             const id = matches.items[0];
-            if (json.flag(params, "detached"))
+            if (json.flag(params, "detached")) {
+                if (notice) |text| note(ctx, "venomx: {s}", .{text});
                 return localResult(a, .{ .session = id, .attached = true });
+            }
             client.deinit();
             open = false;
             return present(
@@ -730,6 +733,7 @@ fn newSession(given: Context, local: cli.Local.Context) !cli.Local.Outcome {
                     .raw = false,
                     .history = @intCast(json.int(params, "history").?),
                     .name = screenName(ctx, .{ .object = .empty }) orelse null,
+                    .notice = notice,
                 },
             );
         }
@@ -814,6 +818,22 @@ fn newSession(given: Context, local: cli.Local.Context) !cli.Local.Outcome {
             .name = screenName(ctx, .{ .object = .empty }) orelse null,
         },
     );
+}
+
+/// Whether two absolute paths name one file, through symlinks too; for a
+/// file that does not exist, its directory counts.
+fn sameFile(a: std.mem.Allocator, x: []const u8, y: []const u8) !bool {
+    return std.mem.eql(u8, x, y) or
+        std.mem.eql(u8, try resolved(a, x), try resolved(a, y));
+}
+
+fn resolved(a: std.mem.Allocator, path: []const u8) ![]const u8 {
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    if (std.c.realpath(try a.dupeSentinel(u8, path, 0), &buf)) |real|
+        return a.dupe(u8, std.mem.span(real));
+    const dir = std.fs.path.dirname(path) orelse return path;
+    const real = std.c.realpath(try a.dupeSentinel(u8, dir, 0), &buf) orelse return path;
+    return std.fs.path.join(a, &.{ std.mem.span(real), std.fs.path.basename(path) });
 }
 
 fn configConflict(a: std.mem.Allocator, asked: []const u8, used: []const u8) !cli.Local.Outcome {

@@ -69,6 +69,11 @@ both variables, and `VENOMX_SOCKET` over `VENOMX_SERVER`, so a command in a
 pane talks to the pane's own server unless you name another one. Giving
 `--server` and `--socket` together is an error.
 
+A pane's token is only good on its own server: another one refuses it with
+`denied.token`. To run a command on another server from a pane, leave the token
+out: `env -u VENOMX_TOKEN venomx pane list --server work`. `server list` works
+from anywhere.
+
 Sessions, checkpoints, notifications and the last attached session are each
 server's own. All servers use the same config file, unless you start one with
 [its own](configuration.md#another-config-file).

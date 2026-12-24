@@ -1530,9 +1530,6 @@ pub const Product = struct {
         return true;
     }
 
-    /// Answers, tells the screens, and latches `stopping`: the reactor then
-    /// returns into the server's shutdown, which ends the panes and writes
-    /// the final checkpoint.
     /// `server.get`.
     fn serverGet(self: *Product, c: *proto.Call) !void {
         const a = c.arena();
@@ -1554,6 +1551,9 @@ pub const Product = struct {
         }));
     }
 
+    /// Answers, tells the screens, and latches `stopping`: the reactor then
+    /// returns into the server's shutdown, which ends the panes and writes
+    /// the final checkpoint.
     fn serverStop(self: *Product, c: *proto.Call) !void {
         if (!try self.admit(c, .admin, .{ .kind = "server", .id = "root" })) return;
         var batch = try Batch.init(self.events);
