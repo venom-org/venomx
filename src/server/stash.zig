@@ -76,6 +76,7 @@ pub fn commit(p: *Product, c: ?*proto.Call, a: std.mem.Allocator, pane: *Pane, s
     var batch = try Batch.init(p.events);
     defer batch.deinit();
     const pres = try Product.resourceName(a, "pane", pane.id);
+    const order = p.last_stash + 1;
     const layout_changed = .{
         .workspace = w.id,
         .session = w.session.id,
@@ -91,7 +92,11 @@ pub fn commit(p: *Product, c: ?*proto.Call, a: std.mem.Allocator, pane: *Pane, s
         );
         try batch.append(pres, "pane.shown", .{ .pane = pane.id, .workspace = w.id });
     } else {
-        try batch.append(pres, "pane.stashed", .{ .pane = pane.id, .workspace = w.id });
+        try batch.append(
+            pres,
+            "pane.stashed",
+            .{ .pane = pane.id, .workspace = w.id, .stash_order = order },
+        );
         try batch.append(
             try Product.resourceName(a, "workspace", w.id),
             "workspace.layout_changed",
@@ -107,7 +112,14 @@ pub fn commit(p: *Product, c: ?*proto.Call, a: std.mem.Allocator, pane: *Pane, s
     w.revision += 1;
     std.mem.swap(?*layout.Slot, &slot, &pane.slot);
     pane.layer = if (show) .tile else .stash;
+    if (!show) setOrder(p, pane, order);
     batch.commit();
+}
+
+/// Records that `pane` was stashed as number `order`, the last so far.
+pub fn setOrder(p: *Product, pane: *Pane, order: u64) void {
+    pane.stash_order = order;
+    p.last_stash = @max(p.last_stash, order);
 }
 
 /// A float leaves its workspace's tree alone: stashed, it keeps its geometry;
@@ -116,6 +128,7 @@ fn commitFloat(p: *Product, c: ?*proto.Call, a: std.mem.Allocator, pane: *Pane, 
     const w = pane.workspace.?;
     const f = pane.float.?;
     const z = p.floats.next_z + 1;
+    const order = p.last_stash + 1;
     var batch = try Batch.init(p.events);
     defer batch.deinit();
     const pres = try Product.resourceName(a, "pane", pane.id);
@@ -136,7 +149,7 @@ fn commitFloat(p: *Product, c: ?*proto.Call, a: std.mem.Allocator, pane: *Pane, 
     } else try batch.append(
         pres,
         "pane.stashed",
-        .{ .pane = pane.id, .workspace = w.id, .layer = "float" },
+        .{ .pane = pane.id, .workspace = w.id, .layer = "float", .stash_order = order },
     );
 
     try batch.reserve();
@@ -147,6 +160,7 @@ fn commitFloat(p: *Product, c: ?*proto.Call, a: std.mem.Allocator, pane: *Pane, 
     }
 
     pane.layer = if (show) .float else .stash;
+    if (!show) setOrder(p, pane, order);
     batch.commit();
 }
 

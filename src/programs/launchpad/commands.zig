@@ -46,7 +46,7 @@ pub fn run(
     const v = picked.verb orelse {
         const own = ctx.environ.getPosix("VENOMX_PANE") orelse
             return "no screen shows this menu: run it from a venomx pane";
-        const given = try prompt.numbered(a, line) orelse try whenArgs(a, line);
+        const given = try prompt.lineArgs(a, line) orelse try whenArgs(a, line);
         const reply = if (given) |r| switch (r) {
             .ok => |args| try ctx.request(
                 "screen.run",

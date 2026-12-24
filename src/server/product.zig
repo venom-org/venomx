@@ -203,6 +203,9 @@ pub const Pane = struct {
     layer: float_geometry.Layer = .tile,
     float: ?*floats.Float = null,
     slot: ?*layout.Slot = null,
+    /// When it was stashed, among all stashes (`Product.last_stash`); only
+    /// while `layer == .stash`.
+    stash_order: u64 = 0,
     spec: ?*recovery_spec.Spec = null,
 
     /// Free the record and what it owns. Its stream pane is the stream
@@ -386,6 +389,8 @@ pub const Product = struct {
     panes: std.ArrayList(*Pane) = .empty,
     next_session: u64 = 0,
     next_workspace: u64 = 0,
+    /// The `stash_order` of the pane stashed last.
+    last_stash: u64 = 0,
     shutting_down: bool = false,
     /// Latched server lifetime and on-demand state machine.
     lifecycle: @import("lifecycle.zig").State = .{},
@@ -3130,12 +3135,14 @@ pub const Product = struct {
             .on_exit = on_exit,
             .tags = tags,
             .layer = target.layer(),
+            .stash_order = self.spawnStashOrder(how),
             .float = place.float,
             .slot = slot,
             .spec = spec,
         };
 
         slot = null;
+        self.last_stash = @max(self.last_stash, p.stash_order);
         // A stashed float's relaunch owns its geometry too.
         place.float = null;
         if (target == .placed) self.floats.next_z = @max(self.floats.next_z, p.float.?.z);
@@ -3316,6 +3323,13 @@ pub const Product = struct {
         argv0: ?[]const u8,
     };
 
+    /// The `stash_order` of the pane `how` starts, 0 when it is not stashed.
+    /// A relaunched archive keeps its own.
+    fn spawnStashOrder(self: *const Product, how: Spawn) u64 {
+        if (how.target != .stashed) return 0;
+        return if (how.archive) |old| old.stash_order else self.last_stash + 1;
+    }
+
     /// Stage a spawn's events in order: a new workspace, a relaunched
     /// archive's removal, the pane, then the layout it changed.
     fn stageSpawn(
@@ -3371,6 +3385,7 @@ pub const Product = struct {
                     .session = x.session,
                     .workspace = x.workspace,
                     .stashed = true,
+                    .stash_order = self.spawnStashOrder(how),
                     .layer = if (place.float != null) @as(?[]const u8, "float") else null,
                     .float = if (place.float) |f| try f.wire(a) else null,
                     .tags = x.tags,
@@ -3995,6 +4010,7 @@ pub const Product = struct {
                         @as(?bool, true)
                     else
                         null,
+                    .stash_order = if (p.layer == .stash) @as(?u64, p.stash_order) else null,
                     .workspace = p.workspaceId(),
                     .float = if (p.float) |f|
                         try f.wire(a)

@@ -9,6 +9,8 @@ const term = @import("venom-term");
 const app_mod = @import("app.zig");
 const edges = @import("pane_border.zig");
 const cs = @import("term_chrome").status;
+const ac = @import("shared_state.zig");
+const minimized = @import("minimized.zig");
 const status_tray = @import("status_tray.zig");
 const sessions_seg = @import("sessions_segment.zig");
 const styles = @import("style.zig");
@@ -181,14 +183,35 @@ const PaneBlock = struct {
     glyph: []const u8 = "",
     /// The pane a click on the block focuses; empty for none.
     pane: []const u8 = "",
-    /// A float this screen hides (`leader f`): drawn dimmed, after
-    /// `hidden_glyph`.
-    hidden: bool = false,
+    /// A pane this screen does not draw: dimmed, after its `Away.glyph`.
+    away: ?Away = null,
+    /// A minimized pane that needs you (the count: one of them does): in
+    /// `warn`, not dimmed.
+    warn: bool = false,
+
+    /// The block that stands for every minimized pane.
+    fn isCount(self: PaneBlock) bool {
+        return self.away == .minimized and self.pane.len == 0;
+    }
 };
 
-const hidden_glyph = "⊘";
+/// Why a listed pane is not on this screen.
+const Away = enum {
+    /// A float of the layer this screen hides (`toggle-floats`).
+    hidden,
+    /// Stashed, for every screen.
+    minimized,
 
-/// The blocks as status text: ` [⊘ ]cwd › process `, one space between.
+    /// What leads its block, with the space after it.
+    fn lead(self: ?Away) []const u8 {
+        return switch (self orelse return "") {
+            .hidden => "⊘ ",
+            .minimized => "▁ ",
+        };
+    }
+};
+
+/// The blocks as status text: ` [⊘ |▁ ]cwd › process `, one space between.
 fn blocksText(a: std.mem.Allocator, blocks: []const PaneBlock) ![]const u8 {
     var line: std.ArrayList(u8) = .empty;
     for (blocks, 0..) |blk, i| {
@@ -198,7 +221,7 @@ fn blocksText(a: std.mem.Allocator, blocks: []const PaneBlock) ![]const u8 {
             a,
             " {s}{s}{s}{s}{s}{s}",
             .{
-                if (blk.hidden) hidden_glyph ++ " " else "",
+                Away.lead(blk.away),
                 blk.glyph,
                 if (blk.glyph.len > 0) " " else "",
                 blk.cwd,
@@ -226,7 +249,7 @@ fn blockWidth(blk: PaneBlock) usize {
     const both = blk.cwd.len > 0 and blk.process.len > 0;
     const sep: usize = if (both) text_width.width(block_sep) else 0;
     var w = 2 + text_width.width(blk.cwd) + sep + text_width.width(blk.process);
-    if (blk.hidden) w += text_width.width(hidden_glyph) + 1;
+    w += text_width.width(Away.lead(blk.away));
     if (blk.glyph.len > 0) w += text_width.width(blk.glyph) + 1;
     return w;
 }
@@ -234,26 +257,54 @@ fn blockWidth(blk: PaneBlock) usize {
 /// The block at `col` cells into the blocks' text; null on a gap or past
 /// the end.
 fn blockAt(blocks: []const PaneBlock, col: usize) ?usize {
-    var x: usize = 0;
     for (blocks, 0..) |blk, i| {
-        if (i > 0) x += 1;
-        const w = blockWidth(blk);
-        if (col >= x and col < x + w) return i;
-        x += w;
+        const x = blockStart(blocks, i);
+        if (col >= x and col < x + blockWidth(blk)) return i;
     }
     return null;
 }
 
+/// How many cells into the blocks' text block `i` starts.
+fn blockStart(blocks: []const PaneBlock, i: usize) usize {
+    return blocksWidth(blocks[0..i]) + @intFromBool(i > 0);
+}
+
+/// The minimized panes' blocks folded into one count, ` ▁ 2 ` or, while one
+/// of them needs you, ` ▁ 2 ▲ `. They come last in `blocks`. `a` is an arena.
+fn foldMinimized(a: std.mem.Allocator, blocks: []const PaneBlock) ![]const PaneBlock {
+    const first = for (blocks, 0..) |blk, i| {
+        if (blk.away == .minimized) break i;
+    } else return blocks;
+    const warn = for (blocks[first..]) |blk| {
+        if (blk.warn) break true;
+    } else false;
+    const count: PaneBlock = .{
+        .cwd = "",
+        .process = try std.fmt.allocPrint(a, "{d}{s}", .{
+            blocks.len - first,
+            if (warn) " " ++ attention_mark else "",
+        }),
+        .focus = false,
+        .away = .minimized,
+        .warn = warn,
+    };
+    return std.mem.concat(a, PaneBlock, &.{ blocks[0..first], &.{count} });
+}
+
 /// The blocks folded to the focused one (else the first) and a `+n`
-/// block for the others, which focuses nothing on a click. `a` is an arena.
-fn foldBlocks(a: std.mem.Allocator, blocks: []const PaneBlock) ![]const PaneBlock {
-    if (blocks.len < 2) return blocks;
+/// block for the others, which focuses nothing on a click. The minimized
+/// panes' count stays after them. `a` is an arena.
+fn foldBlocks(a: std.mem.Allocator, all: []const PaneBlock) ![]const PaneBlock {
+    const counted = all.len > 0 and all[all.len - 1].isCount();
+    const blocks = if (counted) all[0 .. all.len - 1] else all;
+    if (blocks.len < 2) return all;
     var keep: usize = 0;
     for (blocks, 0..) |blk, i| if (blk.focus) {
         keep = i;
         break;
     };
-    const out = try a.alloc(PaneBlock, 2);
+    const out = try a.alloc(PaneBlock, if (counted) 3 else 2);
+    if (counted) out[2] = all[all.len - 1];
     out[0] = blocks[keep];
     out[1] = .{
         .cwd = "",
@@ -278,6 +329,30 @@ test foldBlocks {
     try t.expectEqualStrings("+2", folded[1].process);
     try t.expectEqualStrings("", folded[1].pane);
     try t.expectEqual(@as(usize, 1), (try foldBlocks(arena.allocator(), blocks[0..1])).len);
+}
+
+test foldMinimized {
+    const t = std.testing;
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const x = arena.allocator();
+    var blocks = [_]PaneBlock{
+        .{ .cwd = "", .process = "vim", .focus = false, .pane = "p0" },
+        .{ .cwd = "", .process = "zsh", .focus = true, .pane = "p1" },
+        .{ .cwd = "", .process = "top", .focus = false, .pane = "p2", .away = .minimized },
+        .{ .cwd = "", .process = "make", .focus = false, .pane = "p3", .away = .minimized },
+    };
+    const folded = try foldMinimized(x, &blocks);
+    try t.expectEqualStrings(" vim   zsh   ▁ 2 ", try blocksText(x, folded));
+    try t.expectEqual(@as(usize, 12), blockStart(folded, 2));
+    // The others fold around the count.
+    try t.expectEqualStrings(" zsh   +1   ▁ 2 ", try blocksText(x, try foldBlocks(x, folded)));
+
+    blocks[3].warn = true;
+    const warned = try foldMinimized(x, &blocks);
+    try t.expectEqualStrings(" vim   zsh   ▁ 2 ▲ ", try blocksText(x, warned));
+    // Nothing minimized, nothing to fold.
+    try t.expectEqual(@as(usize, 2), (try foldMinimized(x, blocks[0..2])).len);
 }
 
 /// The workspace entry at `col` cells into `workspacesText`; null on a
@@ -360,6 +435,8 @@ const short_workspace_cells = 8;
 /// keeps the ones before it. The session block and every `▲` stay.
 pub const TopFit = enum {
     full,
+    /// The minimized panes fold to their count.
+    folded_minimized,
     /// The panes fold to the focused one and a `+n`.
     folded_panes,
     /// The clock is gone.
@@ -374,16 +451,20 @@ pub const TopFit = enum {
     short_mode,
 
     pub fn clock(self: TopFit) bool {
-        return self == .full or self == .folded_panes;
+        return @backingInt(self) <= @backingInt(TopFit.folded_panes);
     }
 
     pub fn foldPanes(self: TopFit) bool {
+        return @backingInt(self) >= @backingInt(TopFit.folded_panes);
+    }
+
+    pub fn foldMinimizedPanes(self: TopFit) bool {
         return self != .full;
     }
 
     pub fn sessionsForm(self: TopFit) sessions_seg.Form {
         return switch (self) {
-            .full, .folded_panes, .no_clock => .all,
+            .full, .folded_minimized, .folded_panes, .no_clock => .all,
             .folded_sessions => .folded,
             else => .count,
         };
@@ -693,7 +774,8 @@ fn drawSessions(
 
 /// The pane blocks on the line's ground: each pane `cwd › process`, the
 /// focused one in `fg` with its process bold, the others `muted`; a
-/// float hidden here `faint` after `⊘`. Drawn from `pane_blocks`, cut
+/// float hidden here `faint` after `⊘`, a minimized pane after `▁` (in
+/// `warn` while it needs you). Drawn from `pane_blocks`, cut
 /// where the layout cut `text` (its `…` stays).
 fn drawPanes(self: *const App, surface: *Surface, at: u16, y: u16, text: []const u8) !void {
     const c = self.chrome;
@@ -705,7 +787,9 @@ fn drawPanes(self: *const App, surface: *Surface, at: u16, y: u16, text: []const
     var x = at;
     for (self.top_line.pane_blocks, 0..) |blk, i| {
         if (i > 0) x +|= 1;
-        var st = if (blk.hidden)
+        var st = if (blk.warn)
+            c.text(c.theme.roles.warn)
+        else if (blk.away != null)
             c.faintText()
         else if (blk.focus)
             c.text(c.theme.roles.fg)
@@ -716,7 +800,7 @@ fn drawPanes(self: *const App, surface: *Surface, at: u16, y: u16, text: []const
         bold.bold = blk.focus;
         const sep = if (blk.cwd.len > 0 and blk.process.len > 0) block_sep else "";
         const parts = [_]struct { []const u8, Style }{ .{ " ", st }, .{
-            if (blk.hidden) hidden_glyph ++ " " else "",
+            Away.lead(blk.away),
             st,
         }, .{ blk.glyph, st }, .{ if (blk.glyph.len > 0) " " else "", st }, .{ blk.cwd, st }, .{ sep, st }, .{ blk.process, bold }, .{ " ", st } };
         for (parts) |part| if (part[0].len > 0) {
@@ -757,14 +841,24 @@ pub fn statusKey(self: *const App) u64 {
         );
         h.update("\x03");
     }
+    if (self.active) |w| for (self.shared.panes.items) |*p| if (p.stash) |x| {
+        if (!std.mem.eql(u8, x.workspace, w)) continue;
+        h.update(p.id);
+        h.update(self.serverName(p.id));
+        h.update(self.markOf(p.id).glyph);
+        h.update("\x04");
+    };
     return h.final();
 }
 
-/// Whether a pane of workspace `w` (tiled, floating or a popup) has attention.
+/// Whether a pane of workspace `w` (tiled, floating, a popup or minimized)
+/// has attention.
 fn workspaceAttention(self: *const App, w: *const Workspace) bool {
     for (w.nodes) |n| if (n.pane) |id| if (self.level(id) != .none) return true;
     for (self.overlays.list.items) |o| if (std.mem.eql(u8, o.workspace, w.id) and
         self.level(o.pane) != .none) return true;
+    for (self.shared.panes.items) |p| if (p.stash) |x| if (p.level != .none and
+        std.mem.eql(u8, x.workspace, w.id)) return true;
     return false;
 }
 
@@ -963,7 +1057,21 @@ fn hiddenBlock(self: *const App, a: std.mem.Allocator, o: *const Overlay) !PaneB
     if (proc.len > 1 and proc[0] == '-') proc = proc[1..];
     proc = trimBlank(text_width.fitPrefix(proc, process_cells));
     if (proc.len == 0) proc = o.pane;
-    return .{ .cwd = "", .process = proc, .focus = false, .hidden = true };
+    return .{ .cwd = "", .process = proc, .focus = false, .away = .hidden };
+}
+
+/// A minimized pane's block: its state mark, as it has no frame to show it
+/// on, and its name.
+fn minimizedBlock(self: *const App, a: std.mem.Allocator, info: *const ac.PaneInfo) !PaneBlock {
+    return .{
+        .cwd = "",
+        .process = try minimized.nameOf(self, a, info),
+        .focus = false,
+        .glyph = self.markOf(info.id).glyph,
+        .pane = info.id,
+        .away = .minimized,
+        .warn = self.paneNeedsYou(info.id),
+    };
 }
 
 /// One pane's taskbar block: its border title (`borderTitle`, as
@@ -1032,10 +1140,10 @@ fn glyphOf(self: *const App, a: std.mem.Allocator, p: *const PaneView) ![]const 
 }
 
 /// The pane blocks' text, as wide as `drawPanes` draws them, and
-/// `pane_blocks` for it. With `fold`, the focused pane's block (else the
-/// first) and a `+n` block for the rest.
+/// `pane_blocks` for it, folded as `fit` says (`foldMinimized`,
+/// `foldBlocks`).
 /// `a` must be an arena (see `workspacesText`).
-fn panesText(self: *App, a: std.mem.Allocator, fold: bool) ![]const u8 {
+fn panesText(self: *App, a: std.mem.Allocator, fit: TopFit) ![]const u8 {
     var buf: [max_listed]*PaneView = undefined;
     var listed = listedPanes(self, &buf);
     // `.panes = .focused` lists the focused pane alone.
@@ -1054,9 +1162,17 @@ fn panesText(self: *App, a: std.mem.Allocator, fold: bool) ![]const u8 {
     else
         workspaceFloats(self, &obuf, true);
 
-    const all = try a.alloc(PaneBlock, @min(listed.len + hidden.len, max_listed));
+    // The minimized ones come last, in the order they were minimized.
+    const only_focused = entry != null and entry.?.panes == .focused;
+    const put_away: []const *const ac.PaneInfo = if (only_focused or self.target != .session)
+        &.{}
+    else if (self.active) |w| try self.shared.stashedIn(a, w) else &.{};
+
+    const here = @min(listed.len + hidden.len, max_listed);
+    const all = try a.alloc(PaneBlock, here + put_away.len);
+    for (all[here..], put_away) |*blk, info| blk.* = try minimizedBlock(self, a, info);
     const blocks = all[0..listed.len];
-    for (all[listed.len..], hidden[0 .. all.len - listed.len]) |*blk, o|
+    for (all[listed.len..here], hidden[0 .. here - listed.len]) |*blk, o|
         blk.* = try hiddenBlock(
             self,
             a,
@@ -1082,7 +1198,10 @@ fn panesText(self: *App, a: std.mem.Allocator, fold: bool) ![]const u8 {
 
     for (listed, blocks) |p, *blk| blk.glyph = try glyphOf(self, a, p);
 
-    self.top_line.pane_blocks = if (fold) try foldBlocks(a, all) else all;
+    var folded: []const PaneBlock = all;
+    if (fit.foldMinimizedPanes()) folded = try foldMinimized(a, folded);
+    if (fit.foldPanes()) folded = try foldBlocks(a, folded);
+    self.top_line.pane_blocks = folded;
     if (self.focus) |focus| if (self.overlay(focus)) |o| if (o.layer == .drawer) {
         const unfocused = try a.dupe(PaneBlock, self.top_line.pane_blocks);
         for (unfocused) |*blk| blk.focus = false;
@@ -1128,11 +1247,7 @@ fn fitPanes(self: *App, a: std.mem.Allocator, items: []cs.Item) !void {
     ) -| (used[0] + used[1] + used[2] + lead + (sides - 1) * cs.side_gap);
 
     if (text_width.width(items[at].text) <= room) return;
-    if (room < block_min_cells + 2) {
-        items[at].text = "";
-        self.top_line.pane_blocks = &.{};
-        return;
-    }
+    if (room < block_min_cells + 2) return keepCount(self, a, &items[at], room);
 
     const blocks = try a.dupe(PaneBlock, self.top_line.pane_blocks);
     for (blocks) |*blk| if (blk.process.len > 0) {
@@ -1154,12 +1269,26 @@ fn fitPanes(self: *App, a: std.mem.Allocator, items: []cs.Item) !void {
             };
         };
 
+    // The minimized panes' count outlives the blocks before it.
+    if (blocksWidth(blocks) > room and blocks[blocks.len - 1].isCount())
+        return keepCount(self, a, &items[at], room);
+
     self.top_line.pane_blocks = blocks;
     const text = try blocksText(a, blocks);
     items[at].text = if (text_width.width(text) <= room)
         text
     else
         try std.fmt.allocPrint(a, "{s}…", .{text_width.fitPrefix(text, room - 1)});
+}
+
+/// Drops the pane blocks but the minimized panes' count, and that too when
+/// `room` cells do not hold it.
+fn keepCount(self: *App, a: std.mem.Allocator, item: *cs.Item, room: usize) !void {
+    const blocks = self.top_line.pane_blocks;
+    const last = blocks[blocks.len -| 1..];
+    const keep = last.len > 0 and last[0].isCount() and blocksWidth(last) <= room;
+    self.top_line.pane_blocks = if (keep) last else &.{};
+    item.text = try blocksText(a, self.top_line.pane_blocks);
 }
 
 /// Cuts a block's process to `cap` cells: from the left for a prompt title,
@@ -1313,13 +1442,17 @@ fn builtinFormat(
 /// Built-in `venomx.*` segments, the visible shared ones and the
 /// config's own `user.*` sources, through the screen's `status` config,
 /// at the first `TopFit` step whose `fitted_segments` fit whole in the
-/// line (the last step otherwise). The panes fold first (kept whole
+/// line (the last step otherwise). The minimized panes fold first, then
+/// the others (kept whole
 /// while the clock shows), then keep `blocks_min` cells while the clock
 /// and the sessions give way, then give way themselves before the
 /// workspace names are cut.
 /// `a` must be an arena (see `workspacesText`).
 pub fn statusItems(self: *App, a: std.mem.Allocator) ![]cs.Item {
     const tries = [_]struct { TopFit, PanesFit }{ .{ .full, .whole }, .{
+        .folded_minimized,
+        .whole,
+    }, .{
         .folded_panes,
         .whole,
     }, .{ .no_clock, .min }, .{
@@ -1472,7 +1605,7 @@ fn statusItemsAt(self: *App, a: std.mem.Allocator, fit: TopFit) ![]cs.Item {
     const config = self.shared.status;
     // The workspace's panes, as a taskbar: on in the default list.
     if (config.wants("venomx.panes"))
-        try b.add("venomx.panes", try panesText(self, a, fit.foldPanes()), .left, 85, "");
+        try b.add("venomx.panes", try panesText(self, a, fit), .left, 85, "");
 
     // An empty `venomx.pane` template means the fixed notes.
     if (config.wants("venomx.pane")) {
@@ -1597,7 +1730,8 @@ pub fn click(self: *App, m: term.Input.Mouse) !void {
 
     const placed = try placeBar(self, x, items);
     const id = cs.hit(placed, @intCast(m.x)) orelse return;
-    // A pane block focuses its pane, unless a config `click` replaces it.
+    // A pane block focuses its pane, or restores a minimized one, unless a
+    // config `click` replaces it.
     const own_click = if (self.shared.status.segment(id)) |s| s.click != null else false;
     if (std.mem.eql(u8, id, "venomx.panes") and !own_click) {
         for (placed) |pl| if (std.mem.eql(u8, pl.id, id)) {
@@ -1606,7 +1740,12 @@ pub fn click(self: *App, m: term.Input.Mouse) !void {
                 @as(usize, @intCast(m.x)) -| pl.x,
             ) orelse return;
             const blk = self.top_line.pane_blocks[i];
-            if (blk.hidden or blk.pane.len == 0) return;
+            if (blk.isCount()) return minimized.openList(self, pl.x +| @as(
+                u16,
+                @intCast(blockStart(self.top_line.pane_blocks, i)),
+            ));
+            if (blk.pane.len == 0) return;
+            if (blk.away == .minimized) return minimized.restore(self, try x.dupe(u8, blk.pane));
             return self.setFocus(blk.pane);
         };
         return;

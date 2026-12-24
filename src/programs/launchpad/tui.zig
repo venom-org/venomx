@@ -628,7 +628,7 @@ fn launched(state: *State, outcome: Outcome, what: []const u8, how: How) !bool {
     state.info = try std.fmt.allocPrint(
         ctx.a,
         "started {s}{s}",
-        .{ what, if (how.stashed) " stashed" else "" },
+        .{ what, if (how.stashed) " minimized" else "" },
     );
     if (how.stay) {
         state.input.clear();
@@ -780,7 +780,7 @@ const apps_launch = [_]Hint{
     .{ .key = "^s", .label = "down" },
     .{ .key = "^f", .label = "float" },
     .{ .key = "^t", .label = "workspace" },
-    .{ .key = "^g", .label = "stash" },
+    .{ .key = "^g", .label = "minimized" },
     .{ .key = "^o", .label = "stay" },
 };
 
@@ -1318,7 +1318,7 @@ fn drawSwitchRow(
             if (row.exited) {
                 right = &.{.{ .text = "exited", .role = .muted }};
             } else if (row.stashed) {
-                right = &.{.{ .text = "stashed", .role = .muted }};
+                right = &.{.{ .text = "minimized", .role = .muted }};
             } else right = try paneAttention(a, row.attention);
         },
     }
@@ -1468,7 +1468,7 @@ test "the box's bottom line drops labels, then keys, from the right to fit" {
     const a = arena.allocator();
     const where = "opens beside p0";
     try testing.expectEqualStrings(
-        "opens beside p0 · ^v right ^s down ^f float ^t workspace ^g stash ^o stay",
+        "opens beside p0 · ^v right ^s down ^f float ^t workspace ^g minimized ^o stay",
         try whereLine(a, where, &apps_launch, 100),
     );
     try testing.expectEqualStrings(

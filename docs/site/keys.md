@@ -98,12 +98,14 @@ All in `root`, shown with `mod` as `alt`:
 | `alt+1`-`9` | `workspace-1` ... | Switch [workspace](sessions.md#workspaces) (an unused number starts it empty) |
 | `alt+shift+1`-`9` | `pane-to-workspace` | Move the focused pane to that workspace; the screen stays unless it [follows](sessions.md#moving-a-pane-to-a-workspace) |
 | `` alt+` `` | `workspace-last` | Back to the workspace this screen showed before |
-| `alt+a` | `focus-attention` | Jump to the next pane that needs attention, in any session, most urgent first |
+| `alt+a` | `focus-attention` | Jump to the next pane that needs attention, in any session, most urgent first; a minimized one comes back |
 | `alt+<` / `alt+>` | `pane-to-prev-screen` / `pane-to-next-screen` | Move the focused pane to the workspace the previous / next [screen](screens.md#moving-across-screens) shows (`alt+.` stays with the pane: readline's last argument) |
 | `alt+t` | `open-terminal` | A shell at the end of the focus cycle (`pane.open` splitting the last tiled pane, far right), started where the focused pane's program is |
 | `alt+\` / `alt+-` | `split-right` / `split-down` | Split the focused pane |
 | `alt+q` | `close-pane` | Kill the focused pane and remove it (a pane tagged `confirm_close` asks first); focus goes to the pane before it in the focus cycle |
 | `alt+z` | `zoom` | Zoom the focused pane (this screen only): `⤢` after the workspace name; moving focus ends it |
+| `alt+m` | `minimize-pane` | Put the focused tile or float away; it keeps running and the status line lists it (see [Minimizing a pane](layout.md#minimizing-a-pane)) |
+| `alt+M` | `restore-pane` | Bring back the pane of this workspace minimized last, with the focus on it. With a pane (`restore-pane p7`), that one, from any workspace or session |
 | `alt+v` | `toggle-pane-float` | Float the focused pane, or put a float back in the tiles (see [Floats and popups](floats.md)) |
 | `alt+V` | `toggle-floats` | Show or hide floats on this screen |
 | `alt+o` | `focus-float` | Focus the next float |

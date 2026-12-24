@@ -325,8 +325,8 @@ pub fn runPromptLine(self: *App, text: []const u8) !void {
     if (std.mem.startsWith(u8, text, "toggle-segment "))
         return self.toggleSegment(std.mem.trim(u8, text["toggle-segment ".len..], " "));
     const word = command_prompt.head(text).word;
-    // `pane-to-workspace 3 [--follow]`, `workspace-here 3`: as a bind with those args.
-    if (try command_prompt.numbered(self.a, text)) |r| switch (r) {
+    // `pane-to-workspace 3 [--follow]`, `restore-pane p3`: as a bind with those args.
+    if (try command_prompt.lineArgs(self.a, text)) |r| switch (r) {
         .ok => |line| {
             defer self.a.free(line);
             var arena = std.heap.ArenaAllocator.init(self.a);

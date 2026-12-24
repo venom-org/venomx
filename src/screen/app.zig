@@ -49,6 +49,7 @@ const app_glyph = @import("app_glyph.zig");
 const pickers = @import("picker.zig");
 const Picker = pickers.Picker;
 const float_place = @import("float_place.zig");
+const minimized = @import("minimized.zig");
 const drawer_panel = @import("drawer_panel.zig");
 const drawer_resize = @import("drawer_resize.zig");
 const split_resize = @import("split_resize.zig");
@@ -260,6 +261,8 @@ pub const Reply = union(enum) {
     visit,
     /// `pane-to-workspace` taking this screen along (`followMove`).
     follow,
+    /// `pane.show` for `restore-pane`: this screen goes to the pane.
+    restored,
     /// `pane.list` for `focus-attention` (`jumpAttention`).
     attention,
     /// `notify.list` for the bar's counts.
@@ -2164,6 +2167,8 @@ pub const App = struct {
             if (p.reply == .focus) if (json.get(v, "ok")) |ok| return self.wantFocus(ok);
             if (p.reply == .visit) return self.visitReply(v);
             if (p.reply == .follow) if (json.get(v, "ok")) |ok| return self.followMove(ok);
+            if (p.reply == .restored)
+                if (json.get(v, "ok")) |ok| return minimized.restored(self, ok);
             if (std.mem.eql(u8, p.verb, "keys.list")) {
                 // An older daemon or a pane-scoped identity keeps the built-ins.
                 if (json.get(v, "ok")) |ok| try self.applyKeys(ok);
@@ -3752,9 +3757,9 @@ pub const App = struct {
 
     /// The next pane with attention in any session, most urgent first
     /// (this session's first, then by session and pane ID), after the
-    /// focused one. Like this session's stashed panes and other screens'
-    /// popups, a stashed or popup pane of another session is skipped:
-    /// switching there would not show it. A pane of this session is focused locally (nothing is
+    /// focused one. A minimized pane is restored first (`minimized.restore`).
+    /// Another screen's popup is skipped: going there would not show it. A
+    /// pane of this session is focused locally (nothing is
     /// sent except the attention clear of `setFocus`); one of another
     /// session asks `pane.list` for its workspace, then switches session.
     fn focusAttention(self: *App) !void {
@@ -3769,9 +3774,9 @@ pub const App = struct {
                     self.a,
                     .{ .pane = info.id, .session = here, .level = info.level },
                 );
-            } else if (!info.hidden and
-                info.session.len > 0 and
-                !std.mem.eql(u8, info.session, here))
+            } else if (info.session.len > 0 and
+                (info.stash != null or
+                    (!info.hidden and !std.mem.eql(u8, info.session, here))))
             {
                 try spots.append(
                     self.a,
@@ -3785,12 +3790,14 @@ pub const App = struct {
                 .{},
             )
         ];
+        if (self.shared.pane(sp.pane)) |info| if (info.stash != null)
+            return minimized.restore(self, sp.pane);
         return self.goToPane(sp.pane, sp.session);
     }
 
     /// Show `pane` of `session` and focus it: switch workspace here, or switch
     /// session first and focus it once its workspace shows.
-    fn goToPane(self: *App, pane_id: []const u8, session: []const u8) !void {
+    pub fn goToPane(self: *App, pane_id: []const u8, session: []const u8) !void {
         if (self.target != .session) return;
         if (!std.mem.eql(u8, session, self.target.session)) {
             try ac.setOwned(self.a, &self.jump_pane, pane_id);
@@ -3831,18 +3838,21 @@ pub const App = struct {
         if (list != .array) return;
         for (list.array.items) |item| {
             if (!std.mem.eql(u8, json.str(item, "pane") orelse continue, want_pane)) continue;
-            const stashed = if (json.get(item, "stashed")) |x| x == .bool and x.bool else false;
-            const popup = std.mem.eql(u8, json.str(item, "layer") orelse "", "popup");
-            if (stashed or
-                popup) return self.say(
-                "{s} needs attention but is {s}",
-                .{ want_pane, if (stashed) "stashed" else "a popup" },
-            );
+            // Minimized since it was picked.
+            if (json.flag(item, "stashed")) return minimized.restore(self, want_pane);
+            if (std.mem.eql(u8, json.str(item, "layer") orelse "", "popup"))
+                return self.say("{s} needs attention but is a popup", .{want_pane});
             const sid = json.str(item, "session") orelse return;
             const wid = json.str(item, "workspace") orelse return;
-            const pane_owned = try self.a.dupe(u8, want_pane);
-            errdefer self.a.free(pane_owned);
-            const want: WantFocus = .{ .pane = pane_owned, .workspace = try self.a.dupe(u8, wid) };
+            return self.goToWorkspacePane(want_pane, wid, sid);
+        }
+    }
+
+    /// Show workspace `wid` of session `sid` here and focus its pane `id`
+    /// once the workspace holds it.
+    pub fn goToWorkspacePane(self: *App, id: []const u8, wid: []const u8, sid: []const u8) !void {
+        const want: WantFocus = try .init(self.a, id, wid);
+        if (!std.mem.eql(u8, sid, self.target.session)) {
             self.switchSession(sid) catch |err| {
                 want.deinit(self.a);
                 return err;
@@ -3851,6 +3861,9 @@ pub const App = struct {
             self.switch_focus = want;
             return;
         }
+        self.dropWantFocus();
+        self.want_focus = want;
+        return self.applyWantFocus();
     }
 
     /// The confirm pane `id`'s tags ask for before a key closes it.
@@ -4026,6 +4039,8 @@ pub const App = struct {
                 try self.request(v.wire(), .{ .workspace = w.id });
             },
             .toggle_pane_float => try float_place.togglePaneFloat(self),
+            .minimize_pane => try minimized.minimize(self),
+            .restore_pane => try minimized.restoreLast(self),
             .pane_flip => {
                 const p = self.focus orelse return self.say("no pane to flip", .{});
                 try self.request(v.wire(), .{ .pane = p });
@@ -5994,6 +6009,21 @@ pub const App = struct {
         return .{ .glyph = m.glyph, .style = m.style };
     }
 
+    /// The state mark of a pane this screen has no stream of, from what the
+    /// server says of it.
+    pub fn markOf(self: *const App, id: []const u8) edges.Mark {
+        const m = self.chrome.statusMark(self.serverStatus(id));
+        return .{ .glyph = m.glyph, .style = m.style };
+    }
+
+    fn serverStatus(self: *const App, id: []const u8) term.theme.Status {
+        return switch (self.level(id)) {
+            .info => .info,
+            .warn, .urgent => .warn,
+            .none => self.reportedStatus(id),
+        };
+    }
+
     /// The first `mark` tag of a workspace's panes (tiled, then floats), for
     /// its top-line entry when no pane there has attention.
     pub fn workspaceMark(self: *const App, w: *const Workspace) ?edges.Mark {
@@ -6019,11 +6049,7 @@ pub const App = struct {
             .code => |c| return if (c == 0) .ok else .danger,
             .signal => return .danger,
         };
-        return switch (self.level(p.stream.pane)) {
-            .info => .info,
-            .warn, .urgent => .warn,
-            .none => self.reportedStatus(p.stream.pane),
-        };
+        return self.serverStatus(p.stream.pane);
     }
 
     /// Whether the pane shows `▲`: it has not exited, and its attention is
@@ -6480,9 +6506,12 @@ pub const App = struct {
 
     pub fn attentionCount(self: *const App) usize {
         var count: usize = 0;
-        for (self.shared.panes.items) |info| if (info.level != .none and self.shows(info.id)) {
-            count += 1;
-        };
+        for (self.shared.panes.items) |info| {
+            if (info.level == .none) continue;
+            // A minimized pane counts with its workspace's session.
+            const here = if (info.stash) |x| self.workspace(x.workspace) != null else false;
+            if (here or self.shows(info.id)) count += 1;
+        }
         return count;
     }
 
@@ -6629,6 +6658,12 @@ fn replaceTicket(a: std.mem.Allocator, v: Value, ticket: []const u8) !Value {
 pub const WantFocus = struct {
     pane: []u8,
     workspace: []u8,
+
+    fn init(a: std.mem.Allocator, pane_id: []const u8, workspace_id: []const u8) !WantFocus {
+        const pane_owned = try a.dupe(u8, pane_id);
+        errdefer a.free(pane_owned);
+        return .{ .pane = pane_owned, .workspace = try a.dupe(u8, workspace_id) };
+    }
 
     fn deinit(self: WantFocus, a: std.mem.Allocator) void {
         a.free(self.pane);

@@ -388,6 +388,11 @@ pub const Verb = enum {
     open_terminal,
     /// `pane.flip`: the focused pane's split between side by side and stacked.
     pane_flip,
+    /// `pane.stash`: the focused tile or float leaves the workspace and runs on.
+    minimize_pane,
+    /// `pane.show`: the pane of the workspace minimized last, or
+    /// `args.pane`, back in its place with the focus.
+    restore_pane,
 
     pub fn wire(self: Verb) []const u8 {
         return switch (self) {
@@ -409,6 +414,8 @@ pub const Verb = enum {
             .workspace_here => "screen.show",
             .open_terminal => "pane.open",
             .pane_flip => "pane.flip",
+            .minimize_pane => "pane.stash",
+            .restore_pane => "pane.show",
         };
     }
 
@@ -722,6 +729,7 @@ pub const Section = enum {
                 => .panes,
                 .resize_narrower_5, .resize_wider_5, .resize_taller_5, .resize_shorter_5 => .panes,
                 .toggle_pane_float, .new_float, .open_terminal => .panes,
+                .minimize_pane, .restore_pane => .panes,
                 .new_workspace, .close_workspace => .go,
                 .pane_to_workspace, .workspace_here => .move,
             },
@@ -814,6 +822,8 @@ pub const builtin_json =
     \\    "mod+\\": { "do": "split-right", "label": "split right" },
     \\    "mod+-": { "do": "split-down", "label": "split down" },
     \\    "mod+z": { "do": "zoom", "label": "zoom" },
+    \\    "mod+m": { "do": "minimize-pane", "label": "minimize" },
+    \\    "mod+M": { "do": "restore-pane", "label": "restore minimized" },
     \\    "mod+v": { "do": "toggle-pane-float", "label": "float or tile" },
     \\    "mod+V": { "do": "toggle-floats", "label": "show or hide floats" },
     \\    "mod+o": { "do": "focus-float", "label": "next float" },
@@ -2720,6 +2730,7 @@ test "the built-in binds parse, with known actions and no clash" {
             "toggle-pane-float",
         },
         .{ "alt+z", "zoom" },               .{ "alt+n", "pane.popup" },
+        .{ "alt+m", "minimize-pane" },      .{ "alt+M", "restore-pane" },
         .{
             "alt+<",
             "pane-to-prev-screen",

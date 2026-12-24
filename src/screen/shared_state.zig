@@ -130,6 +130,9 @@ pub const Program = enum { none, idle, working, done, failed, blocked };
 pub const Command = enum { none, ok, failed };
 
 pub const PaneInfo = struct {
+    /// `order` grows with every stash of the server.
+    pub const Stash = struct { workspace: []u8, order: i64 };
+
     id: []u8,
     session: []u8,
     tags: Tags = .{},
@@ -152,6 +155,8 @@ pub const PaneInfo = struct {
     /// Stashed or a popup: no workspace of its session shows it to a
     /// screen switching there, so cross-session `focus-attention` skips it.
     hidden: bool = false,
+    /// Set while the pane is stashed (minimized).
+    stash: ?Stash = null,
     /// The keys its app named with `keys.hint`, owned by `hints_arena`.
     hints: []const keys.AppHint = &.{},
     hints_arena: ?*std.heap.ArenaAllocator = null,
@@ -161,6 +166,7 @@ pub const PaneInfo = struct {
 
     fn deinit(self: *PaneInfo, a: std.mem.Allocator) void {
         self.dropHints(a);
+        if (self.stash) |x| a.free(x.workspace);
         a.free(self.id);
         if (self.argv0) |x| a.free(x);
         if (self.process) |x| a.free(x);
@@ -411,12 +417,55 @@ pub const State = struct {
     pub fn layerChanged(self: *State, kind: []const u8, data: Value) !void {
         const id = json.str(data, "pane") orelse return error.BadEvent;
         const p = self.pane(id) orelse return;
-        p.hidden = if (eq(u8, kind, "pane.stashed"))
+        const stashed = eq(u8, kind, "pane.stashed");
+        p.hidden = if (stashed)
             true
         else if (eq(u8, kind, "pane.shown"))
             false
         else
             hiddenIn(data);
+        try self.setStash(p, stashed, data);
+    }
+
+    /// Keeps where and when `p` was stashed, from `v`; `stashed` false
+    /// forgets it.
+    fn setStash(self: *State, p: *PaneInfo, stashed: bool, v: Value) !void {
+        const next: ?PaneInfo.Stash = if (stashed) .{
+            .workspace = try self.a.dupe(u8, json.str(v, "workspace") orelse ""),
+            .order = json.int(v, "stash_order") orelse 0,
+        } else null;
+        if (p.stash) |old| self.a.free(old.workspace);
+        p.stash = next;
+    }
+
+    /// The stashed panes of `workspace`, the first stashed first.
+    pub fn stashedIn(
+        self: *const State,
+        a: std.mem.Allocator,
+        workspace: []const u8,
+    ) ![]const *const PaneInfo {
+        var out: std.ArrayList(*const PaneInfo) = .empty;
+        errdefer out.deinit(a);
+        for (self.panes.items) |*p| if (p.stash) |x| if (eq(u8, x.workspace, workspace))
+            try out.append(a, p);
+        std.mem.sort(*const PaneInfo, out.items, {}, struct {
+            fn before(_: void, x: *const PaneInfo, y: *const PaneInfo) bool {
+                return x.stash.?.order < y.stash.?.order;
+            }
+        }.before);
+        return out.toOwnedSlice(a);
+    }
+
+    /// The pane of `workspace` stashed last.
+    pub fn lastStashed(self: *const State, workspace: []const u8) ?[]const u8 {
+        var last: ?*const PaneInfo = null;
+        for (self.panes.items) |*p| {
+            const x = p.stash orelse continue;
+            if (!eq(u8, x.workspace, workspace)) continue;
+            if (last) |l| if (l.stash.?.order >= x.order) continue;
+            last = p;
+        }
+        return if (last) |p| p.id else null;
     }
 
     /// A `pane` snapshot entity's content.
@@ -443,6 +492,7 @@ pub const State = struct {
         p.title_current = current;
         if (tags) |*t| std.mem.swap(Tags, &p.tags, t);
         p.hidden = hiddenIn(v);
+        try self.setStash(p, json.flag(v, "stashed"), v);
         try self.setAttention(p, level, reason);
     }
 
@@ -547,6 +597,7 @@ pub const State = struct {
         try self.setArgv0(p, data);
         if (tags) |*t| std.mem.swap(Tags, &p.tags, t);
         p.hidden = hiddenIn(data);
+        try self.setStash(p, json.flag(data, "stashed"), data);
     }
 
     /// `keys.hints_changed`, or a `key_hints` snapshot entity: the keys the

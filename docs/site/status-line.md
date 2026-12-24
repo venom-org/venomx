@@ -54,17 +54,31 @@ step down:
 - **Workspaces.** The workspace list on a lighter ground (`ash`), closed by
   a quieter `◤` in that colour.
 - **Panes.** The panes of the workspace on the line's own ground, the
-  focused one bold.
+  focused one bold, then its [minimized panes](#minimized-panes).
 
 Opening a popup changes nothing in the top line: popups never appear among
 the panes, and the line keeps showing the pane the popup took the focus
 from.
 
-When the line is too short, it gives way in this order: the panes fold to
+When the line is too short, it gives way in this order: the minimized panes
+fold to a count (`▁ 2`); the other panes fold to
 the focused pane and `+n`; then the clock goes; then, with `venomx.sessions`
-listed, the other sessions fold and become one count; then the panes go; then the workspace names are cut
+listed, the other sessions fold and become one count; then the panes go, the
+count of minimized ones last; then the workspace names are cut
 with `…`; last, the mode chip shrinks to one letter. The session block and
 every `▲` never drop.
+
+## Minimized panes
+
+A pane [minimized](layout.md#minimizing-a-pane) with `alt+m` stays in the line,
+after the open ones, in the order they were minimized: `▁`, its state mark
+(`○` idle, `◆` busy, `●` done, `✕` failed, `▲` needs you) and its name, dimmed.
+While it needs you it is in the warning colour, and its workspace has the `▲`.
+Click it to bring it back.
+
+On a short line they become one count, `▁ 2`, or `▁ 2 ▲` while one of them
+needs you. Click it for a list of them: type to filter, and `enter` or a click
+brings one back.
 
 ## Switching session from the top line
 
@@ -224,7 +238,7 @@ the pane area (all of it under 100 columns); confirms and the rename and new-ses
 | `venomx.mode` | The key state when it is not the root map: `LEADER` while keys are pending, `RESIZE`, `LOCKED`, `NORMAL`, `COPY` or another kept-open map's name, in the session zone when `venomx.session` is on the same side. At the root map there is no chip |
 | `venomx.workspaces` | The workspace list, `1 shell  2 logs ▲`, on its own ground: the current one bold, `▲` on a workspace with a pane that needs you (the current one then filled). Click a workspace to show it on this screen, as its `mod+<n>` key does |
 | `venomx.sessions` | Off unless listed. Every session, only with more than one: `home · scratch ▲2 · on-call ✕1`, the current one bold, each with the glyph of its highest attention level and how many of its panes need you. Click a session to switch to it. While it is drawn, the session block leaves the other sessions' attention to it |
-| `venomx.panes` | The panes of the workspace, like a taskbar: each pane's border title, tiles then floats, the focused one bold; a float hidden on this screen is dimmed and marked `⊘`. Popups never show here. Click a pane to focus it. A glyph for the app in the pane starts the block ([app glyphs](#app-glyphs)). A title is shown whole when it fits; one too wide that looks like a shell prompt (`user@host:path`, or a bare path) is cut from the left, keeping the directory's end, and other titles are cut from the right. On a narrow line the panes fold to the focused one and `+n` first, then the clock and the other sessions give way, then the title is cut with `…`, then the panes go before the workspace names are cut. `"format": "{pane.label}"` shows `cwd › process` instead |
+| `venomx.panes` | The panes of the workspace, like a taskbar: each pane's border title, tiles then floats, the focused one bold; a float hidden on this screen is dimmed and marked `⊘`, and the [minimized panes](#minimized-panes) come last, marked `▁`; with `"panes": "focused"` they are left out. Popups never show here. Click a pane to focus it, or to bring it back. A glyph for the app in the pane starts the block ([app glyphs](#app-glyphs)). A title is shown whole when it fits; one too wide that looks like a shell prompt (`user@host:path`, or a bare path) is cut from the left, keeping the directory's end, and other titles are cut from the right. On a narrow line the minimized panes fold to a count, then the others fold to the focused one and `+n` first, then the clock and the other sessions give way, then the title is cut with `…`, then the panes go before the workspace names are cut. `"format": "{pane.label}"` shows `cwd › process` instead |
 | `venomx.pane` | Notes on the focused pane: watching only, an archive, its attention reason |
 | `venomx.message` | Messages from this screen, such as a binding that failed |
 | `venomx.notify` | The worst level's glyph and the unread count, in that level's colour (`✕ 3` when one is an error or critical, `◆ 3` when the worst is info); `◌ dnd 3` (muted) while do-not-disturb is on; hidden at zero with it off. A click opens the notification centre |

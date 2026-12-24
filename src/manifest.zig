@@ -2067,6 +2067,14 @@ const stashed_error: s.ErrorDecl = .{
     .summary = "The pane is stashed; show it first",
 };
 
+/// Grows with every stash of the server, so every screen lists the stashed
+/// panes in one order.
+const stash_order: s.Field = .{
+    .name = "stash_order",
+    .summary = "When the pane was stashed, among all stashes: the highest was stashed last",
+    .type = int,
+};
+
 const stash_result = obj(&.{ pane, workspace, field("stashed", boolean, true) });
 
 const stash_errors = [_]s.ErrorDecl{
@@ -4721,6 +4729,7 @@ pub const events = blk: {
                 field("info", int, false),
                 field("stashed", boolean, false),
                 field("ticket", str, false),
+                stash_order,
                 field("count", int, false),
                 field("scope", str, false),
                 field("anchor", str, false),
@@ -4974,6 +4983,7 @@ const base_events = blk: {
             field("tags", tag_map, false),
             field("argv0", argv0_type, false),
             field("stashed", boolean, false),
+            stash_order,
         };
     } else if (@import("std").mem.eql(u8, e.name, "command.started") and
         !hasField(e.fields, "cmdline"))
@@ -5267,7 +5277,7 @@ pub const catalog = base_events ++ [_]proto.events.catalog.Entry{
     .{
         .name = "pane.stashed",
         .resource_kind = "pane",
-        .fields = &.{ pane, workspace, field("layer", layer_type, false) },
+        .fields = &.{ pane, workspace, field("layer", layer_type, false), stash_order },
     },
     .{
         .name = "pane.shown",
