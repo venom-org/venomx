@@ -10,6 +10,8 @@ screen. Each session has two slots, left and right, and a drawer stays put
 while you switch workspaces: a shell for quick commands, a file tree, a git
 tool or an agent's log, kept one key away on every workspace.
 
+![A left drawer pushing the tiles aside](img/drawer.png)
+
 ## Opening and closing
 
 | Key | Does |

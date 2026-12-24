@@ -12,6 +12,8 @@ screen, it closes it. To start an app, use the [launchpad](launchpad.md)
 It is `venomx palette`, a small program in the venomx binary that uses only
 public verbs, so you can bind the key to another one instead.
 
+![The command palette over a workspace, with an action picked and its key and name at the right](img/palette.png)
+
 ## What it lists
 
 With nothing typed:

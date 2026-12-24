@@ -13,6 +13,8 @@ tool, and both see the same state.
 
 Status: alpha. Interfaces may still change.
 
+![A venomx workspace: tiled panes with gaps, the focused one framed in orange](img/workspace.png)
+
 ## Roles
 
 | Role | What it is | Guide |
@@ -23,10 +25,11 @@ Status: alpha. Interfaces may still change.
 | **desktop** | A trusted program that arranges apps: sessions, layouts, drawers, keys, rules. It uses the same public verbs as every other client. | [Build a desktop](desktops.md) |
 
 You need no desktop: venomx alone is a full tiling environment. From one
-config file you get auto-tiling, numbered workspaces, floats and stashed
+config file you get [auto-tiling](layout.md), numbered workspaces, floats and stashed
 panes, several terminals as the screens of one session, direct `alt` keys
 with a menu that lists them, [rules](configuration.md#placement-rules) that
-decide how an app opens, [autostart](configuration.md#autostart), an
+decide how an app opens, [autostart](configuration.md#autostart), a
+[command palette](palette.md) that goes to anything and runs anything, a
 [launchpad](launchpad.md), [notifications](notifications.md) and
 [themes](themes.md). A desktop only adds to that, and venomx has no desktop
 code of its own to replace.
@@ -35,7 +38,7 @@ code of its own to replace.
 
 | Thing | What it is |
 |---|---|
-| **server** | Owns the PTYs and processes and the terminal state of every pane. Listens on a Unix socket, `$XDG_RUNTIME_DIR/venomx/venomx.sock`. |
+| **server** | Owns the PTYs and processes and the terminal state of every pane. Listens on a Unix socket, `$XDG_RUNTIME_DIR/venomx/venomx.sock`. Named servers run [side by side](daemon.md#several-servers). |
 | **session** | A named set of workspaces (`s0`, `s1`, ...). The screens that show one session are one multi-screen setup; the session outlives them. |
 | **workspace** | A tree of tiled panes (`w0`, ...) with a stable number in its session, plus a layer of floating panes. A screen shows one workspace at a time and, unless `screens.same_workspace` mirrors it, a workspace is on one screen at a time. |
 | **pane** | One program on one PTY (`p0`, ...), with its scrollback. An exited pane keeps its last output and exit status until it is removed. |

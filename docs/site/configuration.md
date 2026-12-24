@@ -137,56 +137,10 @@ any built-in (Catppuccin, Tokyo Night, gruvbox and Rosé Pine among them) or
 one of your own theme files in `~/.config/venomx/themes/`. See
 [Themes](themes.md).
 
-**`layout`** sets the empty space around the tiles and how their frames are
-drawn: `{ "frames": "thin", "gaps": { "enabled": true,
-"inner": { "rows": 1, "cols": 2 }, "outer": { "rows": 1, "cols": 2 } } }`. Every tile is a framed box. `inner` is the gap between two neighbouring frames
-(`rows` between tiles stacked on each other, `cols` between tiles side by
-side) and `outer` is the gap between the frames and the edges of the
-workspace area. Each value is a whole number of cells from 0 to 16; a cell
-is about twice as tall as wide, so 1 row by 2 columns looks even. With an
-inner gap of 0 on an axis, two neighbouring frames share one line. A pane's
-size is the inside of its frame, so the gaps and the frame lines cost the
-programs in the panes columns and rows: the defaults take 3 columns off
-every side-by-side split and 2 rows off every stacked one, and 6 columns and
-3 rows off the workspace. A change applies at once and resizes the panes.
-
-`"enabled": false` turns all the gaps off, on every screen, and keeps the
-sizes for when you turn them on again. Tiles then have no frames, as in tmux
-with pane titles on top: panes lie edge to edge and fill the workspace under
-one title row, a single line parts neighbours, and nothing is drawn at the
-screen's edges. A pane's title is on the line above it. That is the same at
-any width, and `frames` does not apply. `g` in [resize mode](keys.md#resize-mode) switches it,
-as does `toggle-gaps` at the command prompt or on a key of your own
-(`"mod+g": "toggle-gaps"` in `keys.root`); it is written to your config file,
-so it survives a restart.
-
-While the gaps are on, a screen narrower than 100 columns folds both to 0,
-whatever their sizes: neighbouring frames share their lines, drawn with junctions
-(`┬ ┴ ├ ┤ ┼`, heavy where the focused frame runs), the outer frame sits at
-the edge of the screen, and the status line and key line span its full width.
-Folding is per screen: another, wider screen on the same workspace keeps its
-gaps, and the panes keep the same split ratios. Floats, popups and toasts keep
-their margin. On the Linux console and in a non-UTF-8 locale the lines are
-ASCII (`+`, `-`, `|`). `pane resize` counts the configured gaps between the
-panes it moves, folded or not (none while they are off). The settings popup shows these values under *appearance*.
-
-`frames` is `"thin"` (the default) or `"lines"`. A thin frame is a fine
-line on the outer edge of its cells (`▔` on top, `▁` below, `▏` and `▕` at
-the sides, with the corners `🭽 🭾 🭼 🭿`), so the space around a frame looks
-as wide as its gap: a gap of one row looks like one row, not one and a half.
-The frame's cells, the title among them, are on the pane's ground. The
-focused frame is in the signal colour; a thin line has no heavy weight. The
-corners come from Unicode's Symbols for Legacy Computing, which most current
-terminals draw themselves (ghostty, kitty, WezTerm, foot, iTerm2); if yours
-shows boxes, use `"lines"`. `"lines"` draws box-drawing lines through the
-middle of the cells, heavy on the focused frame. Frames that share a line
-(an inner gap of 0, or a narrow screen that folds the gaps) are always drawn
-with lines, and so is the ASCII fallback. A change applies at once.
-
-With the mouse, a left drag on the gap between two tiles moves the divider
-of that split, as the resize keys do; with an inner gap of 0, or the gaps
-off, the line between the two tiles is the grip. The frame lines belong to the tiles, and
-a float, popup or drawer over a gap takes the click.
+**`layout`** sets the empty space around the tiles (`gaps`: `enabled`, `inner`
+and `outer`, each with `rows` and `cols`) and how their frames are drawn
+(`frames`: `"thin"`, the default, or `"lines"`). A change applies at once and
+resizes the panes. See [Panes and layout](layout.md#gaps).
 
 **`keys`** holds `mod`, the leader, the menu delay and your key maps. See
 [Keys](#keys) below.

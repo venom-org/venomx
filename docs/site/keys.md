@@ -299,6 +299,33 @@ a value with spaces goes in double quotes, and arrays and objects are JSON:
 `:pane.split --axis cols --argv ["htop"]`. `enter` runs the line, `esc`
 cancels, and `ctrl+p` / `ctrl+n` step through the lines you ran before.
 
+### Actions without a default key
+
+These have no key until you bind one. They also run from the
+[command palette](palette.md) (all but the last six) and at the prompt:
+
+| Action | What it does |
+|---|---|
+| `focus-next` / `focus-prev` | Focus the next / previous pane |
+| `workspace-next` / `workspace-prev` | Go to the next / previous workspace |
+| `session-next` / `session-prev` | Go to the next / previous session, with every screen of this one |
+| `session-next-here` / `session-prev-here` | The same for this screen only |
+| `scroll-prev-command` / `scroll-next-command` | Scroll to the previous / next prompt (needs [shell integration](getting-started.md#shell-integration)) |
+| `scroll-bottom` | Scroll back to the bottom |
+| `clear-selection` | Clear this screen's selection |
+| `notify-open` / `notify-dismiss` | Open / dismiss the newest toast |
+| `scroll-line-up` / `scroll-line-down` | Scroll a line |
+| `notify-act-1` to `notify-act-4` | Run an action of the newest toast |
+| `dismiss-popup` | Close the focused popup |
+| `send-leader` | Send the leader key to the pane |
+| `focus --when`, `stash-toggle --when` | Find panes by their tags (below) |
+| `toggle-segment` | Hide or show a status line segment |
+
+The resize mode keys have action names too, such as `even-out` (`=`),
+`pane-flip` (`f`) and `toggle-gaps` (`g`).
+
+### Actions by tag
+
 Two actions find panes by [tags](configuration.md) instead of position, in a
 bind (`{"do": "stash-toggle", "args": {"when": {"app": "tasks"}}}`) or at
 the prompt:
@@ -411,7 +438,7 @@ shows on its border.
 | `H L J K` | The same by five cells |
 | `=` | Every split of the workspace even |
 | `f` | `pane-flip`: turn the focused pane's split between side by side and stacked |
-| `g` | `toggle-gaps`: turn the [gaps](configuration.md) between and around the tiles off or on, on every screen |
+| `g` | `toggle-gaps`: turn the [gaps](layout.md#gaps) between and around the tiles off or on, on every screen |
 | `tab` | Next pane |
 
 The `root` keys still work in resize mode.
