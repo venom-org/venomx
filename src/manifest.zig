@@ -2031,7 +2031,7 @@ const pane_open: s.Verb = .{
         },
         .{
             .name = "stashed",
-            .summary = "Start the pane stashed (hidden, running) where it would have opened; " ++
+            .summary = "Start the pane minimized (stashed: hidden, running) where it would have opened; " ++
                 "pane.show shows it. Default: the first matching config rule's stashed, else false",
             .type = boolean,
         },
@@ -2417,8 +2417,8 @@ const apply_verbs = [_]s.Verb{
 const stash_verbs = [_]s.Verb{
     .{
         .name = "pane.stash",
-        .summary = "Hide a tiled or floating pane from its workspace for every screen; its " ++
-            "process keeps running at its PTY size and its attention still counts. A tiled pane " ++
+        .summary = "Minimize a tiled or floating pane: hide it from its workspace " ++
+            "for every screen; its process keeps running at its PTY size and its attention still counts. A tiled pane " ++
             "remembers its slot for pane.show, a float its geometry. Popups don't stash. " ++
             "Stashing a stashed pane changes nothing.",
         .params = &.{pane},
@@ -2428,7 +2428,7 @@ const stash_verbs = [_]s.Verb{
     },
     .{
         .name = "pane.show",
-        .summary = "Put a stashed pane back in its old slot, or split the workspace's largest " ++
+        .summary = "Restore a stashed (minimized) pane to its old slot, or split the workspace's largest " ++
             "tiled pane when that slot is gone; a stashed float shows as a float with its " ++
             "geometry, above the others. Showing a shown pane changes nothing.",
         .params = &.{pane},

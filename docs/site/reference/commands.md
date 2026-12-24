@@ -1511,7 +1511,7 @@ Start an app and let the server place it, running argv directly (no shell) like 
 | `--rules-first` | boolean | no |  | A matching config rule's workspace or screen beats the pane param, and its on\_exit beats the on\_exit param |
 | `--layer` | string (one of: tile, float) | no |  | tile (default) or float; default float when float is given |
 | `--float` | string | no |  | Float preset \<namespace\>.\<name\> for layer float; unknown presets fall back to floats.default |
-| `--stashed` | boolean | no |  | Start the pane stashed (hidden, running) where it would have opened; pane.show shows it. Default: the first matching config rule's stashed, else false |
+| `--stashed` | boolean | no |  | Start the pane minimized (stashed: hidden, running) where it would have opened; pane.show shows it. Default: the first matching config rule's stashed, else false |
 | `--restore` | string (one of: archive, relaunch) | no |  | What restoring a checkpoint does with this pane: archive (default) shows it as an exited archive; relaunch starts argv again with its tags and the env variables named in restore\_env or recovery.env\_keep, in the directory its program last reported (else the cwd it started in) (argv, cwd and those values are written to the checkpoint) |
 | `--restore-env` | array of string | no |  | With restore=relaunch: names of env variables whose values (from env) are written to the checkpoint and set again on relaunch, on top of recovery.env\_keep. At most 64; names follow env syntax; VENOMX\_\*, \*\_TOKEN and \*\_PRINCIPAL are refused |
 | `--tags` | array of object { key: string (required), value: string (required) } | no |  | Pane tags as \[{key,value}\]; the server adds the read-only owner tag (the creator's namespace) and, when none is given, an app tag: the basename of argv\[0\] without a leading -, at most 128 bytes |
@@ -1863,7 +1863,7 @@ Result: object { pane: string (required), restore: string (one of: archive, rela
 
 ### `venomx pane show`
 
-Put a stashed pane back in its old slot, or split the workspace's largest tiled pane when that slot is gone; a stashed float shows as a float with its geometry, above the others. Showing a shown pane changes nothing.
+Restore a stashed (minimized) pane to its old slot, or split the workspace's largest tiled pane when that slot is gone; a stashed float shows as a float with its geometry, above the others. Showing a shown pane changes nothing.
 
 - Wire name: `pane.show`
 - MCP tool: `pane_dshow`
@@ -1946,7 +1946,7 @@ Result: object { pane: string (required), workspace: string, session: string, pr
 
 ### `venomx pane stash`
 
-Hide a tiled or floating pane from its workspace for every screen; its process keeps running at its PTY size and its attention still counts. A tiled pane remembers its slot for pane.show, a float its geometry. Popups don't stash. Stashing a stashed pane changes nothing.
+Minimize a tiled or floating pane: hide it from its workspace for every screen; its process keeps running at its PTY size and its attention still counts. A tiled pane remembers its slot for pane.show, a float its geometry. Popups don't stash. Stashing a stashed pane changes nothing.
 
 - Wire name: `pane.stash`
 - MCP tool: `pane_dstash`

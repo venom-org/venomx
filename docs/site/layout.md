@@ -148,9 +148,11 @@ while it needs you. To bring it back where it was, with the focus on it:
 
 Popups and drawers do not minimize: they have their own keys to hide them.
 
-From the CLI, and in the API, a minimized pane is **stashed**:
+From the CLI, and in the API, a minimized pane is **stashed**. `pane open` can
+start one that way:
 
 ```sh
+venomx pane open --stashed=true --argv '["make"]'
 venomx pane stash --pane p2
 venomx pane show --pane p2
 ```
