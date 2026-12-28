@@ -283,6 +283,34 @@ test "a cell size change reaches every client at its place in the output" {
     try expectEqual(c1.pane_cell, c3.pane_cell);
 }
 
+test "a font zoom that outruns the snapshots it asks for ends at the last cell size" {
+    var server = imageServer();
+    defer server.deinit();
+    const p = try server.createPane(size);
+    var w = try Wire.init(max_frame);
+    defer w.deinit(&server);
+    var c = try client(1, 100);
+    defer c.deinit();
+    try c.attach(null);
+    try w.send(&server, &c);
+    try w.settle(&server, &.{&c});
+
+    // Seven steps at a key repeat of 30 a second, then time to settle.
+    var now: i64 = 0;
+    for (1..8) |i| {
+        const width: u16 = @intCast(10 + i);
+        try c.setCell(.{ .width = width, .height = 2 * width });
+        try w.send(&server, &c);
+        const until = now + if (i < 7) @as(i64, 33) else 1000;
+        while (now < until) : (now += 1) {
+            while (try w.stepAt(&server, &.{&c}, now)) {}
+        }
+    }
+    try expectEqual(pane_stream.Phase.live, c.phase);
+    try expect(!c.discarding);
+    try expectEqual(Vt.CellSize{ .width = 17, .height = 34 }, p.vt.cellSize());
+}
+
 test "a client that reads nothing costs one snapshot and one frame" {
     var counting: std.testing.FailingAllocator = .init(a, .{});
     var server = Server.init(counting.allocator(), "venomx/test");

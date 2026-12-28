@@ -54,7 +54,17 @@ pub const Wire = struct {
 
     /// One server pump; delivers its frames. Returns false when idle.
     pub fn step(self: *Wire, server: *Server, clients: []const *PaneStream) !bool {
-        try server.pump(0);
+        return self.stepAt(server, clients, 0);
+    }
+
+    /// `step` at the time `now`, in milliseconds.
+    pub fn stepAt(
+        self: *Wire,
+        server: *Server,
+        clients: []const *PaneStream,
+        now: i64,
+    ) !bool {
+        try server.pump(now);
         const out = self.conn.output.items;
         if (out.len == 0) return false;
         var at: usize = 0;
