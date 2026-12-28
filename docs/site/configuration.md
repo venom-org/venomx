@@ -189,6 +189,14 @@ your terminal's clipboard: `write` (default `true`) and `max_bytes` (default
 100000; a larger write is dropped). Only a pane some screen shows copies, through
 one screen. A pane can never read your clipboard.
 
+**`images`** decides whether panes keep the images their programs send with
+the kitty graphics protocol: `show` (default `true`) and `max_bytes` (default
+67108864, from 1048576 to 536870912), the image memory of one pane, in bytes
+of uncompressed pixels. The oldest images go first, and the alternate screen
+has as much again. A program that asks whether images work hears yes only once
+a screen whose terminal can show them (kitty, Ghostty) has attached. Turning
+`show` off deletes the images of open panes.
+
 **`daemon`** holds `startup` (`"explicit"` or `"on-demand"`),
 `interactive_start` (whether `venomx` and `venomx new` may start a server)
 and `startup_timeout_ms`. These apply only when the server restarts. See

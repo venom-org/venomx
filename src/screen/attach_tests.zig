@@ -871,7 +871,7 @@ test "a pane that changes OSC 11 leaves the host theme's color after detach" {
 
     // The replies, read later, still give the color from before the change,
     // and a key typed around them is all the pane gets.
-    var typed: [256]u8 = undefined;
+    var typed: [1024]u8 = undefined;
     var n = probe.feed("a", &typed, 1);
     n += probe.feed(host.replies.items, typed[n..], 1);
     n += probe.feed("b", typed[n..], 1);

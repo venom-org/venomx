@@ -12,6 +12,7 @@ pub const float_geometry = @import("float_geometry.zig");
 pub const fuzzy = @import("fuzzy.zig");
 pub const geometry = @import("geometry.zig");
 pub const glyphs = @import("glyphs.zig");
+pub const images = @import("images.zig");
 pub const keys = @import("keys.zig");
 pub const layout = @import("layout.zig");
 pub const manager_marker = @import("manager_marker.zig");
@@ -41,6 +42,7 @@ test {
     _ = @import("fuzzy.zig");
     _ = @import("geometry.zig");
     _ = @import("glyphs.zig");
+    _ = @import("images.zig");
     _ = @import("keys.zig");
     _ = @import("layout.zig");
     _ = @import("manager_marker.zig");

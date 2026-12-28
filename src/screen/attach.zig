@@ -1527,6 +1527,7 @@ fn loop(
                     ctx.environ_map,
                 ),
             );
+            app.host_images = probe.snapshot.showsImages();
             app.setHostScheme(probe.snapshot.hostScheme());
             // The probe took in a scheme switch: its colours may predate it.
             if (probe.switched) app.hostSchemeSwitched();
@@ -1548,6 +1549,7 @@ fn loop(
             try drain(link, app);
             return .{ .status = 0 };
         }
+        try app.syncImages();
         try app.recoverBackfill();
         try drain(link, app);
         if (app.quit) |reason| {

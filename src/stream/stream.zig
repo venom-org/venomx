@@ -391,6 +391,8 @@ const Marker = struct {
 /// never observed; EXIT then carries neither exit_code nor signal.
 pub const Exit = union(enum) { code: u8, signal: []const u8, unknown };
 
+pub const Images = struct { bytes: u64, replies: bool };
+
 pub const Pane = struct {
     allocator: std.mem.Allocator,
     id: []u8,
@@ -428,6 +430,8 @@ pub const Pane = struct {
     /// against.
     scheme_known: ?Vt.ColorScheme = null,
     terminfo_buf: [128]u8 = undefined,
+    /// What `setImages` last gave the `Vt`; null for a `Vt` it has not seen.
+    images: ?Images = null,
     observers: Vt.Callbacks = .{},
     /// The pane's program rang a BEL since the product's last tick.
     /// An observation: it never carries approval or identity.
@@ -505,6 +509,16 @@ pub const Pane = struct {
         @memcpy(self.terminfo_buf[0..n.len], n);
         self.replies.terminfo_name = self.terminfo_buf[0..n.len];
         try self.vt.setReplies(self.replies);
+    }
+
+    /// Bytes of image pixels the pane stores for each terminal screen (zero:
+    /// none, and the ones it has go), and whether its program gets answers to
+    /// its graphics commands.
+    pub fn setImages(self: *Pane, images: Images) !void {
+        if (std.meta.eql(self.images, @as(?Images, images))) return;
+        try self.vt.setImageLimit(images.bytes);
+        self.vt.setImageReplies(images.replies);
+        self.images = images;
     }
 
     pub fn destroy(self: *Pane) void {

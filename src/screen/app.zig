@@ -21,6 +21,7 @@ const sessions_seg = @import("sessions_segment.zig");
 const keys = @import("../core/root.zig").keys;
 const attach_keys = @import("app_keys.zig");
 const surface_keys = @import("../core/root.zig").surface_keys;
+const Images = @import("../core/root.zig").images.Config;
 const float_geometry = @import("../core/root.zig").float_geometry;
 const Value = std.json.Value;
 const json = @import("proto").json;
@@ -290,7 +291,7 @@ pub const Reply = union(enum) {
     /// `screen.list` for a screen move (`screenMove`).
     screens: Local,
 
-    pub const Config = enum { status, attention, attach, screens, launchpad, layout };
+    pub const Config = enum { status, attention, attach, screens, launchpad, layout, images };
     pub const Cycle = struct { forward: bool, here: bool };
 };
 
@@ -902,6 +903,11 @@ pub const App = struct {
     /// The host terminal's own colours, as its answers to the probe gave
     /// them; null until then, and when it gave none.
     host_colors: ?pane_stream.Colors = null,
+    /// The host terminal can show images, if it also shows 24-bit color, as
+    /// its answers to the probe said.
+    host_images: bool = false,
+    /// The `images` settings, for the panes this screen shows.
+    images: Images = .{},
 
     // Key handling lives in `app_keys.zig`.
     pub const applyKeys = attach_keys.applyKeys;
@@ -1156,6 +1162,8 @@ pub const App = struct {
         errdefer view.stream.deinit();
         view.stream.cell = hostCell(self.mouse_geometry);
         view.stream.colors = self.paintedColors();
+        view.stream.images = self.drawsImages();
+        view.stream.image_bytes = self.images.limit();
         self.next_stream += 2;
         // ATTACH waits for place(): a claiming attach sets the shared size.
         try self.panes.insert(self.a, at, view);
@@ -1757,6 +1765,53 @@ pub const App = struct {
         self.dirty = true;
     }
 
+    /// The screen's `images` settings; an unreadable reply keeps them.
+    fn applyImagesConfig(self: *App, content: []const u8) !void {
+        const parsed = std.json.parseFromSlice(Images, self.a, content, .{
+            .ignore_unknown_fields = true,
+        }) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => return,
+        };
+        defer parsed.deinit();
+        self.images = parsed.value;
+    }
+
+    /// Whether this screen shows its panes' images, which their programs are
+    /// told.
+    pub fn drawsImages(self: *const App) bool {
+        return self.images.show and self.host_images and self.chrome.mode == .truecolor;
+    }
+
+    /// Once per transport turn, before queued frames go out: every pane's
+    /// stream knows whether this screen shows images, and its emulator how
+    /// many to keep.
+    pub fn syncImages(self: *App) !void {
+        const on = self.drawsImages();
+        for (self.panes.items) |p| {
+            const stream = &p.stream;
+            // Sent once the stream is past its handshake, and on a change.
+            try stream.setImages(on);
+            // A client that only watches has no RESIZE to say it in, so it
+            // asks for a snapshot, which says it too.
+            if (!stream.writer and stream.images != stream.reported_images)
+                try stream.requestResync(.cell);
+            try self.syncImageLimit(stream);
+        }
+    }
+
+    fn syncImageLimit(self: *App, stream: *PaneStream) !void {
+        const limit = self.images.limit();
+        // The emulator of a snapshot on its way has the limit from before.
+        if (stream.image_bytes == limit or stream.decoder != null) return;
+        const more = limit > stream.image_bytes;
+        stream.image_bytes = limit;
+        const vt = stream.vt orelse return;
+        try vt.setImageLimit(limit);
+        // The server may hold images this one had no room for.
+        if (more) try stream.requestResync(.cell);
+    }
+
     /// The screen's `screens` settings; an unreadable reply keeps them.
     fn applyScreensConfig(self: *App, content: []const u8) !void {
         const parsed = std.json.parseFromSlice(
@@ -2235,6 +2290,8 @@ pub const App = struct {
                     return self.applyScreensConfig(json.str(ok, "content") orelse return);
                 if (section == .layout)
                     return self.applyLayoutConfig(json.str(ok, "content") orelse return);
+                if (section == .images)
+                    return self.applyImagesConfig(json.str(ok, "content") orelse return);
                 if (section == .launchpad) {
                     try self.app_glyphs.setEntries(json.str(ok, "content") orelse return);
                     self.dirty = true;

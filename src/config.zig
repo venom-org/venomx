@@ -39,6 +39,7 @@ pub const Config = struct {
     layout: layout.Config = .{},
     notify: notify.Config = .{},
     clipboard: @import("server/root.zig").clipboard.Config = .{},
+    images: @import("core/root.zig").images.Config = .{},
     autostart: autostart.Config = .{},
     launchpad: launchpad.Config = .{},
     rules: []const rules.Rule = &.{},
@@ -118,6 +119,7 @@ pub fn validate(config: Config) ?cfg.Validation {
     if (@import("notify/root.zig").on.failure(config.notify.on)) |key| return .{ .key = key };
     config.notify.check() catch return .{ .key = "notify" };
     config.clipboard.check() catch return .{ .key = "clipboard" };
+    config.images.check() catch return .{ .key = "images.max_bytes" };
     config.autostart.check() catch return .{ .key = "autostart.exec" };
     if (@import("server/root.zig").autostart_sessions.failure(
         config.autostart.sessions,

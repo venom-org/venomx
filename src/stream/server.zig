@@ -11,7 +11,14 @@ const Wake = @import("reader.zig").Wake;
 const Vt = @import("vt").Vt;
 const Value = std.json.Value;
 const Attachment = struct { conn: *proto.Connection, id: u32, stream: *s.Stream };
-const Peer = struct { conn: *proto.Connection, high: u32 = 0, turn: u32 = 0 };
+const Peer = struct {
+    conn: *proto.Connection,
+    high: u32 = 0,
+    turn: u32 = 0,
+    /// Whether the client draws images on its host terminal, as its latest
+    /// ATTACH, RESIZE or RESYNC said; null before the first ATTACH.
+    images: ?bool = null,
+};
 /// Open streams of one connection. A screen has one for each pane it shows.
 pub const max_streams = 256;
 /// The snapshots of one connection's streams, all but the largest, hold at
@@ -24,9 +31,11 @@ pub const Server = struct {
     allocator: std.mem.Allocator,
     source: []const u8,
     config: s.Config = .{},
-    /// Bytes of image pixels each new pane stores for each of its two
-    /// screens; zero turns images off.
+    /// Bytes of image pixels each pane stores for each of its two screens;
+    /// zero turns images off. A change reaches the panes at the next `pump`.
     image_bytes: u64 = 0,
+    /// Programs get answers to their graphics commands (`noteImages`).
+    images_shown: bool = false,
     max_streams: usize = max_streams,
     snapshot_budget: u64 = snapshot_budget,
     panes: std.ArrayList(*s.Pane) = .empty,
@@ -130,7 +139,7 @@ pub const Server = struct {
         self.next_pane = try std.math.add(u64, self.next_pane, 1);
         const p = try s.Pane.create(self.allocator, id, size, self.config);
         errdefer p.destroy();
-        try p.vt.setImageLimit(self.image_bytes);
+        try p.setImages(self.paneImages());
         try self.panes.append(self.allocator, p);
         return p;
     }
@@ -162,6 +171,32 @@ pub const Server = struct {
         return &self.peers.items[self.peers.items.len - 1];
     }
 
+    fn paneImages(self: *const Server) s.Images {
+        return .{ .bytes = self.image_bytes, .replies = self.images_shown };
+    }
+
+    /// `conn` draws images on its host terminal or does not. Programs in all
+    /// panes get answers while some client does, whichever panes it shows:
+    /// a program asks once, and may be on screen later. A client that only
+    /// watches counts too, as it draws the same images.
+    fn noteImages(self: *Server, conn: *proto.Connection, on: bool) !void {
+        (try self.peer(conn)).images = on;
+        self.updateImagesShown();
+    }
+
+    /// With no client attached, the one that left last decides.
+    fn updateImagesShown(self: *Server) void {
+        var attached = false;
+        for (self.peers.items) |p| if (p.images) |on| {
+            if (on) {
+                self.images_shown = true;
+                return;
+            }
+            attached = true;
+        };
+        if (attached) self.images_shown = false;
+    }
+
     pub fn closed(self: *Server, conn: *proto.Connection) void {
         var i: usize = 0;
         while (i < self.attachments.items.len) {
@@ -173,6 +208,7 @@ pub const Server = struct {
             _ = self.peers.orderedRemove(j);
             break;
         };
+        self.updateImagesShown();
         if (self.on_closed) |hook| hook.f(hook.context, conn);
         if (self.control) |h| h.vtable.closed(h.ptr, conn);
     }
@@ -280,6 +316,7 @@ pub const Server = struct {
                 if (err == error.DeniedRead) "denied.read" else "invalid_params",
             );
             errdefer stream.destroy();
+            try self.noteImages(conn, options.images);
             try self.attachments.append(
                 self.allocator,
                 .{ .conn = conn, .id = f.stream, .stream = stream },
@@ -359,6 +396,7 @@ pub const Server = struct {
                             return;
                         }
                         stream.options.images = on.bool;
+                        try self.noteImages(conn, on.bool);
                     }
                     try stream.viewport(sz, now);
                 } else {
@@ -375,6 +413,7 @@ pub const Server = struct {
                     if (json.get(parsed.value, "cell") != null and stream.grants.write)
                         stream.noteCell();
                     stream.options = options;
+                    try self.noteImages(conn, options.images);
                     try stream.viewport(options.size, now);
                     // Only INPUT and a frame that itself says
                     // claim: true make a writer active; the ATTACH value is not reused.
@@ -398,6 +437,11 @@ pub const Server = struct {
     /// frame per empty connection. Call around proto.Server.poll(0); the owner
     /// may poll PTY masters alongside the transport fd with its next deadline.
     pub fn pump(self: *Server, now: i64) !void {
+        // Before the panes read more output, which may ask about images.
+        for (self.panes.items) |p| p.setImages(self.paneImages()) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            std.log.warn("pane {s}: image limit not set: {s}", .{ p.id, @errorName(err) });
+        };
         for (self.panes.items) |p| p.service(now) catch |err| {
             if (err == error.OutOfMemory) return err;
             // One pane's PTY or emulator failure must not end the loop:
