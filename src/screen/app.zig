@@ -6135,6 +6135,16 @@ pub const App = struct {
         return pane_name.name(serverParts(info));
     }
 
+    /// What names a pane this screen has no stream of, its OSC 2 title
+    /// from the server: `borderTitle` for a minimized pane, so it keeps the
+    /// name it had. Borrowed and untrusted.
+    pub fn awayParts(info: *const ac.PaneInfo) pane_name.Parts {
+        var parts = serverParts(info);
+        parts.title = info.title orelse "";
+        parts.title_current = info.title_current;
+        return parts;
+    }
+
     /// The right of a float's top border: its app-set `note` tag, else its
     /// `group` tag, else empty.
     fn noteOf(self: *const App, p: *const PaneView) []const u8 {

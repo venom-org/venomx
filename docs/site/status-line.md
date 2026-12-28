@@ -72,7 +72,10 @@ every `▲` never drop.
 
 A pane [minimized](layout.md#minimizing-a-pane) with `alt+m` stays in the line,
 after the open ones, in the order they were minimized: `▁`, its state mark
-(`○` idle, `◆` busy, `●` done, `✕` failed, `▲` needs you) and its name, dimmed.
+(`○` idle, `◆` busy, `●` done, `✕` failed, `▲` needs you), then what it showed
+while it was open, dimmed: its [app glyph](#app-glyphs) and its title, which
+keeps following what the program sets. A `format` on `venomx.panes` applies too,
+with `{pane.cwd}` empty and `{pane.label}` only the process.
 While it needs you it is in the warning colour, and its workspace has the `▲`.
 Click it to bring it back.
 
