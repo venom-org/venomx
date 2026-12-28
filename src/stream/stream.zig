@@ -68,6 +68,8 @@ pub const service_budget_us = 4000;
 /// also bounds the send buffer that PTY output leaves on a connection. A pane
 /// produces at most `read_burst` per turn, so one stream's frames keep up.
 pub const pty_frame_max = 262144;
+/// What a SCROLLBACK payload holds before its bytes.
+const scrollback_header = 21;
 /// Largest piece of a record that takes several SCROLLBACK frames, for the
 /// same reason: output of this pane and of its connection's others goes
 /// between two pieces. Only the pixels of images make such records.
@@ -1027,7 +1029,6 @@ pub const Stream = struct {
     snapshot: ?Vt.SnapshotStream = null,
     replay: ?Vt.VtReplay = null,
     prefix_at: usize = 0,
-    history_left: u64 = 0,
     history_end: u64 = 0,
     history_done: bool = false,
     /// What is left of a record that takes several frames, in `snapshot`,
@@ -1181,7 +1182,7 @@ pub const Stream = struct {
         self.phase = .resync;
     }
 
-    fn prepare(self: *Stream) !void {
+    fn prepare(self: *Stream, max_frame: usize) !void {
         const p = self.pane;
         self.clearSnapshot();
         self.waiting = self.wanted > self.room;
@@ -1189,11 +1190,6 @@ pub const Stream = struct {
         self.prefix_at = 0;
         self.history_done = false;
         self.exit_sent = false;
-        // Backfill brings what the client asked for, up to every row the
-        // pane holds, so its oldest row matches the server's. The pane's
-        // scrollback bounds the work, not `max_history_rows`: the pane
-        // keeps more than that, and the config may have changed since.
-        self.history_left = self.options.history;
         if (self.options.format == .ghostty) {
             self.snapshot = p.vt.streamSnapshot(p.allocator) catch |err| switch (err) {
                 // Inside a sequence longer than the emulator keeps, such as an
@@ -1202,12 +1198,21 @@ pub const Stream = struct {
                 error.Unavailable => return if (p.status == null) error.SnapshotUnavailable else err,
                 else => return err,
             };
+            // Up to every row the pane holds, so the client's oldest row
+            // matches the server's. The pane's scrollback bounds the work, not
+            // `max_history_rows`: the pane keeps more than that, and the
+            // config may have changed since.
+            try self.snapshot.?.limitHistory(
+                p.allocator,
+                self.options.history,
+                max_frame - scrollback_header,
+            );
             self.ready = self.snapshot.?.ready;
             self.snap_offset = p.ring.head;
         } else {
             self.replay = try p.vt.vtSnapshot(
                 p.allocator,
-                .{ .history = if (self.options.mode == .raw) self.history_left else 0 },
+                .{ .history = if (self.options.mode == .raw) self.options.history else 0 },
             );
             self.snap_offset = p.ring.head - self.replay.?.unfinished;
             // A continuation older than the ring cannot be replayed exactly.
@@ -1294,7 +1299,7 @@ pub const Stream = struct {
                 );
             },
             .prepare => {
-                self.prepare() catch |err| {
+                self.prepare(max_frame) catch |err| {
                     if (err == error.SnapshotUnavailable) return null;
                     // The largest allocation there is: without memory for it
                     // this stream ends, not the server.
@@ -1438,41 +1443,35 @@ pub const Stream = struct {
             self.snapshot == null) return try self.endHistory(aborted);
         if (self.record.len > 0) return try self.recordFrame(max_frame);
 
-        // The images on screen come first, whatever `history` is. Then
-        // the rows, and the images that no row brings after them.
-        const more = self.history_left > 0 and
-            (self.history_end > self.ready.oldest or self.snapshot.?.later_images);
-        if (try self.snapshot.?.nextHistory(max_frame - 21)) |chunk| {
-            if (!more and !chunk.on_screen) return try self.endHistory(false);
-            if (chunk.bytes.len > max_frame - 21 and chunk.rows == 0) {
-                self.record = chunk.bytes;
-                self.record_last = chunk.last;
-                return try self.recordFrame(max_frame);
-            }
-            // Rows go in whole records. Termination is preferable to
-            // an oversized frame or exceeding the row budget.
-            if (chunk.bytes.len > max_frame - 21 or chunk.rows > self.history_left)
-                return try self.endHistory(false);
-            const frame = try self.historyFrame(
-                chunk.bytes,
-                chunk.end_row,
-                chunk.rows,
-                if (chunk.last) 1 else 0,
-            );
-            self.history_left -= chunk.rows;
-            self.history_end = chunk.end_row - chunk.rows;
-            if (chunk.last) {
-                self.history_done = true;
-                self.clearSnapshot();
-            }
-            return frame;
+        // The images on screen come first, then the rows, then the images
+        // that no row brings.
+        const room = max_frame - scrollback_header;
+        const chunk = (try self.snapshot.?.nextHistory(room)) orelse
+            return try self.endHistory(false);
+        // Rows go in whole records that fit; an image may take several frames.
+        if (chunk.bytes.len > room) {
+            std.debug.assert(chunk.rows == 0);
+            self.record = chunk.bytes;
+            self.record_last = chunk.last;
+            return try self.recordFrame(max_frame);
         }
-        return try self.endHistory(false);
+        const frame = try self.historyFrame(
+            chunk.bytes,
+            chunk.end_row,
+            chunk.rows,
+            if (chunk.last) 1 else 0,
+        );
+        self.history_end = chunk.end_row - chunk.rows;
+        if (chunk.last) {
+            self.history_done = true;
+            self.clearSnapshot();
+        }
+        return frame;
     }
 
     /// The next piece of `record`.
     fn recordFrame(self: *Stream, max_frame: usize) !OwnedFrame {
-        const n = @min(self.record.len, max_frame - 21, record_piece_max);
+        const n = @min(self.record.len, max_frame - scrollback_header, record_piece_max);
         const last = self.record_last and n == self.record.len;
         const frame = try self.historyFrame(
             self.record[0..n],
@@ -1490,13 +1489,13 @@ pub const Stream = struct {
 
     fn historyFrame(self: *Stream, bytes: []const u8, end: u64, rows: u32, flags: u8) !OwnedFrame {
         const epoch = std.math.cast(u32, self.ready.epoch) orelse return error.EpochOverflow;
-        const payload = try self.pane.allocator.alloc(u8, 21 + bytes.len);
+        const payload = try self.pane.allocator.alloc(u8, scrollback_header + bytes.len);
         std.mem.writeInt(u32, payload[0..4], self.snap, .big);
         std.mem.writeInt(u32, payload[4..8], epoch, .big);
         std.mem.writeInt(u64, payload[8..16], end, .big);
         std.mem.writeInt(u32, payload[16..20], rows, .big);
         payload[20] = flags;
-        @memcpy(payload[21..], bytes);
+        @memcpy(payload[scrollback_header..], bytes);
         return .{ .kind = Kind.scrollback, .payload = payload };
     }
 
