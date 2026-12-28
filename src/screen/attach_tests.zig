@@ -2212,6 +2212,9 @@ test "present() re-attaches to the current session when the picked one vanished"
     const notices = Present.notices.items;
     try std.testing.expect(notices[0] == null and notices[1] == null and notices[3] == null);
     try std.testing.expectEqualStrings("session s1 is gone", notices[2].?);
+    // What the terminal said to the first holds for all the next, the one
+    // after a session that never drew included.
+    try std.testing.expectEqualSlices(bool, &.{ false, true, true, true }, Present.images.items);
 }
 
 test "a non-not_found.session failure after a switch is returned, not retried" {

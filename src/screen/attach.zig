@@ -44,7 +44,13 @@ pub const Args = struct {
     name: ?[]const u8 = null,
     take: bool = false,
     recall: bool = false,
+    host: ?HostSeen = null,
 };
+
+/// What the last session's screen knew of this terminal, so that the next
+/// one need not wait for the terminal to say it again: programs that start
+/// there ask about images at once.
+pub const HostSeen = struct { images: bool, depth: term.theme.Mode };
 
 pub const Context = struct {
     pub const commands = .{
@@ -449,6 +455,7 @@ pub fn presentWith(
     var from: ?[]const u8 = null;
     while (true) {
         const ended = try runner(ctx, args, a);
+        if (ended.host) |host| args.host = host;
         if (from) |back| {
             from = null;
             if (isGone(ended.outcome)) {
@@ -1183,12 +1190,13 @@ fn subscribe(client: *proto.Client, target: app_mod.Target, raw: bool) !void {
                 },
             },
         ),
-        // Raw passthrough has no status line: it only learns of a stop.
+        // Raw passthrough has no status line: it only learns of a stop, and
+        // of a change to the `images` settings.
         .pane => if (raw)
             try client.request(
                 @as(i64, 2),
                 "events",
-                .{ .types = [_][]const u8{"server.stopping"} },
+                .{ .types = [_][]const u8{ "config.*", "server.stopping" } },
             )
         else
             try client.request(
@@ -1232,6 +1240,7 @@ pub const Ended = struct {
     globals: []const []const u8 = &.{},
     global_focus: ?[]const u8 = null,
     screen_id: ?[]const u8 = null,
+    host: ?HostSeen = null,
 
     /// How the screen `app` ended with `result`, for the caller to act on:
     /// what it returns, and for a session switch what the next screen
@@ -1290,6 +1299,7 @@ pub const Ended = struct {
             .mode = mode,
             .globals = globals,
             .global_focus = global_focus,
+            .host = .{ .images = app.host_images, .depth = app.chrome.mode },
         };
     }
 };
@@ -1342,7 +1352,10 @@ fn runSession(ctx: Context, args: Args, keep: ?std.mem.Allocator) !Ended {
     }
     // The colour depth the screen paints in, which the server's theme.get
     // reports. The host's answer to XTGETTCAP RGB may raise it later.
-    const colour = term.theme.Mode.detect(null, ctx.environ_map);
+    const colour = if (args.host) |host|
+        host.depth
+    else
+        term.theme.Mode.detect(null, ctx.environ_map);
     // The server picks the workspace the screen starts on (`start`): back
     // to the one its name showed here last, unless another screen shows it;
     // else one no screen shows. Not for a screen going to a pane.
@@ -1398,7 +1411,7 @@ fn runSession(ctx: Context, args: Args, keep: ?std.mem.Allocator) !Ended {
         var stdout = std.Io.File.stdout().writerStreaming(ctx.io, &out_buf);
         const out = &stdout.interface;
         // A raw stream's output filter, between the pane and this terminal.
-        var host: raw_filter.Host = .{ .out = out };
+        var host: raw_filter.Host = .{ .out = out, .images = &app.images };
         defer {
             settleProbe(&probe);
             surface.deinit(out);
@@ -1423,7 +1436,8 @@ fn runSession(ctx: Context, args: Args, keep: ?std.mem.Allocator) !Ended {
             if (probing) host.filter.snapshot = &probe.snapshot;
         } else try out.writeAll(Tty.enter_sequence);
         try out.flush();
-        break :blk try loop(ctx, args, owner, &link, &app, &surface, out, &probe);
+        const raw: ?*raw_filter.Host = if (args.raw) &host else null;
+        break :blk try loop(ctx, args, owner, &link, &app, &surface, out, &probe, raw);
     };
     return Ended.from(&app, result, name, keep);
 }
@@ -1476,7 +1490,8 @@ fn configureApp(
     if (try serverName(app.a, args.path, ctx.environ)) |name| app.server_name = name;
     app.nested = ctx.environ.getPosix("VENOMX_PANE") != null;
     app.support = @import("../core/root.zig").glyphs.hostSupport(ctx.environ);
-    if (!args.raw) try app.requestConfig() else try app.requestKeys();
+    try app.requestConfig();
+    if (args.host) |host| app.host_images = host.images;
     // The chrome's theme comes from the server, in the host's colour mode.
     app.chrome = chrome_theme.chrome(.trve, colour);
     try app.reportColors();
@@ -1495,6 +1510,9 @@ fn configureApp(
     try app.resize(size.cols, size.rows);
 }
 
+/// Room for a frame that is kept for the next one.
+const max_kept_frame = 1024 * 1024;
+
 const Outcome = struct { status: u8, message: ?[]const u8 = null };
 
 fn loop(
@@ -1506,6 +1524,7 @@ fn loop(
     surface: *term.Surface,
     out: *std.Io.Writer,
     probe: *host_probe.Probe,
+    raw: ?*raw_filter.Host,
 ) !Outcome {
     var in_buf: [4096]u8 = undefined;
     var in_len: usize = 0;
@@ -1527,7 +1546,7 @@ fn loop(
                     ctx.environ_map,
                 ),
             );
-            app.host_images = probe.snapshot.showsImages();
+            app.setHostImages(probe.snapshot.showsImages());
             app.setHostScheme(probe.snapshot.hostScheme());
             // The probe took in a scheme switch: its colours may predate it.
             if (probe.switched) app.hostSchemeSwitched();
@@ -1570,6 +1589,7 @@ fn loop(
         try runExecs(ctx, app, &children);
         const passthrough = args.raw and (app.panes.items[0].stream.vt == null);
         if (passthrough) {
+            if (raw) |host| try host.syncImages();
             try out.flush();
             app.dirty = false;
             app.pane_damage = false;
@@ -1578,8 +1598,11 @@ fn loop(
             if (!emulating_started) {
                 // The raw program may have left modes or margins active.
                 // Start the presentation renderer on a clean alternate screen.
+                // Its images would stay on top when it used that screen too.
+                const removed = if (raw) |host| try host.filter.removeImages(out) else false;
                 try out.writeAll("\x1b[!p\x1b[r");
                 try out.writeAll(Tty.enter_sequence);
+                if (removed) try out.writeAll("\x1b[2J");
                 app.host_input_enabled = true;
                 emulating_started = true;
             }
@@ -1587,6 +1610,12 @@ fn loop(
             frame.clearRetainingCapacity();
             try surface.present(ctx.io, ctx.environ_map, &frame.writer);
             try out.writeAll(frame.written());
+            // A frame that sends images can take many megabytes, the next ones
+            // do not.
+            if (frame.writer.buffer.len > max_kept_frame) {
+                frame.deinit();
+                frame = .init(ctx.gpa);
+            }
             if (app.host.items.len > 0) {
                 try out.writeAll(app.host.items);
                 app.host.clearRetainingCapacity();
@@ -1827,7 +1856,7 @@ pub fn reconnect(
             app.topology_ready = false;
             try subscribe(&link.client, args.target, args.raw);
         }
-        if (!args.raw) try app.requestConfig() else try app.requestKeys();
+        try app.requestConfig();
         if (!args.raw) try app.requestTheme();
         if (!args.raw) {
             app.notify_pending = false;

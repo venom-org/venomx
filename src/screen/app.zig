@@ -1717,12 +1717,15 @@ pub const App = struct {
 
     /// Status-line and attention settings come from the daemon's config (`config.get`).
     pub fn requestConfig(self: *App) !void {
-        for (std.enums.values(Reply.Config)) |section|
+        for (std.enums.values(Reply.Config)) |section| {
+            // Raw output draws nothing these settings change but images.
+            if (self.raw and section != .images) continue;
             try self.requestKeyed(
                 "config.get",
                 .{ .config = section },
                 .{ .key = @tagName(section) },
             );
+        }
         try self.requestKeys();
     }
 
@@ -1774,7 +1777,16 @@ pub const App = struct {
             else => return,
         };
         defer parsed.deinit();
+        if (std.meta.eql(self.images, parsed.value)) return;
         self.images = parsed.value;
+        self.dirty = true;
+    }
+
+    /// Whether the host terminal can show images, as its answers said.
+    pub fn setHostImages(self: *App, on: bool) void {
+        if (self.host_images == on) return;
+        self.host_images = on;
+        self.dirty = true;
     }
 
     /// Whether this screen shows its panes' images, which their programs are
@@ -1790,11 +1802,22 @@ pub const App = struct {
         const on = self.drawsImages();
         for (self.panes.items) |p| {
             const stream = &p.stream;
+            // Raw output that falls back to drawing starts from a snapshot
+            // without the pane's cell size, and the server may never say it.
+            // No image can be placed without one, so this terminal's stands
+            // in for it, in the font size of the moment.
+            if (stream.pane_cell == null or std.meta.eql(stream.pane_cell, p.guessed_cell)) {
+                stream.pane_cell = stream.cell;
+                p.guessed_cell = stream.cell;
+            }
             // Sent once the stream is past its handshake, and on a change.
             try stream.setImages(on);
             // A client that only watches has no RESIZE to say it in, so it
-            // asks for a snapshot, which says it too.
-            if (!stream.writer and stream.images != stream.reported_images)
+            // asks for a snapshot, which says it too. Not for raw output: a
+            // snapshot clears the host terminal.
+            if (!stream.writer and
+                stream.mode != .raw and
+                stream.images != stream.reported_images)
                 try stream.requestResync(.cell);
             try self.syncImageLimit(stream);
         }
@@ -5514,9 +5537,29 @@ pub const App = struct {
         return false;
     }
 
-    /// Draws the screen. After pane output alone, only the rows those
-    /// panes changed are rewritten; anything else redraws everything.
+    /// Draws the screen, its panes' images included. After pane output
+    /// alone, only the rows those panes changed are rewritten; anything else
+    /// redraws everything.
     pub fn render(self: *App, surface: *Surface) !void {
+        const images = self.drawsImages();
+        if (surface.images.on != images) {
+            try surface.setImages(images);
+            self.dirty = true;
+        }
+        try self.draw(surface);
+        try self.releaseImages(surface);
+    }
+
+    /// Has the host delete the images no pane here holds any more. A hidden
+    /// pane has no emulator, so it sends its images again when it is back.
+    fn releaseImages(self: *App, surface: *Surface) !void {
+        var vts: std.ArrayList(term.Vt) = .empty;
+        defer vts.deinit(self.a);
+        for (self.panes.items) |p| if (p.stream.vt) |vt| try vts.append(self.a, vt);
+        try surface.releaseImages(vts.items);
+    }
+
+    fn draw(self: *App, surface: *Surface) !void {
         // What a pane's programs are told is its ground (OSC 10/11,
         // `paintedColors`) is what its default cells are painted in.
         surface.setDepth(self.chrome.mode);
