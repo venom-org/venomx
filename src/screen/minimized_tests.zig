@@ -8,6 +8,7 @@ const expectEqual = std.testing.expectEqual;
 const expectEqualStrings = std.testing.expectEqualStrings;
 const harness = @import("../testing/root.zig").harness;
 const prompt_box = @import("prompt_box.zig");
+const top_line = @import("top_line.zig");
 const Screen = harness.Screen;
 
 /// A screen on `s0`: `w0` has the tiles p0 and p1, `w1` has p2.
@@ -191,4 +192,48 @@ test "a minimized pane whose program ended shows how it ended, and no longer nee
     defer entity.deinit();
     try app.shared.paneEntity(entity.value);
     try expectStatus(&s.screen, "▁ ● true", true);
+}
+
+test "a minimized pane keeps its title, app glyph and format" {
+    var s = try scene(160);
+    defer s.deinit();
+    const app = &s.screen.app;
+    app.support.heavy = true;
+    app.app_glyphs.catalogue = &.{.{ .name = "pi", .categories = &.{"Development"} }};
+    try s.d.ok(&s.d.owner, "pane.stash", "{\"pane\":\"p1\"}");
+    try s.screen.sync(s.d);
+
+    // As the snapshot has it, then as the program changes it.
+    const entity = try std.json.parseFromSlice(
+        std.json.Value,
+        a,
+        "{\"pane\":\"p1\",\"session\":\"s0\",\"workspace\":\"w0\",\"stashed\":true," ++
+            "\"stash_order\":1,\"process\":\"pi\",\"title\":\"pi - ade\",\"title_current\":true}",
+        .{},
+    );
+    defer entity.deinit();
+    try app.shared.paneEntity(entity.value);
+    try expectStatus(&s.screen, "▁ ○ λ pi - ade", true);
+    const key = top_line.statusKey(app);
+    try app.control(
+        "{\"id\":2,\"item\":{\"type\":\"pane.title_changed\"," ++
+            "\"data\":{\"pane\":\"p1\",\"title\":\"pi - fix\"}}}",
+    );
+    try expect(key != top_line.statusKey(app));
+    try expectStatus(&s.screen, "▁ ○ λ pi - fix", true);
+
+    try app.shared.applyConfig(
+        "status",
+        "{ \"segments\": [{ \"id\": \"venomx.panes\", " ++
+            "\"format\": \"<{pane.border_title}> {pane.id}\" }] }",
+    );
+    try expectStatus(&s.screen, "▁ ○ λ <pi - fix> p1", true);
+
+    // A new command makes the title stale.
+    try app.shared.applyConfig("status", "{}");
+    try app.control(
+        "{\"id\":2,\"item\":{\"type\":\"pane.process_changed\"," ++
+            "\"data\":{\"pane\":\"p1\",\"process\":\"top\"}}}",
+    );
+    try expectStatus(&s.screen, "▁ ○ top", true);
 }

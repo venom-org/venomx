@@ -6,17 +6,14 @@
 const std = @import("std");
 const app_mod = @import("app.zig");
 const ac = @import("shared_state.zig");
-const edges = @import("pane_border.zig");
+const pane_name = @import("../core/root.zig").pane_name;
+const top_line = @import("top_line.zig");
 const pickers = @import("picker.zig");
 const term = @import("venom-term");
 const json = @import("proto").json;
 const Verb = @import("../core/root.zig").keys.Verb;
-const text_width = term.widgets.text;
 const App = app_mod.App;
 const Value = std.json.Value;
-
-/// A minimized pane's name is cut to this many cells.
-const name_cells = 24;
 
 /// `minimize-pane`: stash the focused tile or float. The focus then goes
 /// where it goes when that pane closes.
@@ -61,14 +58,10 @@ pub fn restored(self: *App, ok: Value) !void {
     try self.goToWorkspacePane(id, workspace, info.session);
 }
 
-/// The minimized panes' names come from the server, cleaned and cut; a
-/// nameless pane goes by its ID.
-pub fn nameOf(self: *const App, a: std.mem.Allocator, info: *const ac.PaneInfo) ![]const u8 {
-    const raw = self.serverName(info.id);
-    const clean = std.mem.trim(u8, edges.clean(try a.alloc(u8, raw.len), raw), " ");
-    if (clean.len == 0) return info.id;
-    if (text_width.width(clean) <= name_cells) return clean;
-    return std.fmt.allocPrint(a, "{s}…", .{text_width.fitPrefix(clean, name_cells - 1)});
+/// A minimized pane's name: the one its block had while it was shown, from
+/// what the server says of it. A nameless pane goes by its ID.
+pub fn nameOf(a: std.mem.Allocator, info: *const ac.PaneInfo) !top_line.BlockTitle {
+    return top_line.blockTitle(a, pane_name.name(App.awayParts(info)), info.id);
 }
 
 /// The status line's count was clicked: the workspace's minimized panes in
@@ -81,7 +74,7 @@ pub fn openList(self: *App, x: u16) !void {
     var picker: pickers.Picker = .{ .kind = .minimized, .anchor = x };
     errdefer picker.deinit(self.a);
     for (try self.shared.stashedIn(a, self.active orelse return)) |info| {
-        try picker.add(self.a, info.id, "{s}", .{try nameOf(self, a, info)});
+        try picker.add(self.a, info.id, "{s}", .{(try nameOf(a, info)).text});
         const it = &picker.items.items[picker.items.items.len - 1];
         it.mark = self.markOf(info.id);
         if (self.paneNeedsYou(info.id)) it.kind = try self.a.dupe(u8, "needs you");

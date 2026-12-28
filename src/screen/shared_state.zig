@@ -153,6 +153,9 @@ pub const PaneInfo = struct {
     /// whether the OSC 2 title was set since the foreground last changed.
     process: ?[]u8 = null,
     title_current: bool = false,
+    /// The OSC 2 title as the server has it, null when empty: for a pane
+    /// this screen has no stream of. Untrusted display text.
+    title: ?[]u8 = null,
     /// The active command's shell-reported `cmdline`.
     cmdline: ?[]u8 = null,
     /// Stashed or a popup: no workspace of its session shows it to a
@@ -173,6 +176,7 @@ pub const PaneInfo = struct {
         a.free(self.id);
         if (self.argv0) |x| a.free(x);
         if (self.process) |x| a.free(x);
+        if (self.title) |x| a.free(x);
         if (self.cmdline) |x| a.free(x);
         a.free(self.session);
         a.free(self.reason);
@@ -492,6 +496,7 @@ pub const State = struct {
         const p = try self.paneOrNew(id, json.str(v, "session"));
         try self.setArgv0(p, v);
         try self.setOptional(&p.process, v, "process");
+        try self.setOptional(&p.title, v, "title");
         p.title_current = current;
         if (tags) |*t| std.mem.swap(Tags, &p.tags, t);
         p.hidden = hiddenIn(v);
@@ -558,7 +563,9 @@ pub const State = struct {
     pub fn titleChanged(self: *State, data: Value) !void {
         const id = json.str(data, "pane") orelse return error.BadEvent;
         const title = json.str(data, "title") orelse return error.BadEvent;
-        (self.pane(id) orelse return).title_current = title.len > 0;
+        const p = self.pane(id) orelse return;
+        try setOwned(self.a, &p.title, if (title.len > 0) title else null);
+        p.title_current = title.len > 0;
     }
 
     /// `pane.exited`, and a pane entity that says `exited`.

@@ -11,6 +11,7 @@ const edges = @import("pane_border.zig");
 const cs = @import("term_chrome").status;
 const ac = @import("shared_state.zig");
 const minimized = @import("minimized.zig");
+const pane_name = @import("../core/root.zig").pane_name;
 const status_tray = @import("status_tray.zig");
 const sessions_seg = @import("sessions_segment.zig");
 const styles = @import("style.zig");
@@ -844,7 +845,9 @@ pub fn statusKey(self: *const App) u64 {
     if (self.active) |w| for (self.shared.panes.items) |*p| if (p.stash) |x| {
         if (!std.mem.eql(u8, x.workspace, w)) continue;
         h.update(p.id);
-        h.update(self.serverName(p.id));
+        h.update(pane_name.name(App.awayParts(p)));
+        h.update("\x05");
+        h.update(programOf(self, p.id));
         h.update(self.markOf(p.id).glyph);
         h.update("\x04");
     };
@@ -1052,35 +1055,60 @@ fn hiddenBlock(self: *const App, a: std.mem.Allocator, o: *const Overlay) !PaneB
         x.cmdline orelse x.process orelse x.argv0
     else
         null;
-    const name: []const u8 = reported orelse o.geometry.title;
-    var proc = trimBlank(edges.clean(try a.alloc(u8, name.len), name));
-    if (proc.len > 1 and proc[0] == '-') proc = proc[1..];
-    proc = trimBlank(text_width.fitPrefix(proc, process_cells));
+    var proc = try processText(a, reported orelse o.geometry.title);
     if (proc.len == 0) proc = o.pane;
     return .{ .cwd = "", .process = proc, .focus = false, .away = .hidden };
 }
 
+/// A process name for a block: cleaned like a title line, without a login
+/// shell's leading `-`, cut to `process_cells`.
+fn processText(a: std.mem.Allocator, raw: []const u8) ![]const u8 {
+    var proc = trimBlank(edges.clean(try a.alloc(u8, raw.len), raw));
+    if (proc.len > 1 and proc[0] == '-') proc = proc[1..];
+    return trimBlank(text_width.fitPrefix(proc, process_cells));
+}
+
 /// A minimized pane's block: its state mark, as it has no frame to show it
-/// on, and its name.
-fn minimizedBlock(self: *const App, a: std.mem.Allocator, info: *const ac.PaneInfo) !PaneBlock {
+/// on, then the block it had while shown: app glyph, and title or `format`.
+fn minimizedBlock(
+    self: *const App,
+    a: std.mem.Allocator,
+    info: *const ac.PaneInfo,
+    format: ?[]const u8,
+) !PaneBlock {
+    const title: BlockTitle = if (format) |f| blk: {
+        const vars: Vars = .{ .app = self, .a = a, .away = info, .clock = clockNow(self) };
+        const text = try cs.template.renderSource(a, f, .segment, vars.lookup());
+        break :blk .{ .text = text orelse info.id };
+    } else try minimized.nameOf(a, info);
+    const mark = self.markOf(info.id).glyph;
+    const app_glyph = try glyphOf(self, a, info.id);
     return .{
         .cwd = "",
-        .process = try minimized.nameOf(self, a, info),
+        .process = title.text,
+        .prompt = title.prompt,
         .focus = false,
-        .glyph = self.markOf(info.id).glyph,
+        .glyph = if (app_glyph.len > 0)
+            try std.fmt.allocPrint(a, "{s} {s}", .{ mark, app_glyph })
+        else
+            mark,
         .pane = info.id,
         .away = .minimized,
         .warn = self.paneNeedsYou(info.id),
     };
 }
 
-/// One pane's taskbar block: its border title (`borderTitle`, as
-/// `attach.host_title` writes it), cleaned like a title line and cut
-/// with `…` past `process_cells`; a title that looks like a shell prompt
-/// loses its start instead of its end, so the directory stays visible. The
-/// block shows the pane ID when the title is empty.
-fn titleBlock(self: *const App, a: std.mem.Allocator, p: *const PaneView) !PaneBlock {
-    const title = self.borderTitle(p);
+/// A title as a block shows it (`blockTitle`).
+pub const BlockTitle = struct {
+    text: []const u8,
+    /// It looks like a shell prompt (`PaneBlock.prompt`).
+    prompt: bool = false,
+};
+
+/// `title` cleaned like a title line and cut with `…` past `process_cells`;
+/// one that looks like a shell prompt loses its start instead of its end,
+/// so the directory stays visible. `id` when the title is empty.
+pub fn blockTitle(a: std.mem.Allocator, title: []const u8, id: []const u8) !BlockTitle {
     var text = trimBlank(edges.clean(try a.alloc(u8, title.len), title));
     const prompt = isShellPrompt(text);
     if (text_width.width(text) > process_cells) {
@@ -1092,14 +1120,20 @@ fn titleBlock(self: *const App, a: std.mem.Allocator, p: *const PaneView) !PaneB
             .{trimBlank(text_width.fitPrefix(text, process_cells - 1))},
         );
     }
-    if (text.len == 0) text = p.stream.pane;
+    return .{ .text = if (text.len > 0) text else id, .prompt = prompt };
+}
+
+/// One pane's taskbar block: its border title (`borderTitle`, as
+/// `attach.host_title` writes it), or the pane ID when that is empty.
+fn titleBlock(self: *const App, a: std.mem.Allocator, p: *const PaneView) !PaneBlock {
+    const title = try blockTitle(a, self.borderTitle(p), p.stream.pane);
     const is_focus = if (barFocus(self)) |f| std.mem.eql(u8, f, p.stream.pane) else false;
     return .{
         .cwd = "",
-        .process = text,
+        .process = title.text,
         .focus = is_focus,
         .pane = p.stream.pane,
-        .prompt = prompt,
+        .prompt = title.prompt,
     };
 }
 
@@ -1110,10 +1144,7 @@ fn paneBlock(self: *const App, a: std.mem.Allocator, p: *const PaneView) !PaneBl
     const raw_cwd = try pane_text.rightPart(a, pwdOf(p), self.home, self.local_host);
     var cwd = trimBlank(edges.clean(try a.alloc(u8, raw_cwd.len), raw_cwd));
     cwd = try tailCells(a, cwd, cwd_cells);
-    const title = self.processOf(p);
-    var proc = trimBlank(edges.clean(try a.alloc(u8, title.len), title));
-    if (proc.len > 1 and proc[0] == '-') proc = proc[1..];
-    proc = trimBlank(text_width.fitPrefix(proc, process_cells));
+    var proc = try processText(a, self.processOf(p));
     if (cwd.len == 0 and proc.len == 0) proc = p.stream.pane;
     const is_focus = if (barFocus(self)) |f| std.mem.eql(u8, f, p.stream.pane) else false;
     return .{ .cwd = cwd, .process = proc, .focus = is_focus };
@@ -1122,8 +1153,8 @@ fn paneBlock(self: *const App, a: std.mem.Allocator, p: *const PaneView) !PaneBl
 /// The program a pane runs, for its app glyph: the server's sampled
 /// foreground process, else the pane's spawn `argv[0]`, else the first
 /// word of the active command line.
-fn programOf(self: *const App, p: *const PaneView) []const u8 {
-    const info = self.shared.pane(p.stream.pane) orelse return "";
+fn programOf(self: *const App, id: []const u8) []const u8 {
+    const info = self.shared.pane(id) orelse return "";
     if (info.process) |x| if (x.len > 0) return x;
     if (info.argv0) |x| if (x.len > 0) return x;
     const line = info.cmdline orelse return "";
@@ -1133,10 +1164,10 @@ fn programOf(self: *const App, p: *const PaneView) []const u8 {
 /// The glyph before a pane's block (`app_glyph.zig`); empty for none. A
 /// host that cannot draw the plain symbols (a non-UTF-8 locale or the Linux
 /// console) gets none in `unicode` mode.
-fn glyphOf(self: *const App, a: std.mem.Allocator, p: *const PaneView) ![]const u8 {
+fn glyphOf(self: *const App, a: std.mem.Allocator, id: []const u8) ![]const u8 {
     const mode = self.shared.status.app_glyphs;
     if (mode == .unicode and !self.support.heavy) return "";
-    return try self.app_glyphs.resolve(a, mode, programOf(self, p)) orelse "";
+    return try self.app_glyphs.resolve(a, mode, programOf(self, id)) orelse "";
 }
 
 /// The pane blocks' text, as wide as `drawPanes` draws them, and
@@ -1170,7 +1201,9 @@ fn panesText(self: *App, a: std.mem.Allocator, fit: TopFit) ![]const u8 {
 
     const here = @min(listed.len + hidden.len, max_listed);
     const all = try a.alloc(PaneBlock, here + put_away.len);
-    for (all[here..], put_away) |*blk, info| blk.* = try minimizedBlock(self, a, info);
+    const format = if (entry) |e| e.format else null;
+    for (all[here..], put_away) |*blk, info|
+        blk.* = try minimizedBlock(self, a, info, format);
     const blocks = all[0..listed.len];
     for (all[listed.len..here], hidden[0 .. here - listed.len]) |*blk, o|
         blk.* = try hiddenBlock(
@@ -1179,7 +1212,6 @@ fn panesText(self: *App, a: std.mem.Allocator, fit: TopFit) ![]const u8 {
             o,
         );
 
-    const format = if (entry) |e| e.format else null;
     for (listed, blocks) |p, *blk| blk.* = if (format) |f| .{
         // A custom item template is one part, cut from its end.
         .cwd = "",
@@ -1196,7 +1228,7 @@ fn panesText(self: *App, a: std.mem.Allocator, fit: TopFit) ![]const u8 {
         .pane = p.stream.pane,
     } else try titleBlock(self, a, p);
 
-    for (listed, blocks) |p, *blk| blk.glyph = try glyphOf(self, a, p);
+    for (listed, blocks) |p, *blk| blk.glyph = try glyphOf(self, a, p.stream.pane);
 
     var folded: []const PaneBlock = all;
     if (fit.foldMinimizedPanes()) folded = try foldMinimized(a, folded);
@@ -1334,6 +1366,8 @@ const Vars = struct {
     a: std.mem.Allocator,
     workspace: ?*const Workspace = null,
     pane: ?*const PaneView = null,
+    /// A minimized pane, which has no view here: `pane.*` is about it.
+    away: ?*const ac.PaneInfo = null,
     clock: ?cs.template.Clock = null,
 
     fn lookup(self: *const Vars) cs.template.Lookup {
@@ -1342,9 +1376,48 @@ const Vars = struct {
 
     fn get(ctx: ?*const anyopaque, name: []const u8) ?[]const u8 {
         const self: *const Vars = @ptrCast(@alignCast(ctx.?));
+        if (self.away) |info| if (std.mem.startsWith(u8, name, "pane."))
+            return awayVariable(self.a, name["pane.".len..], info) catch null;
         return variable(self.app, self.a, name, self.workspace, self.pane) catch null;
     }
 };
+
+/// `pane.<part>` of a minimized pane, from what the server says of it. Its
+/// cwd is not known here, so `cwd` is empty and `label` is the process.
+fn awayVariable(
+    a: std.mem.Allocator,
+    part: []const u8,
+    info: *const ac.PaneInfo,
+) !?[]const u8 {
+    const eqs = std.mem.eql;
+    if (eqs(u8, part, "id")) return info.id;
+    if (std.mem.startsWith(u8, part, "tag.")) return info.tags.get(part["tag.".len..]);
+    if (eqs(u8, part, "command")) return info.cmdline;
+    if (eqs(u8, part, "program")) return programState(info);
+    const parts = App.awayParts(info);
+    if (eqs(u8, part, "title")) return info.title orelse info.argv0;
+    if (eqs(u8, part, "border_title")) {
+        const t = pane_name.name(parts);
+        return if (t.len > 0) t else null;
+    }
+    const process = try processText(a, pane_name.running(parts));
+    if (eqs(u8, part, "process")) return if (process.len > 0) process else null;
+    if (eqs(u8, part, "label")) return try blocksText(a, &.{.{
+        .cwd = "",
+        .process = if (process.len > 0) process else info.id,
+        .focus = false,
+    }});
+    return null;
+}
+
+/// The state a pane's program reported, as `{pane.program}` says it.
+fn programState(info: *const ac.PaneInfo) ?[]const u8 {
+    return switch (info.program) {
+        .none => null,
+        .failed => "error",
+        else => @tagName(info.program),
+    };
+}
 
 /// One template variable, or null when it is empty or unknown.
 fn variable(
@@ -1394,11 +1467,7 @@ fn variable(
             const t = self.borderTitle(p);
             return if (t.len > 0) t else null;
         }
-        if (eqs(u8, part, "program")) return if (info) |i| switch (i.program) {
-            .none => null,
-            .failed => "error",
-            else => @tagName(i.program),
-        } else null;
+        if (eqs(u8, part, "program")) return if (info) |i| programState(i) else null;
         const blk = try paneBlock(self, a, p);
         if (eqs(u8, part, "cwd")) return blk.cwd;
         if (eqs(u8, part, "process")) {
