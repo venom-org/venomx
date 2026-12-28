@@ -116,6 +116,62 @@ test "a click on a minimized pane's block restores it" {
     try expectStatus(&s.screen, "▁", false);
 }
 
+test "a click on an open pane's block minimizes it, focused or not; another brings it back" {
+    var s = try scene(160);
+    defer s.deinit();
+    const app = &s.screen.app;
+    for ([_][]const u8{ "p0", "p1" }) |id| {
+        const tag = try std.fmt.allocPrint(
+            a,
+            "{{\"pane\":\"{s}\",\"set\":[{{\"key\":\"title\",\"value\":\"name-{s}\"}}]}}",
+            .{ id, id },
+        );
+        defer a.free(tag);
+        try s.d.ok(&s.d.owner, "pane.tag", tag);
+    }
+    try s.screen.sync(s.d);
+    try app.setFocus("p0");
+
+    // Not focused: it goes, and the focus stays.
+    try clickText(&s, "name-p1");
+    try expect(app.shared.pane("p1").?.stash != null);
+    try expectEqualStrings("p0", app.focus.?);
+    try clickText(&s, "name-p1");
+    try expect(app.shared.pane("p1").?.stash == null);
+    try expectEqualStrings("p1", app.focus.?);
+
+    // Focused: the focus moves on.
+    try clickText(&s, "name-p1");
+    try expect(app.shared.pane("p1").?.stash != null);
+    try expectEqualStrings("p0", app.focus.?);
+}
+
+test "a click on a pane this screen hides brings it to view and does not minimize it" {
+    var s = try scene(160);
+    defer s.deinit();
+    const app = &s.screen.app;
+    try s.d.ok(&s.d.owner, "pane.tag", "{\"pane\":\"p1\",\"set\":[{\"key\":\"title\",\"value\":\"behind\"}]}");
+    try s.d.ok(&s.d.owner, "pane.float", "{\"workspace\":\"w0\",\"argv\":[\"true\"]}");
+    try s.screen.sync(s.d);
+
+    // A tile behind the zoomed one.
+    try app.setFocus("p0");
+    try app.run(.{ .local = .zoom });
+    try expect(app.zoomed() != null);
+    try clickText(&s, "behind");
+    try expect(app.zoomed() == null);
+    try expectEqualStrings("p1", app.focus.?);
+    try expect(app.shared.pane("p1").?.stash == null);
+
+    // A float of the hidden layer.
+    try app.run(.{ .local = .toggle_floats });
+    try expect(!app.visibleNow("p3"));
+    try clickText(&s, "⊘");
+    try expect(app.visibleNow("p3"));
+    try expectEqualStrings("p3", app.focus.?);
+    try expect(app.shared.pane("p3").?.stash == null);
+}
+
 test "a short line folds the minimized panes to a count, whose click lists them" {
     var s = try scene(160);
     defer s.deinit();
