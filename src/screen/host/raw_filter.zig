@@ -105,6 +105,27 @@ const kitty_keys = [_][]const u8{
     "transparent_background_color7",
 };
 
+/// The CSI sequences with intermediate bytes that pass: these bytes and the
+/// final one.
+const csi_intermediate = [_][]const u8{
+    " @", " A", // Scroll sideways.
+    " q", " t", " u", // Cursor style, bell volumes.
+    "!p", "\"p", "\"q", // Soft reset, conformance level, protected text.
+    "$r", "$t", "$v", "$x", "$z", "${", "*x", // Rectangles.
+    "$}", "$~", // Status line.
+    "'}", "'~", // Columns.
+    "#{", "#}", "#p", "#q", "#P", "#Q", // Stacks of attributes and colors.
+};
+
+/// The OSC 1337 keys that pass. The others ask the host something, write its
+/// clipboard, request files or change its settings.
+const iterm_keys = [_][]const u8{
+    "SetMark",         "CurrentDir",              "RemoteHost",       "SetUserVar",
+    "File",            "MultipartFile",           "FilePart",         "FileEnd",
+    "CursorShape",     "ShellIntegrationVersion", "SetBadgeFormat",   "HighlightCursorLine",
+    "ClearScrollback", "AddAnnotation",           "RequestAttention", "UnicodeVersion",
+};
+
 const no_snapshot: host_probe.Snapshot = .{};
 
 /// Host state that forwarded output changed and detach must undo.
@@ -596,9 +617,19 @@ pub const Filter = struct {
             .csi => {
                 const final = p[p.len - 1];
                 const body = p[2 .. p.len - 1];
+                const mid = std.mem.indexOfAny(u8, body, " !\"#$%&'()*+,-./") orelse body.len;
+                if (mid < body.len) {
+                    // Many of these ask for a report, so only known ones pass.
+                    for (csi_intermediate) |known| {
+                        if (std.mem.eql(u8, p[2 + mid ..], known)) return false;
+                    }
+                    return true;
+                }
                 return switch (final) {
-                    'c', 'n' => true,
-                    'p' => std.mem.indexOfScalar(u8, body, '$') != null,
+                    // Terminal parameters.
+                    'c', 'n', 'x' => true,
+                    // With a `?` it asks how keys are modified.
+                    'm' => std.mem.indexOfScalar(u8, body, '?') != null,
                     'q' => std.mem.indexOfScalar(u8, body, '>') != null,
                     // With a `?` it asks for the limits of graphics.
                     'S' => std.mem.indexOfScalar(u8, body, '?') != null,
@@ -621,19 +652,53 @@ pub const Filter = struct {
             .dcs => return !isSixel(p[2..]),
             .osc => {
                 var fields = std.mem.splitScalar(u8, p[2..], ';');
-                const code = std.fmt.parseInt(u16, fields.first(), 10) catch return false;
+                const first = fields.first();
+                // Hosts read the digits a string starts with as its code,
+                // whatever follows them.
+                for (first) |b| if (!std.ascii.isDigit(b)) return true;
+                const code = std.fmt.parseInt(u16, first, 10) catch return true;
                 const query = std.mem.indexOfScalar(u8, p[2..], '?') != null;
                 return switch (code) {
-                    // Any color this filter tracks: a reply would reach the pane.
-                    4, 5, 10...19, 21, 104, 105 => query,
+                    // Titles, directories, links, notifications, text sizes,
+                    // prompt marks, color stacks and resets, program status.
+                    0...2, 6...9, 66, 110...119, 133, 633, 697, 777 => false,
+                    3008, 7501, 30001, 30101 => false,
+                    // Any color this filter tracks, the pointer and the
+                    // font: a reply would reach the pane.
+                    4, 5, 10...19, 21, 22, 50, 104, 105 => query,
                     52 => query or !self.clipboard,
-                    // Kitty's own clipboard protocol, which reads too.
-                    5522 => true,
-                    else => false,
+                    99 => asksNotifications(fields.next() orelse ""),
+                    1337 => for (iterm_keys) |known| {
+                        const body = p[2 + first.len ..];
+                        if (std.mem.eql(u8, body[@min(1, body.len)..itermKeyEnd(body)], known))
+                            break false;
+                    } else true,
+                    // Others may read the clipboard (5522), move files (5113)
+                    // or ask something.
+                    else => true,
                 };
             },
             else => return false,
         }
+    }
+
+    /// Where the key of `;key=value` ends.
+    fn itermKeyEnd(body: []const u8) usize {
+        return std.mem.indexOfAnyPos(u8, body, @min(1, body.len), "=;:") orelse body.len;
+    }
+
+    /// Whether the metadata of a kitty notification (`key=value`, separated
+    /// by colons) asks what the host supports or which ones are open.
+    fn asksNotifications(metadata: []const u8) bool {
+        var pairs = std.mem.splitScalar(u8, metadata, ':');
+        while (pairs.next()) |pair| {
+            const trimmed = std.mem.trim(u8, pair, " ");
+            if (!std.mem.startsWith(u8, trimmed, "p")) continue;
+            const value = std.mem.trimStart(u8, trimmed[1..], " =");
+            if (std.mem.startsWith(u8, value, "?") or std.mem.startsWith(u8, value, "alive"))
+                return true;
+        }
+        return false;
     }
 
     /// Numbers, a `q` and printable data. Other DCS strings ask the host
@@ -667,6 +732,81 @@ test "raw tokenizer filters queries and clipboard at every frame boundary" {
                 if (clipboard) normal ++ "\x1b]52;c;eA==\x07" ++ tail else normal ++ tail,
                 out.written(),
             );
+        }
+    }
+}
+
+test "what a host may answer or read is dropped, and its neighbours pass" {
+    const Case = struct { []const u8, bool };
+    for ([_]Case{
+        // Hosts take the digits for the code without a `;` after them.
+        .{ "\x1b]52c;?\x07", false },
+        .{ "\x1b]52p;?\x07", false },
+        .{ "\x1b]52c;eA==\x07", false },
+        .{ "\x1b]11?\x07", false },
+        .{ "\x1b]4?\x07", false },
+        .{ "\x1b]11red\x07", false },
+        .{ "\x1b]21foreground=?\x07", false },
+        .{ "\x1b]5522type=read;Lg==\x07", false },
+        .{ "\x1b]5_2;c;eA==\x07", false },
+        .{ "\x1b]+52;c;eA==\x07", false },
+        .{ "\x1b]65588;c;?\x07", false },
+        .{ "\x1b];x\x07", false },
+        .{ "\x1b]052;c;?\x07", false },
+        // Files, the clipboard and questions.
+        .{ "\x1b]5113;ac=receive;id=x;sz=1\x07", false },
+        .{ "\x1b]5522;type=read;Lg==\x07", false },
+        .{ "\x1b]60;?\x07", false },
+        .{ "\x1b]22;?__current__\x07", false },
+        .{ "\x1b]22;pointer\x07", true },
+        .{ "\x1b]50;?\x07", false },
+        .{ "\x1b]99;i=1:p=?;\x07", false },
+        .{ "\x1b]99;i=1:p=alive;\x07", false },
+        .{ "\x1b]99;i=1:p=title;Done?\x07", true },
+        .{ "\x1b]1337;ReportCellSize\x07", false },
+        .{ "\x1b]1337;ReportVariable=bmFtZQ==\x07", false },
+        .{ "\x1b]1337;RequestUpload=format=tgz\x07", false },
+        .{ "\x1b]1337;Copy=:eA==\x07", false },
+        .{ "\x1b]1337\x07", false },
+        .{ "\x1b]1337;SetMark\x07", true },
+        .{ "\x1b]1337;File=inline=1:AAAA\x07", true },
+        .{ "\x1b[x", false },
+        .{ "\x1b[1x", false },
+        .{ "\x1b[?4m", false },
+        .{ "\x1b[>4;2m", true },
+        .{ "\x1b[1;1;1;1;2;2*y", false },
+        .{ "\x1b[1$w", false },
+        .{ "\x1b[1$u", false },
+        .{ "\x1b[&u", false },
+        .{ "\x1b[1;1;2;2#|", false },
+        .{ "\x1b[?1$p", false },
+        .{ "\x1b[2 q", true },
+        .{ "\x1b[!p", true },
+        .{ "\x1b[65;1;1;2;2$x", true },
+        .{ "\x1b[#{", true },
+        // What ordinary programs send.
+        .{ "\x1b[4:3;58:2::1:2:3m", true },
+        .{ "\x1b[>1u", true },
+        .{ "\x1b[?2026h", true },
+        .{ "\x1b]0;what?\x07", true },
+        .{ "\x1b]7;file://h/a?b\x07", true },
+        .{ "\x1b]8;id=1;https://e.org/?q=1\x1b\\", true },
+        .{ "\x1b]9;4;1;50\x07", true },
+        .{ "\x1b]66;s=2;Big?\x07", true },
+        .{ "\x1b]133;A\x07", true },
+        .{ "\x1b]777;notify;a;b?\x07", true },
+        .{ "\x1b]104\x07", true },
+        .{ "\x1b]112\x07", true },
+        .{ "\x1b]52;c;eA==\x07", true },
+    }) |case| {
+        for (0..case[0].len + 1) |split| {
+            errdefer std.debug.print("{x} split at {d}\n", .{ case[0], split });
+            var f: Filter = .{ .clipboard = true };
+            var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+            defer out.deinit();
+            try f.feed(&out.writer, case[0][0..split]);
+            try f.feed(&out.writer, case[0][split..]);
+            try std.testing.expectEqualStrings(if (case[1]) case[0] else "", out.written());
         }
     }
 }
