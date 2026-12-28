@@ -68,6 +68,10 @@ pub const service_budget_us = 4000;
 /// also bounds the send buffer that PTY output leaves on a connection. A pane
 /// produces at most `read_burst` per turn, so one stream's frames keep up.
 pub const pty_frame_max = 262144;
+/// Largest piece of a record that takes several SCROLLBACK frames, for the
+/// same reason: output of this pane and of its connection's others goes
+/// between two pieces. Only the pixels of images make such records.
+pub const record_piece_max = 262144;
 /// After the leader is reaped, unread output is emulated for at most this
 /// long before the exit is published (a kill's time is bounded). It
 /// also bounds an escaped descendant that keeps the terminal flooded.
@@ -327,6 +331,9 @@ pub const Options = struct {
     colors: ?Vt.QueryColors = null,
     /// The host's cell size in pixels.
     cell: ?Vt.CellSize = null,
+    /// The client draws images on its host terminal. It never changes which
+    /// bytes the client receives.
+    images: bool = false,
 };
 
 pub const OwnedFrame = struct {
@@ -375,6 +382,8 @@ const Marker = struct {
     offset: u64,
     seq: u64,
     size: Size,
+    /// Zero: unknown.
+    cell: Vt.CellSize,
     rows: Vt.Rows,
 };
 
@@ -891,11 +900,18 @@ pub const Pane = struct {
         self.resize_to = null;
         if (std.meta.eql(self.vt.size(), r.size)) return;
         try self.vt.resize(r.size.cols, r.size.rows);
+        self.mark();
+    }
+
+    /// Records the emulator's size and cell size at the head, for a RESIZE
+    /// at that point of every stream. The caller reserved the marker.
+    fn mark(self: *Pane) void {
         self.marker_seq += 1;
         const marker: Marker = .{
             .offset = self.ring.head,
             .seq = self.marker_seq,
-            .size = r.size,
+            .size = self.vt.size(),
+            .cell = self.vt.cellSize(),
             .rows = self.vt.rows(),
         };
         // Several resizes with no intervening bytes have the same effect as
@@ -904,7 +920,7 @@ pub const Pane = struct {
             self.markers.items[self.markers.items.len - 1].offset == self.ring.head)
         {
             self.markers.items[self.markers.items.len - 1] = marker;
-        } else try self.markers.append(self.allocator, marker);
+        } else self.markers.appendAssumeCapacity(marker);
     }
 
     fn desiredSize(self: *Pane, now: i64, force: bool) !void {
@@ -968,7 +984,9 @@ pub const Pane = struct {
             cell = c;
         };
         if (std.meta.eql(cell, self.vt.cellSize())) return;
+        try self.markers.ensureUnusedCapacity(self.allocator, 1);
         try self.vt.setCellSize(cell);
+        self.mark();
         if (self.pty) |p| if (!p.eof) try p.resize(self.ptySize(), cell);
     }
 };
@@ -998,6 +1016,10 @@ pub const Stream = struct {
     history_left: u64 = 0,
     history_end: u64 = 0,
     history_done: bool = false,
+    /// What is left of a record that takes several frames, in `snapshot`,
+    /// and whether the snapshot ends with it.
+    record: []const u8 = "",
+    record_last: bool = false,
     exit_sent: bool = false,
     phase: enum { attached, prepare, snapshot, ready, live, resync, closed } = .attached,
     reason: []const u8 = "requested",
@@ -1071,6 +1093,7 @@ pub const Stream = struct {
         if (self.replay) |s| s.deinit(self.pane.allocator);
         self.snapshot = null;
         self.replay = null;
+        self.record = "";
     }
 
     pub fn destroy(self: *Stream) void {
@@ -1136,7 +1159,13 @@ pub const Stream = struct {
         // keeps more than that, and the config may have changed since.
         self.history_left = self.options.history;
         if (self.options.format == .ghostty) {
-            self.snapshot = try p.vt.streamSnapshot(p.allocator);
+            self.snapshot = p.vt.streamSnapshot(p.allocator) catch |err| switch (err) {
+                // Inside a sequence longer than the emulator keeps, such as an
+                // image sent in one piece: there is a snapshot after its end,
+                // which an exited program never writes.
+                error.Unavailable => return if (p.status == null) error.SnapshotUnavailable else err,
+                else => return err,
+            };
             self.ready = self.snapshot.?.ready;
             self.snap_offset = p.ring.head;
         } else {
@@ -1313,6 +1342,10 @@ pub const Stream = struct {
                     .epoch = m.rows.epoch,
                     .oldest = m.rows.oldest,
                     .active = m.rows.active,
+                    .cell = if (m.cell.width == 0 or m.cell.height == 0) null else @as(
+                        ?Vt.CellSize,
+                        m.cell,
+                    ),
                 },
             );
         };
@@ -1346,12 +1379,22 @@ pub const Stream = struct {
             const aborted = p.vt.rows().epoch != self.ready.epoch;
             if (aborted or
                 self.options.mode == .raw or
-                self.snapshot == null or
-                self.history_left == 0 or
-                self.history_end <= self.ready.oldest) return try self.endHistory(aborted);
+                self.snapshot == null) return try self.endHistory(aborted);
+            if (self.record.len > 0) return try self.recordFrame(max_frame);
+
+            // The images on screen come first, whatever `history` is. Then
+            // the rows, and the images that no row brings after them.
+            const more = self.history_left > 0 and
+                (self.history_end > self.ready.oldest or self.snapshot.?.later_images);
             if (try self.snapshot.?.nextHistory(max_frame - 21)) |chunk| {
-                // A ghostty record cannot be split. Termination is preferable
-                // to emitting an oversized frame or exceeding the row budget.
+                if (!more and !chunk.on_screen) return try self.endHistory(false);
+                if (chunk.bytes.len > max_frame - 21 and chunk.rows == 0) {
+                    self.record = chunk.bytes;
+                    self.record_last = chunk.last;
+                    return try self.recordFrame(max_frame);
+                }
+                // Rows go in whole records. Termination is preferable to
+                // an oversized frame or exceeding the row budget.
                 if (chunk.bytes.len > max_frame - 21 or chunk.rows > self.history_left)
                     return try self.endHistory(false);
                 const frame = try self.historyFrame(
@@ -1372,6 +1415,24 @@ pub const Stream = struct {
         }
 
         return null;
+    }
+
+    /// The next piece of `record`.
+    fn recordFrame(self: *Stream, max_frame: usize) !OwnedFrame {
+        const n = @min(self.record.len, max_frame - 21, record_piece_max);
+        const last = self.record_last and n == self.record.len;
+        const frame = try self.historyFrame(
+            self.record[0..n],
+            self.history_end,
+            0,
+            if (last) 1 else 0,
+        );
+        self.record = self.record[n..];
+        if (last) {
+            self.history_done = true;
+            self.clearSnapshot();
+        }
+        return frame;
     }
 
     fn historyFrame(self: *Stream, bytes: []const u8, end: u64, rows: u32, flags: u8) !OwnedFrame {

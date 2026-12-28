@@ -45,6 +45,7 @@ test {
     _ = @import("app_keys.zig");
     _ = @import("attach.zig");
     _ = @import("attach_tests.zig");
+    _ = @import("pane_image_tests.zig");
     _ = @import("command_prompt.zig");
     _ = @import("confirm_close.zig");
     _ = @import("copy_mode.zig");

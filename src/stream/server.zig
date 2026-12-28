@@ -18,6 +18,9 @@ pub const Server = struct {
     allocator: std.mem.Allocator,
     source: []const u8,
     config: s.Config = .{},
+    /// Bytes of image pixels each new pane stores for each of its two
+    /// screens; zero turns images off.
+    image_bytes: u64 = 0,
     panes: std.ArrayList(*s.Pane) = .empty,
     attachments: std.ArrayList(Attachment) = .empty,
     peers: std.ArrayList(Peer) = .empty,
@@ -119,6 +122,7 @@ pub const Server = struct {
         self.next_pane = try std.math.add(u64, self.next_pane, 1);
         const p = try s.Pane.create(self.allocator, id, size, self.config);
         errdefer p.destroy();
+        try p.vt.setImageLimit(self.image_bytes);
         try self.panes.append(self.allocator, p);
         return p;
     }
@@ -316,6 +320,14 @@ pub const Server = struct {
                             stream.colors_at = stream.pane.colors_seq;
                         }
                         stream.pane.updateColors();
+                    }
+                    if (json.get(parsed.value, "images")) |on| {
+                        if (on != .bool) {
+                            stream.failure = "invalid_params";
+                            stream.closed = true;
+                            return;
+                        }
+                        stream.options.images = on.bool;
                     }
                     try stream.viewport(sz, now);
                 } else {
@@ -524,6 +536,10 @@ fn parseOptions(v: Value, current: ?s.Options) !s.Options {
     if (json.get(v, "claim")) |claim| {
         if (claim != .bool) return error.InvalidParams;
         out.claim = claim.bool;
+    }
+    if (json.get(v, "images")) |on| {
+        if (on != .bool) return error.InvalidParams;
+        out.images = on.bool;
     }
 
     if (json.get(v, "resume")) |r| {
