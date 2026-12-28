@@ -17,6 +17,7 @@ const texts = std.StaticStringMap([]const u8).initComptime(.{
     .{ "conflict.pane_exited", "the pane's process has exited" },
     .{ "conflict.pane_terminating", "the pane's process is being terminated" },
     .{ "conflict.stashed", "the pane is stashed; show it first" },
+    .{ "conflict.stream_limit", "the connection has too many pane streams open" },
     .{ "conflict.recovery_busy", "another recovery operation is running; retry shortly" },
     .{ "conflict.checkpoint_corrupt", "the checkpoint is damaged and cannot be read" },
     .{ "conflict.checkpoint_expired", "the checkpoint has expired" },

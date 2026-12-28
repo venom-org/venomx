@@ -12,6 +12,12 @@ const Vt = @import("vt").Vt;
 const Value = std.json.Value;
 const Attachment = struct { conn: *proto.Connection, id: u32, stream: *s.Stream };
 const Peer = struct { conn: *proto.Connection, high: u32 = 0, turn: u32 = 0 };
+/// Open streams of one connection. A screen has one for each pane it shows.
+pub const max_streams = 256;
+/// The snapshots of one connection's streams, all but the largest, hold at
+/// most this many bytes. The largest is as large as its pane makes it.
+pub const snapshot_budget = 64 << 20;
+
 pub const Authorize = *const fn (?*anyopaque, *const proto.Connection, []const u8) s.Grants;
 
 pub const Server = struct {
@@ -21,6 +27,8 @@ pub const Server = struct {
     /// Bytes of image pixels each new pane stores for each of its two
     /// screens; zero turns images off.
     image_bytes: u64 = 0,
+    max_streams: usize = max_streams,
+    snapshot_budget: u64 = snapshot_budget,
     panes: std.ArrayList(*s.Pane) = .empty,
     attachments: std.ArrayList(Attachment) = .empty,
     peers: std.ArrayList(Peer) = .empty,
@@ -169,6 +177,27 @@ pub const Server = struct {
         if (self.control) |h| h.vtable.closed(h.ptr, conn);
     }
 
+    /// Open streams of `conn`, with those that still owe it an error.
+    fn openStreams(self: *const Server, conn: *const proto.Connection) usize {
+        var n: usize = 0;
+        for (self.attachments.items) |x| {
+            if (x.conn == conn and (!x.stream.closed or x.stream.failure != null)) n += 1;
+        }
+        return n;
+    }
+
+    /// What the snapshots of `conn`'s streams hold now.
+    fn snapshots(self: *const Server, conn: *const proto.Connection) Snapshots {
+        var out: Snapshots = .{};
+        for (self.attachments.items) |x| if (x.conn == conn) {
+            const held = x.stream.held();
+            out.sum += held;
+            out.largest = @max(out.largest, held);
+            if (x.stream.waiting and !x.stream.closed) out.waiting = true;
+        };
+        return out;
+    }
+
     fn fail(self: *Server, conn: *proto.Connection, stream: u32, code: []const u8) !void {
         const bytes = try std.json.Stringify.valueAlloc(
             self.allocator,
@@ -207,6 +236,8 @@ pub const Server = struct {
             if (f.stream == 0 or f.stream % 2 == 0 or f.stream <= p.high)
                 return self.fail(conn, 0, "protocol.bad_frame");
             p.high = f.stream;
+            if (self.openStreams(conn) >= self.max_streams)
+                return self.fail(conn, f.stream, "conflict.stream_limit");
             const parsed = std.json.parseFromSlice(
                 Value,
                 self.allocator,
@@ -388,6 +419,10 @@ pub const Server = struct {
                     (chosen == null or a.id < self.attachments.items[chosen.?].id)) chosen = i;
             }
             const start = chosen orelse fallback orelse continue;
+            const snapshots_held = self.snapshots(conn);
+            // An encode can take tens of milliseconds, and nothing is served
+            // meanwhile: a turn has one, also when its snapshot does not fit.
+            var encoded = false;
             // Try every stream once; an idle first stream must not starve others.
             for (0..self.attachments.items.len) |delta| {
                 const a = self.attachments.items[(start + delta) % self.attachments.items.len];
@@ -413,6 +448,10 @@ pub const Server = struct {
                         a.stream.closed = true;
                     }
                 }
+                if (encoded and a.stream.phase == .prepare and a.stream.failure == null) continue;
+                a.stream.discarded = false;
+                a.stream.room = snapshots_held.room(self.snapshot_budget);
+                a.stream.hurry = snapshots_held.waiting;
                 const next_frame = a.stream.next(conn.max_frame, now) catch |err| blk: {
                     if (err == error.OutOfMemory) return err;
                     // A failed snapshot/stream cannot terminate other peers.
@@ -420,6 +459,7 @@ pub const Server = struct {
                     a.stream.closed = true;
                     break :blk try a.stream.next(conn.max_frame, now);
                 };
+                encoded = encoded or a.stream.discarded;
                 if (next_frame) |frame| {
                     defer frame.deinit(self.allocator);
                     try conn.sendMessage(
@@ -456,6 +496,35 @@ pub const Server = struct {
         }
     }
 };
+
+const Snapshots = struct {
+    sum: u64 = 0,
+    largest: u64 = 0,
+    /// A stream waits for room.
+    waiting: bool = false,
+
+    /// The most bytes one more snapshot may hold, so that all but the
+    /// largest stay within `budget`.
+    fn room(self: Snapshots, budget: u64) u64 {
+        if (self.sum <= budget) return std.math.maxInt(u64);
+        return budget -| (self.sum - self.largest);
+    }
+};
+
+test "one more snapshot leaves all but the largest within the budget" {
+    // (sum, largest, room) for a budget of 100.
+    const all = std.math.maxInt(u64);
+    for ([_][3]u64{
+        .{ 0, 0, all },
+        .{ 100, 60, all },
+        .{ 101, 60, 59 },
+        .{ 900, 900, 100 },
+        .{ 1000, 900, 0 },
+    }) |c| {
+        const held: Snapshots = .{ .sum = c[0], .largest = c[1] };
+        try std.testing.expectEqual(c[2], held.room(100));
+    }
+}
 
 fn uint(v: Value) !u64 {
     if (v != .integer or v.integer < 0 or v.integer > 9007199254740991) return error.InvalidParams;
