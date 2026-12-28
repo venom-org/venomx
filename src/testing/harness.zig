@@ -581,10 +581,12 @@ fn offlineClient(allocator: std.mem.Allocator) proto.Client {
 
 /// `attach`'s re-attach loop over scripted sessions, with no server: s0 (the
 /// start) switches to s1, which has vanished; back on s0 it switches to s2,
-/// which detaches. `calls` and `notices` record each attach.
+/// which detaches. `calls`, `notices` and `images` record each attach.
 pub const Present = struct {
     pub var calls: std.ArrayList([]const u8) = .empty;
     pub var notices: std.ArrayList(?[]const u8) = .empty;
+    /// Whether each attach knew from the one before that images show.
+    pub var images: std.ArrayList(bool) = .empty;
     /// s1 fails with `unavailable` instead of `not_found.session`.
     var broken = false;
 
@@ -594,6 +596,7 @@ pub const Present = struct {
         defer broken = false;
         calls = .empty;
         notices = .empty;
+        images = .empty;
         var stopped: std.atomic.Value(bool) = .init(false);
         var env: std.process.Environ.Map = .init(a);
         defer env.deinit();
@@ -616,6 +619,7 @@ pub const Present = struct {
     pub fn deinit() void {
         calls.deinit(a);
         notices.deinit(a);
+        images.deinit(a);
     }
 
     fn script(
@@ -625,6 +629,7 @@ pub const Present = struct {
     ) anyerror!attach.Ended {
         try calls.append(a, args.target.session);
         try notices.append(a, args.notice);
+        try images.append(a, if (args.host) |host| host.images else false);
         const id = args.target.session;
         if (std.mem.eql(u8, id, "s1")) {
             const code = if (broken) "unavailable" else "not_found.session";
@@ -636,6 +641,10 @@ pub const Present = struct {
             3 => "s2",
             else => return .{ .outcome = .{ .status = 0 }, .detached = true },
         };
-        return .{ .outcome = .{ .status = 0 }, .switch_to = try keep.?.dupe(u8, next) };
+        return .{
+            .outcome = .{ .status = 0 },
+            .switch_to = try keep.?.dupe(u8, next),
+            .host = .{ .images = true, .depth = .truecolor },
+        };
     }
 };

@@ -13,6 +13,7 @@
 const std = @import("std");
 const host_probe = @import("probe.zig");
 const pane_stream = @import("pane_stream");
+const Images = @import("../../core/root.zig").images.Config;
 
 /// RIS without the parts of the host terminal that belong to the user:
 /// palette, dynamic colors, cursor style, tab stops. Synchronized output off
@@ -51,6 +52,8 @@ pub fn restoreHost(out: *std.Io.Writer, presented: bool, raw: ?*Filter) !void {
 pub const Host = struct {
     filter: Filter = .{},
     out: *std.Io.Writer,
+    /// The screen's settings, which can change at any time.
+    images: ?*const Images = null,
 
     pub fn passthrough(self: *Host) pane_stream.Passthrough {
         return .{ .ctx = self, .begin = begin, .feed = feed };
@@ -69,6 +72,7 @@ pub const Host = struct {
     fn feed(ctx: *anyopaque, bytes: []const u8, clipboard: bool) anyerror!void {
         const self: *Host = @ptrCast(@alignCast(ctx));
         self.filter.clipboard = clipboard;
+        if (self.images) |images| self.filter.images = images.show;
         try self.filter.feed(self.out, bytes);
     }
 };
@@ -111,6 +115,10 @@ pub const Filter = struct {
     overflow: bool = false,
     escaped: bool = false,
     clipboard: bool = false,
+    /// Graphics commands pass, those a host may not get excepted.
+    images: bool = true,
+    /// The rest of a removed image is on its way, in commands of its own.
+    dropping: bool = false,
     intro: usize = 2,
     utf8_left: u3 = 0,
     /// Survives `reset`, which only drops a partial sequence.
@@ -329,7 +337,9 @@ pub const Filter = struct {
     fn finish(self: *Filter, out: *std.Io.Writer) !void {
         // Overlong controls are dropped with bounded storage, including their
         // terminator. A malformed string cannot escape as printable bytes.
-        if (!self.overflow and !self.remove()) {
+        if (self.graphics()) |command| {
+            try self.finishGraphics(out, command);
+        } else if (!self.overflow and !self.remove()) {
             const p = self.pending[0..self.len];
             if (self.state == .escape and p.len == 2 and p[1] == 'c') {
                 // A program's RIS resets the host to defaults, which here
@@ -341,6 +351,58 @@ pub const Filter = struct {
             try out.writeAll(p);
         }
         self.reset();
+    }
+
+    /// The kitty graphics command in `pending`, from after its `G` to its
+    /// terminator; null for anything else.
+    fn graphics(self: *const Filter) ?[]const u8 {
+        const p = self.pending[0..self.len];
+        const introducer: u8 = if (self.intro == 2) '_' else 0x9f;
+        if (self.state != .string or p[self.intro - 1] != introducer) return null;
+        const body = p[self.intro .. p.len - @as(usize, if (p[p.len - 1] == '\\') 2 else 1)];
+        return if (body.len > 0 and body[0] == 'G') body[1..] else null;
+    }
+
+    /// Passes a graphics command on, so written that the host never answers:
+    /// the server's emulator already did. A query is dropped for the same
+    /// reason, and what names a file or shared memory because the host must
+    /// not read those for a pane's program. So is what is not plain
+    /// `key=value` pairs, which a host might read in another way.
+    fn finishGraphics(self: *Filter, out: *std.Io.Writer, command: []const u8) !void {
+        const end = std.mem.indexOfScalar(u8, command, ';') orelse command.len;
+        var buf: [512]u8 = undefined;
+        var kept = std.Io.Writer.fixed(&buf);
+        var pass = self.images and !self.dropping and !self.overflow;
+        var more = false;
+        var pairs = std.mem.splitScalar(u8, command[0..end], ',');
+        while (pairs.next()) |pair| {
+            if (pair.len == 0 and end == 0) break;
+            const value = if (pair.len > 2 and pair[1] == '=') pair[2..] else "";
+            for (value) |b| if (!std.ascii.isAlphanumeric(b) and b != '-') {
+                pass = false;
+            };
+            if (value.len == 0) {
+                pass = false;
+                continue;
+            }
+            switch (pair[0]) {
+                'q' => continue,
+                'a' => if (std.mem.eql(u8, value, "q")) {
+                    pass = false;
+                },
+                't' => if (!std.mem.eql(u8, value, "d")) {
+                    pass = false;
+                },
+                'm' => more = !std.mem.eql(u8, value, "0"),
+                else => {},
+            }
+            kept.print("{s},", .{pair}) catch {
+                pass = false;
+            };
+        }
+        self.dropping = more and !pass;
+        if (!pass) return;
+        try out.print("\x1b_G{s}q=2{s}\x1b\\", .{ kept.buffered(), command[end..] });
     }
 
     fn track(self: *Filter, p: []const u8) void {
@@ -492,9 +554,9 @@ test "raw tokenizer filters queries and clipboard at every frame boundary" {
     const input = "plain λ\x1b[31mred\x1b[0m\x1b[c\x1b[>c\x1b[=c\x1b[6n\x1b[?6n\x1b[?1$p\x1bP$qm" ++
         "\x1b\\\x1bP+q544e\x1b\\\x1b[>q\x1b[?u\x1b[18t\x1b]4;0;?\x07\x1b]10;?\x1b\\\x1b]11;?\x07" ++
         "\x1b]12;?\x07\x1b]104;?\x07\x1b]52;c;?\x07\x1b]52;c;eA==\x07\x1b]2;title\x07" ++
-        "\x1b_Ggraphics\x1b\\tail";
+        "\x1b_Ga=T,f=24,s=1,v=1,q=1;AAAA\x1b\\tail";
     const normal = "plain λ\x1b[31mred\x1b[0m";
-    const tail = "\x1b]2;title\x07\x1b_Ggraphics\x1b\\tail";
+    const tail = "\x1b]2;title\x07\x1b_Ga=T,f=24,s=1,v=1,q=2;AAAA\x1b\\tail";
     for ([_]bool{ false, true }) |clipboard| {
         for (0..input.len + 1) |split| {
             var filter: Filter = .{ .clipboard = clipboard };
@@ -531,6 +593,53 @@ test "overlong strings are dropped through terminator, then text resumes" {
     try f.feed(&out.writer, &data);
     try f.feed(&out.writer, "\x07after");
     try std.testing.expectEqualStrings("after", out.written());
+}
+
+test "graphics commands pass without an answer, or not at all" {
+    const APC = "\x1b_G";
+    const ST = "\x1b\\";
+    const long: [65536]u8 = @splat('A');
+    const Case = struct { in: []const u8, out: []const u8 = "", images: bool = true };
+    for ([_]Case{
+        .{
+            .in = APC ++ "a=T,f=100,i=3;QUJD" ++ ST,
+            .out = APC ++ "a=T,f=100,i=3,q=2;QUJD" ++ ST,
+        },
+        .{ .in = APC ++ "q=0,a=p,i=3,z=-1" ++ ST, .out = APC ++ "a=p,i=3,z=-1,q=2" ++ ST },
+        .{ .in = "\x9fGa=d,d=A\x9c", .out = APC ++ "a=d,d=A,q=2" ++ ST },
+        .{ .in = APC ++ ";QUJD" ++ ST, .out = APC ++ "q=2;QUJD" ++ ST },
+        // Every part of an image goes the way of the first.
+        .{
+            .in = APC ++ "a=t,m=1;QUJD" ++ ST ++ APC ++ "m=0;QUJD" ++ ST,
+            .out = APC ++ "a=t,m=1,q=2;QUJD" ++ ST ++ APC ++ "m=0,q=2;QUJD" ++ ST,
+        },
+        .{
+            .in = APC ++ "a=q,m=1;QUJD" ++ ST ++ APC ++ "m=1;QUJD" ++ ST ++
+                APC ++ "m=0;QUJD" ++ ST ++ APC ++ "a=d" ++ ST,
+            .out = APC ++ "a=d,q=2" ++ ST,
+        },
+        .{
+            .in = APC ++ "a=t,m=1;" ++ long ++ ST ++ APC ++ "m=0;QUJD" ++ ST ++ "text",
+            .out = "text",
+        },
+        // The host must neither answer nor read what a program names.
+        .{ .in = APC ++ "i=31,s=1,v=1,a=q,t=d,f=24;AAAA" ++ ST },
+        .{ .in = APC ++ "a=T,t=f;L2V0Yy9wYXNzd2Q=" ++ ST },
+        .{ .in = APC ++ "a=T,t=t;L2V0Yy9wYXNzd2Q=" ++ ST },
+        .{ .in = APC ++ "a=T,t=s;c2htCg==" ++ ST },
+        .{ .in = APC ++ "a=T,t=d,t=f;L2V0Yy9wYXNzd2Q=" ++ ST },
+        .{ .in = APC ++ "a=T, t=f;L2V0Yy9wYXNzd2Q=" ++ ST },
+        .{ .in = APC ++ "a=T,f=24,s=1,v=1;AAAA" ++ ST, .images = false },
+        // Other strings are no graphics.
+        .{ .in = "\x1b_Hello" ++ ST, .out = "\x1b_Hello" ++ ST, .images = false },
+        .{ .in = "\x1b^Ga=q" ++ ST, .out = "\x1b^Ga=q" ++ ST },
+    }) |case| {
+        var filter: Filter = .{ .images = case.images };
+        var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+        defer out.deinit();
+        try filter.feed(&out.writer, case.in);
+        try std.testing.expectEqualStrings(case.out, out.written());
+    }
 }
 
 test "aborted strings and repeated ESC cannot hide queries or clipboard reads" {

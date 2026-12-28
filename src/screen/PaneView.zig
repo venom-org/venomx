@@ -7,6 +7,7 @@
 const std = @import("std");
 const term = @import("venom-term");
 const Vt = @import("vt").Vt;
+const placeholder = @import("vt").placeholder;
 const pane_stream = @import("pane_stream");
 const copy_mode = @import("copy_mode.zig");
 const Rect = @import("../core/root.zig").geometry.Rect;
@@ -238,7 +239,8 @@ pub fn hasSelection(p: *const PaneView) bool {
 }
 
 /// The selected text, rows joined by newlines without their trailing
-/// blanks; null with no selection in the current epoch. Owned by `a`.
+/// blanks; null with no selection in the current epoch. The cells of an
+/// image are spaces, whatever text it covers. Owned by `a`.
 pub fn selectionText(p: *const PaneView, a: std.mem.Allocator) !?[]u8 {
     const s = p.selection orelse return null;
     const vt = p.stream.vt orelse return null;
@@ -247,8 +249,19 @@ pub fn selectionText(p: *const PaneView, a: std.mem.Allocator) !?[]u8 {
     const start, const end = s.ordered();
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(a);
-    var row = @max(start.row, r.oldest);
+    const shows_images = p.stream.images;
+    var images: []Vt.ImagePlacement = &.{};
+    defer a.free(images);
+    var images_top = @max(start.row, r.oldest);
+    var row = images_top;
     while (row <= end.row and row < r.end) : (row += 1) {
+        // The placements of one screenful of rows at a time.
+        if (shows_images and (row == images_top or row - images_top >= vt.size().rows)) {
+            const next = try vt.imagePlacements(a, r.epoch, row);
+            a.free(images);
+            images = next;
+            images_top = row;
+        }
         const from: u16 = if (row == start.row) start.col else 0;
         const to: u16 = if (row == end.row)
             @min(end.col, vt.size().cols -| 1)
@@ -259,7 +272,9 @@ pub fn selectionText(p: *const PaneView, a: std.mem.Allocator) !?[]u8 {
         while (col <= to) : (col += 1) {
             const cell = try vt.readCell(a, r.epoch, row, col);
             defer a.free(cell.text);
-            if (cell.width != 0) try out.appendSlice(a, cell.text);
+            if (placeholder.isIn(cell.text) or covered(images, row - images_top, col)) {
+                try out.append(a, ' ');
+            } else if (cell.width != 0) try out.appendSlice(a, cell.text);
         }
         // Trailing blanks are layout, not text.
         while (out.items.len > line_start and
@@ -267,6 +282,16 @@ pub fn selectionText(p: *const PaneView, a: std.mem.Allocator) !?[]u8 {
         if (row != end.row) try out.append(a, '\n');
     }
     return try out.toOwnedSlice(a);
+}
+
+/// Whether one of `images` hides the text at `row`, counted from the row
+/// they were listed from, and `col`.
+fn covered(images: []const Vt.ImagePlacement, row: u64, col: u16) bool {
+    return for (images) |i| {
+        if (i.z >= 0 and
+            row >= i.row and row < @as(i64, i.row) + i.rows and
+            col >= i.col and col < @as(i64, i.col) + i.cols) break true;
+    } else false;
 }
 
 // ------------------------------------------------------------ copy mode
