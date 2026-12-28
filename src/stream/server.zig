@@ -420,6 +420,9 @@ pub const Server = struct {
             }
             const start = chosen orelse fallback orelse continue;
             const snapshots_held = self.snapshots(conn);
+            // An encode can take tens of milliseconds, and nothing is served
+            // meanwhile: a turn has one, also when its snapshot does not fit.
+            var encoded = false;
             // Try every stream once; an idle first stream must not starve others.
             for (0..self.attachments.items.len) |delta| {
                 const a = self.attachments.items[(start + delta) % self.attachments.items.len];
@@ -445,6 +448,8 @@ pub const Server = struct {
                         a.stream.closed = true;
                     }
                 }
+                if (encoded and a.stream.phase == .prepare and a.stream.failure == null) continue;
+                a.stream.discarded = false;
                 a.stream.room = snapshots_held.room(self.snapshot_budget);
                 a.stream.hurry = snapshots_held.waiting;
                 const next_frame = a.stream.next(conn.max_frame, now) catch |err| blk: {
@@ -454,6 +459,7 @@ pub const Server = struct {
                     a.stream.closed = true;
                     break :blk try a.stream.next(conn.max_frame, now);
                 };
+                encoded = encoded or a.stream.discarded;
                 if (next_frame) |frame| {
                     defer frame.deinit(self.allocator);
                     try conn.sendMessage(

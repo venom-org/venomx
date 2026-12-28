@@ -1029,6 +1029,8 @@ pub const Stream = struct {
     /// is when that much fits.
     waiting: bool = false,
     wanted: u64 = 0,
+    /// The last `next` encoded a snapshot that did not fit.
+    discarded: bool = false,
     /// The last frame in a hurry was backfill, so output is next.
     backfilled: bool = false,
     exit_sent: bool = false,
@@ -1214,6 +1216,7 @@ pub const Stream = struct {
         self.wanted = self.held();
         if (self.wanted > self.room) {
             self.waiting = true;
+            self.discarded = true;
             self.clearSnapshot();
             return error.SnapshotUnavailable;
         }

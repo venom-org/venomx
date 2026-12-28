@@ -331,15 +331,21 @@ test "snapshots of one connection wait for room, also behind a pane that floods"
     // Output is pending on the first pane at every turn.
     const image = side * side * 3;
     var text_first = false;
+    var tried: usize = 0;
     for (0..2000) |_| {
         try flooding.feed("x");
         _ = try w.step(&server, &views);
         var sum: u64 = 0;
         var largest: u64 = 0;
+        var known: usize = 0;
         for (server.attachments.items) |x| {
             sum += x.stream.held();
             largest = @max(largest, x.stream.held());
+            if (x.stream.wanted > 0) known += 1;
         }
+        // One encode in a turn, whether its snapshot fits or not.
+        try expect(known <= tried + 1);
+        tried = known;
         try expect(sum - largest <= server.snapshot_budget);
         try expect(largest < 2 * image);
         if (clients[5].phase == .live and clients[4].phase != .live) text_first = true;
