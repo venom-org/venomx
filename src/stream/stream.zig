@@ -1020,6 +1020,17 @@ pub const Stream = struct {
     /// and whether the snapshot ends with it.
     record: []const u8 = "",
     record_last: bool = false,
+    /// Set by the server before each `next`: the most bytes a new snapshot
+    /// may hold, and whether another stream of the connection waits for
+    /// this one's to go.
+    room: u64 = std.math.maxInt(u64),
+    hurry: bool = false,
+    /// The last snapshot did not fit in `room`, and its size: the next try
+    /// is when that much fits.
+    waiting: bool = false,
+    wanted: u64 = 0,
+    /// The last frame in a hurry was backfill, so output is next.
+    backfilled: bool = false,
     exit_sent: bool = false,
     phase: enum { attached, prepare, snapshot, ready, live, resync, closed } = .attached,
     reason: []const u8 = "requested",
@@ -1096,6 +1107,13 @@ pub const Stream = struct {
         self.record = "";
     }
 
+    /// The bytes of the snapshot this stream holds.
+    pub fn held(self: *const Stream) u64 {
+        if (self.snapshot) |s| return s.bytes.len;
+        if (self.replay) |s| return s.bytes.len;
+        return 0;
+    }
+
     pub fn destroy(self: *Stream) void {
         const p = self.pane;
         self.clearSnapshot();
@@ -1150,6 +1168,8 @@ pub const Stream = struct {
     fn prepare(self: *Stream) !void {
         const p = self.pane;
         self.clearSnapshot();
+        self.waiting = self.wanted > self.room;
+        if (self.waiting) return error.SnapshotUnavailable;
         self.prefix_at = 0;
         self.history_done = false;
         self.exit_sent = false;
@@ -1189,6 +1209,13 @@ pub const Stream = struct {
                 .cols = sz.cols,
                 .rows = sz.rows,
             };
+        }
+
+        self.wanted = self.held();
+        if (self.wanted > self.room) {
+            self.waiting = true;
+            self.clearSnapshot();
+            return error.SnapshotUnavailable;
         }
 
         self.history_end = self.ready.top;
@@ -1252,7 +1279,9 @@ pub const Stream = struct {
             .prepare => {
                 self.prepare() catch |err| {
                     if (err == error.SnapshotUnavailable) return null;
-                    return err;
+                    // The largest allocation there is: without memory for it
+                    // this stream ends, not the server.
+                    return if (err == error.OutOfMemory) error.SnapshotTooLarge else err;
                 };
                 return self.next(max_frame, now);
             },
@@ -1324,6 +1353,11 @@ pub const Stream = struct {
             return self.next(max_frame, now);
         }
 
+        // Backfill waits for output, but not while another stream waits for
+        // this snapshot's memory: under a flood it would never end.
+        self.backfilled = self.hurry and !self.history_done and !self.backfilled;
+        if (self.backfilled) return try self.backfillFrame(max_frame);
+
         var marker: ?Marker = null;
         for (p.markers.items) |m| if (m.seq > self.marker_seq and m.offset >= self.send_offset) {
             marker = m;
@@ -1375,46 +1409,48 @@ pub const Stream = struct {
             };
         };
 
-        if (!self.history_done) {
-            const aborted = p.vt.rows().epoch != self.ready.epoch;
-            if (aborted or
-                self.options.mode == .raw or
-                self.snapshot == null) return try self.endHistory(aborted);
-            if (self.record.len > 0) return try self.recordFrame(max_frame);
+        return if (self.history_done) null else try self.backfillFrame(max_frame);
+    }
 
-            // The images on screen come first, whatever `history` is. Then
-            // the rows, and the images that no row brings after them.
-            const more = self.history_left > 0 and
-                (self.history_end > self.ready.oldest or self.snapshot.?.later_images);
-            if (try self.snapshot.?.nextHistory(max_frame - 21)) |chunk| {
-                if (!more and !chunk.on_screen) return try self.endHistory(false);
-                if (chunk.bytes.len > max_frame - 21 and chunk.rows == 0) {
-                    self.record = chunk.bytes;
-                    self.record_last = chunk.last;
-                    return try self.recordFrame(max_frame);
-                }
-                // Rows go in whole records. Termination is preferable to
-                // an oversized frame or exceeding the row budget.
-                if (chunk.bytes.len > max_frame - 21 or chunk.rows > self.history_left)
-                    return try self.endHistory(false);
-                const frame = try self.historyFrame(
-                    chunk.bytes,
-                    chunk.end_row,
-                    chunk.rows,
-                    if (chunk.last) 1 else 0,
-                );
-                self.history_left -= chunk.rows;
-                self.history_end = chunk.end_row - chunk.rows;
-                if (chunk.last) {
-                    self.history_done = true;
-                    self.clearSnapshot();
-                }
-                return frame;
+    /// The next frame of images and history after READY, or the end of them.
+    fn backfillFrame(self: *Stream, max_frame: usize) !OwnedFrame {
+        const p = self.pane;
+        const aborted = p.vt.rows().epoch != self.ready.epoch;
+        if (aborted or
+            self.options.mode == .raw or
+            self.snapshot == null) return try self.endHistory(aborted);
+        if (self.record.len > 0) return try self.recordFrame(max_frame);
+
+        // The images on screen come first, whatever `history` is. Then
+        // the rows, and the images that no row brings after them.
+        const more = self.history_left > 0 and
+            (self.history_end > self.ready.oldest or self.snapshot.?.later_images);
+        if (try self.snapshot.?.nextHistory(max_frame - 21)) |chunk| {
+            if (!more and !chunk.on_screen) return try self.endHistory(false);
+            if (chunk.bytes.len > max_frame - 21 and chunk.rows == 0) {
+                self.record = chunk.bytes;
+                self.record_last = chunk.last;
+                return try self.recordFrame(max_frame);
             }
-            return try self.endHistory(false);
+            // Rows go in whole records. Termination is preferable to
+            // an oversized frame or exceeding the row budget.
+            if (chunk.bytes.len > max_frame - 21 or chunk.rows > self.history_left)
+                return try self.endHistory(false);
+            const frame = try self.historyFrame(
+                chunk.bytes,
+                chunk.end_row,
+                chunk.rows,
+                if (chunk.last) 1 else 0,
+            );
+            self.history_left -= chunk.rows;
+            self.history_end = chunk.end_row - chunk.rows;
+            if (chunk.last) {
+                self.history_done = true;
+                self.clearSnapshot();
+            }
+            return frame;
         }
-
-        return null;
+        return try self.endHistory(false);
     }
 
     /// The next piece of `record`.

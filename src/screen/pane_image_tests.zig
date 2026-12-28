@@ -295,3 +295,89 @@ test "a snapshot due inside a very long sequence waits for its end" {
     try w.settle(&server, &.{ &c, &late });
     try expectEqual(pane_stream.Phase.closed, late.phase);
 }
+
+test "snapshots of one connection wait for room, also behind a pane that floods" {
+    var server = imageServer();
+    defer server.deinit();
+    // Less than one image: a second snapshot with one never fits beside it.
+    server.snapshot_budget = 100_000;
+    const flooding = try server.createPane(size);
+    const quiet = try server.createPane(size);
+    const text = try server.createPane(size);
+    for ([_]*s.Pane{ flooding, quiet }) |p| {
+        try p.vt.setCellSize(cell);
+        try sendImage(p, 1, 0x55);
+    }
+    try text.feed("plain");
+    var w = try Wire.init(max_frame);
+    defer w.deinit(&server);
+
+    var clients: [6]PaneStream = undefined;
+    var views: [clients.len]*PaneStream = undefined;
+    for (&clients, &views, 0..) |*c, *view, i| {
+        c.* = try client(@intCast(2 * i + 1), 0);
+        view.* = c;
+        // The last shows a pane with no image, which fits beside a large one.
+        const id = if (i == clients.len - 1) text.id else if (i == 0) flooding.id else quiet.id;
+        a.free(c.pane);
+        c.pane = try a.dupe(u8, id);
+    }
+    defer for (&clients) |*c| c.deinit();
+    for (views) |c| {
+        try c.attach(null);
+        try w.send(&server, c);
+    }
+
+    // Output is pending on the first pane at every turn.
+    const image = side * side * 3;
+    var text_first = false;
+    for (0..2000) |_| {
+        try flooding.feed("x");
+        _ = try w.step(&server, &views);
+        var sum: u64 = 0;
+        var largest: u64 = 0;
+        for (server.attachments.items) |x| {
+            sum += x.stream.held();
+            largest = @max(largest, x.stream.held());
+        }
+        try expect(sum - largest <= server.snapshot_budget);
+        try expect(largest < 2 * image);
+        if (clients[5].phase == .live and clients[4].phase != .live) text_first = true;
+    }
+    try expect(text_first);
+    // The flood has not stopped, and every pane is there.
+    for (&clients) |*c| try expectEqual(pane_stream.Phase.live, c.phase);
+    try w.settle(&server, &views);
+    for (clients[1..5]) |*c| try expectImage(c, quiet, 1, 0x55);
+    try expectImage(&clients[0], flooding, 1, 0x55);
+    try expectEqual(0, flooding.resync_count + quiet.resync_count);
+}
+
+test "a connection has a limit of open streams, and a closed one makes room" {
+    var server = imageServer();
+    defer server.deinit();
+    server.max_streams = 2;
+    _ = try server.createPane(size);
+    var w = try Wire.init(max_frame);
+    defer w.deinit(&server);
+    var clients: [4]PaneStream = undefined;
+    for (&clients, 0..) |*c, i| c.* = try client(@intCast(2 * i + 1), 0);
+    defer for (&clients) |*c| c.deinit();
+    const views = [_]*PaneStream{ &clients[0], &clients[1], &clients[2], &clients[3] };
+    for (views[0..3]) |c| {
+        try c.attach(null);
+        try w.send(&server, c);
+    }
+    try w.settle(&server, &views);
+    try expectEqual(pane_stream.Phase.live, clients[0].phase);
+    try expectEqual(pane_stream.Phase.live, clients[1].phase);
+    try expectEqual(pane_stream.Phase.closed, clients[2].phase);
+    try std.testing.expectEqualStrings("conflict.stream_limit", clients[2].closed.?);
+
+    try clients[0].detach();
+    try w.send(&server, &clients[0]);
+    try clients[3].attach(null);
+    try w.send(&server, &clients[3]);
+    try w.settle(&server, &views);
+    try expectEqual(pane_stream.Phase.live, clients[3].phase);
+}
