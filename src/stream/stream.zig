@@ -232,10 +232,21 @@ pub const SnapshotBudget = struct {
 
     /// The stream took a snapshot of `bytes` at `now`.
     pub fn spend(self: *SnapshotBudget, now: i64, bytes: u64) void {
+        // Time that passed with a full bucket pays off nothing.
+        _ = self.ready(now);
         if (self.tokens == burst) self.since = now;
         self.tokens -= @intCast(1 + bytes / bytes_per_token);
     }
 };
+
+test "SnapshotBudget: a full bucket earns nothing towards a snapshot that comes late" {
+    var budget: SnapshotBudget = .{};
+    budget.spend(0, 0);
+    // Granted at 0, encoded only at 5000: four tokens by then, and four owed.
+    budget.spend(5000, 7 * SnapshotBudget.bytes_per_token);
+    try std.testing.expect(!budget.ready(5499));
+    try std.testing.expect(budget.ready(5500));
+}
 
 test "SnapshotBudget spends a burst, then earns one token per refill" {
     const large = 7 * SnapshotBudget.bytes_per_token;
