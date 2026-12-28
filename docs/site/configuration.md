@@ -195,7 +195,8 @@ the kitty graphics protocol: `show` (default `true`) and `max_bytes` (default
 of uncompressed pixels. The oldest images go first, and the alternate screen
 has as much again. A program that asks whether images work hears yes only once
 a screen whose terminal can show them (kitty, Ghostty) has attached. Turning
-`show` off deletes the images of open panes.
+`show` off deletes the images of open panes. See
+[Images](apps.md#images) for what a program and your terminal need.
 
 **`daemon`** holds `startup` (`"explicit"` or `"on-demand"`),
 `interactive_start` (whether `venomx` and `venomx new` may start a server)

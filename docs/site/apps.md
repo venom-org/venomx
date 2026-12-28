@@ -63,6 +63,41 @@ queries in a pane of a throwaway server.
 | Images: sixel | no | Not supported, and not advertised in `DA1`. | code |
 | Images: kitty graphics | partial | Screens draw the images a program sends in the escape sequence itself (RGB, RGBA, PNG), up to `images.max_bytes` for each pane, also in history and in copy mode. An image keeps its aspect ratio within its cells. Animations do not play. `attach --raw=true` passes them to the host terminal. Files and shared memory are refused. A program that asks gets an answer while a screen is attached whose terminal can show images (kitty, Ghostty, in true colour), or when the last screen to leave was one. Otherwise, and with `images.show` off, it gets none and sees no support. | code, run |
 
+### Images
+
+A program shows images in a pane with the kitty graphics protocol. It is on by
+default, and three things must hold:
+
+- **The terminal you attach from** is kitty or Ghostty, in true colour. In
+  WezTerm, iTerm2 and others the pane works and its images are not drawn.
+- **The program sends the image itself** (`t=d`, in one escape sequence or in
+  parts), as RGB, RGBA or PNG. venomx refuses the name of a file, a temporary
+  file or shared memory, and answers such a query with an error, so a program
+  that asks first falls back to sending the data.
+- **`images.show` is on**, and the image fits in `images.max_bytes`
+  ([Configuration](configuration.md)).
+
+An image is part of its pane: it is cut off at the pane's edge, scrolls with
+the text, is there in history and copy mode, and goes when the program deletes
+it, or the pane closes. It stays in the server when you detach, and is drawn
+again when you attach. A [checkpoint](daemon.md#checkpoints-and-restore) holds
+no images, so they are lost when the server stops.
+
+Some programs, such as the coding agent pi, do not ask the terminal. They look
+for its name in the environment, `TERM_PROGRAM=ghostty` or `KITTY_WINDOW_ID`
+for example, which a pane has from the terminal the server was started in (see
+[The environment](#the-environment)). When such a program shows no images
+because the server was started elsewhere, give the pane the name:
+
+```sh
+venomx pane open --session s0 --env '[{"name":"TERM_PROGRAM","value":"ghostty"}]' --argv '["pi"]'
+```
+
+When it sends images that your terminal cannot show, set `images.show` to
+`false`, or use the program's own setting (`PI_IMAGE_PROTOCOL=none` for pi).
+
+In kitty, an image can hide the cursor of copy mode while the cursor is on it.
+
 ## Talking to venomx
 
 No library is needed: an app runs the `venomx` CLI, which finds the server
