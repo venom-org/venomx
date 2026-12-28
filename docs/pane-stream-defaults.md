@@ -9,7 +9,7 @@ numbers for each one.
 | `client_backlog_bytes` | 256 KiB | **1 MiB** | Same check; it stays equal to the ring |
 | `latest_hold_ms` | 1000 | Confirmed | 12 flips/min with two people typing at once (260 with no hold); hands over within one key once the writer has paused 1 s |
 | `resize_coalesce_ms` | 30 | Confirmed | Halves applied sizes on a 60 Hz drag and quarters them at 125 Hz; the last size lands within 31 ms |
-| Overflow snapshots | 1/s per stream | **4 at once, then 10/s** | The attach snapshot armed the 1 s throttle, so a flood just after attach froze the client until 1 s after attach. See *Overflow snapshots, revisited* |
+| Overflow snapshots | 1/s per stream | **4 at once, then 10/s, fewer with images** | The attach snapshot armed the 1 s throttle, so a flood just after attach froze the client until 1 s after attach. See *Overflow snapshots, revisited* and *Snapshots with images* |
 | PTY frame size | up to `max_frame` | **256 KiB** | Added: a lagging client holds about 0.38 MiB instead of 0.83 MiB, and waits 1.0 s instead of 1.8 s between frames at 256 KiB/s. See *Slow clients and large frames* |
 
 ## Method
@@ -311,9 +311,9 @@ so the benefit is mostly fewer repaints for the program and less output to send.
 
 ## Overflow snapshots (one per second)
 
-Requested resyncs are not throttled, so a client asking at a chosen rate
-measures the cost of faster snapshots without changing code. Pane 200×50,
-10,000 lines of scrollback, idle:
+Requested resyncs were not throttled then (they are now: see *Snapshots with
+images*), so a client asking at a chosen rate measured the cost of faster
+snapshots without changing code. Pane 200×50, 10,000 lines of scrollback, idle:
 
 | Snapshots/s | Daemon CPU | RESYNC to READY, p50 / p99 | Echo p50 / max, sibling pane |
 |---:|---:|---:|---:|
@@ -378,12 +378,42 @@ snapshot from it stalled every run with the faster server: 58.6 and 14.8 MiB/s.
 In an earlier round of the 16 MiB styled flood, one trial of 10 before the
 change stalled at 22.6 MiB/s.
 
+### Snapshots with images
+
+2026-12-28. A snapshot carries the pixels of the pane's images, so its cost
+grows with them: 0.2 ms for 2000 rows of text at 200×50, about 20 ms with seven
+images of 1920×1080 (58 MB, just under the default `images.max_bytes` for one
+terminal screen), about 45 ms with fourteen, seven on each of the two screens.
+A client that kept overflowing on those took a third of the reactor. The
+snapshots a client asked for had no limit at all.
+
+A snapshot now costs one token, and one more for each 8 MiB it holds. The size
+is known only after the encode, so a stream with a token gets its snapshot at
+once and owes the rest. Requested snapshots have a bucket of their own. The
+`images` scenario, 9 s per run, a client that takes 2 MiB/s of a 20 MiB/s
+program ("overflows") and one that sends `RESYNC` after every `READY`
+("asks"), before → after. The daemon's CPU for the same program with a client
+that keeps up is 5 to 8%, and is part of the first column:
+
+| Images | Overflows: daemon CPU | snapshots/s | Asks: daemon CPU | snapshots/s |
+|---:|---:|---:|---:|---:|
+| 0 | 7.6% → 5.9% | 6.7 → 6.7 | 97.9% → 0.9% | 4368 → 10 |
+| 1 | 6.7% → 6.8% | 6.7 → 5.0 | 99.9% → 1.3% | 649 → 5.0 |
+| 7 | 23.2% → 8.7% | 6.7 → 1.4 | 99.7% → 3.8% | 46 → 1.4 |
+| 14 | 42.0% → 9.1% | 6.8 → 0.8 | 99.8% → 4.2% | 21 → 0.8 |
+
+So a client that never keeps up costs about 3% more than one that does. Its
+screen stands still for longer in exchange: up to 0.6 s with seven images and
+1.3 s with fourteen, against 0.13 s. A single encode still holds up the other
+panes for as long as it takes.
+
 ## Reproducing one number
 
 ```sh
 python3 test/pane_stream_bench.py zig-out/release/bin/venomx --only trials --trials 5
 python3 test/pane_stream_bench.py zig-out/release/bin/venomx --only hold --typing 12
 python3 test/pane_stream_bench.py zig-out/release/bin/venomx --only frames,stalled
+python3 test/pane_stream_bench.py zig-out/release/bin/venomx --only images
 ```
 
 `venomx doctor` now reports the total in `pane_stream.state` (`N stream

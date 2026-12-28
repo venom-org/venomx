@@ -357,7 +357,6 @@ pub const Server = struct {
                 stream.closed = true;
             },
             s.Kind.resize, s.Kind.resync => {
-                if (f.kind == s.Kind.resync and stream.phase != .live) return;
                 const parsed = std.json.parseFromSlice(
                     Value,
                     self.allocator,
@@ -400,7 +399,7 @@ pub const Server = struct {
                     }
                     try stream.viewport(sz, now);
                 } else {
-                    var options = parseOptions(parsed.value, stream.options) catch |err| {
+                    var options = parseOptions(parsed.value, stream.askedOptions()) catch |err| {
                         stream.failure = parseCode(err);
                         stream.closed = true;
                         return;
@@ -412,7 +411,7 @@ pub const Server = struct {
                     }
                     if (json.get(parsed.value, "cell") != null and stream.grants.write)
                         stream.noteCell();
-                    stream.options = options;
+                    stream.requestResync(options);
                     try self.noteImages(conn, options.images);
                     try stream.viewport(options.size, now);
                     // Only INPUT and a frame that itself says
@@ -423,7 +422,6 @@ pub const Server = struct {
                         false;
                     if (claims) try stream.pane.activity(stream, now);
                     try stream.pane.updateCell();
-                    stream.requestResync();
                 }
             },
             else => {

@@ -54,9 +54,18 @@ Clients have independent cursors into it. Snapshot prefixes and history are
 owned per stream and emitted lazily; live bytes take priority over history.
 History records too large for the negotiated frame limit, or beyond the
 requested row budget, end backfill early with LAST. Epoch changes end it
-with LAST|ABORTED. A stream that keeps overflowing gets at most four
-overflow snapshots back to back, then one per 100 ms; attach and requested
-snapshots do not count.
+with LAST|ABORTED.
+
+A stream that keeps overflowing gets at most four overflow snapshots back to
+back, then one per 100 ms. One that holds images costs more to encode and
+counts for more: 100 ms for each 8 MiB on top. It is paid off afterwards, so
+the first is never late. Snapshots a client asks for with `RESYNC` have the
+same limit, counted apart; the attach snapshot does not count. Until a
+stream may have its next snapshot, nothing is sent on it and it holds none.
+A client's `RESYNC` is never dropped: past the limit it waits, and one that
+arrives while a snapshot is on its way takes effect at once, except for
+another mode, format or history, which it gets in a new snapshot after that
+one's `READY`.
 
 The reactor can emulate a flood faster than a client takes it for a moment,
 while the client draws. When a pane's fastest live stream is more than half
