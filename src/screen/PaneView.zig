@@ -18,6 +18,8 @@ pub const Point = copy_mode.Point;
 const MouseAction = @FieldType(term.Input.Mouse, "action");
 
 stream: PaneStream,
+/// The cell size this screen assumed for the pane, until the server says one.
+guessed_cell: ?Vt.CellSize = null,
 /// Absolute top row while scrolled back; null follows the active area.
 scroll: ?u64 = null,
 scroll_epoch: u64 = 0,

@@ -1804,8 +1804,12 @@ pub const App = struct {
             const stream = &p.stream;
             // Raw output that falls back to drawing starts from a snapshot
             // without the pane's cell size, and the server may never say it.
-            // No image can be placed without one.
-            if (stream.pane_cell == null) stream.pane_cell = stream.cell;
+            // No image can be placed without one, so this terminal's stands
+            // in for it, in the font size of the moment.
+            if (stream.pane_cell == null or std.meta.eql(stream.pane_cell, p.guessed_cell)) {
+                stream.pane_cell = stream.cell;
+                p.guessed_cell = stream.cell;
+            }
             // Sent once the stream is past its handshake, and on a change.
             try stream.setImages(on);
             // A client that only watches has no RESIZE to say it in, so it

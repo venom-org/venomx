@@ -244,6 +244,66 @@ test "copying an image gives spaces, and its text where images are not shown" {
     }
 }
 
+test "copying text below an image, or from the history above it, loses none" {
+    var s: Shown = undefined;
+    try s.init();
+    defer s.deinit();
+    const app = &s.scene.screen.app;
+    const image = "\x1b_Ga=T,f=24,i=1,s=1,v=1,c=4,r=2,C=1,q=2;AAAA\x1b\\";
+    const p = try live(app, "p0", "above\r\n" ++ image ++ "covered\r\ncovered\r\nbelow");
+    const vt = p.stream.vt.?;
+    const Case = struct { from: u64, to: u64, text: []const u8 };
+    for ([_]Case{
+        .{ .from = 0, .to = 1, .text = "above\n    red" },
+        .{ .from = 1, .to = 3, .text = "    red\n    red\nbelow" },
+        .{ .from = 2, .to = 3, .text = "    red\nbelow" },
+        .{ .from = 3, .to = 3, .text = "below" },
+    }) |case| {
+        // On the live screen, then with its first two rows in the history.
+        for ([_]usize{ 0, 2 }) |scrolled| {
+            const oldest = vt.rows().oldest;
+            const extra = vt.rows().active - oldest;
+            if (scrolled > extra) {
+                try vt.feed("\x1b[99;1H");
+                for (0..scrolled) |_| try vt.feed("\n");
+            }
+            p.selection = .{
+                .epoch = vt.rows().epoch,
+                .anchor = .{ .row = oldest + case.from, .col = 0 },
+                .head = .{ .row = oldest + case.to, .col = 20 },
+            };
+            p.stream.images = true;
+            const text = (try p.selectionText(a)).?;
+            defer a.free(text);
+            try std.testing.expectEqualStrings(case.text, text);
+        }
+    }
+}
+
+test "a pane with more rows than its place shows an image at its rows" {
+    var s: Shown = undefined;
+    try s.init();
+    defer s.deinit();
+    const app = &s.scene.screen.app;
+    const p = try live(app, "p0", "");
+    const place = p.rect;
+    const vt = p.stream.vt.?;
+    try vt.resize(place.width, place.height + 6);
+    // Text with an image right below it, at the end of what the pane shows.
+    var buf: [128]u8 = undefined;
+    try vt.feed(try std.fmt.bufPrint(&buf, "\x1b[{d};1Hmark\r\n{s}\x1b[99;1H", .{
+        place.height,
+        "\x1b_Ga=T,f=24,i=1,s=1,v=1,c=6,r=2,C=1,q=2;AAAA\x1b\\",
+    }));
+    _ = try s.frame();
+    const mark = for (place.y..place.y + place.height) |y| {
+        if (std.mem.eql(u8, s.surface.get(place.x, @intCast(y)).?.text, "m")) break y;
+    } else return error.NotShown;
+    for (place.y..place.y + place.height) |y| {
+        try expectEqual(y == mark + 1 or y == mark + 2, s.image(place.x, y) != null);
+    }
+}
+
 test "a screen asks for a snapshot only when it must for its images" {
     const Case = struct {
         writer: bool = true,
@@ -310,10 +370,14 @@ test "raw output that falls back to drawing shows the images that follow" {
     try w.settle(&server, &.{stream});
     try expect(std.mem.indexOf(u8, out.written(), "a=T") != null);
 
+    // The turns before a new font size are the ones that matter.
+    try app.syncImages();
+    try app.setHostGeometry(.{ .cell_width = 20, .cell_height = 40 });
     try app.resize(30, 5);
     try app.syncImages();
     try w.send(&server, stream);
     try w.settle(&server, &.{stream});
+    try expectEqual(Vt.CellSize{ .width = 20, .height = 40 }, stream.vt.?.cellSize());
     try pane.feed(big);
     try w.settle(&server, &.{stream});
     const vt = stream.vt.?;

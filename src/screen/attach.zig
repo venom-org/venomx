@@ -1436,7 +1436,8 @@ fn runSession(ctx: Context, args: Args, keep: ?std.mem.Allocator) !Ended {
             if (probing) host.filter.snapshot = &probe.snapshot;
         } else try out.writeAll(Tty.enter_sequence);
         try out.flush();
-        break :blk try loop(ctx, args, owner, &link, &app, &surface, out, &probe);
+        const raw: ?*raw_filter.Host = if (args.raw) &host else null;
+        break :blk try loop(ctx, args, owner, &link, &app, &surface, out, &probe, raw);
     };
     return Ended.from(&app, result, name, keep);
 }
@@ -1523,6 +1524,7 @@ fn loop(
     surface: *term.Surface,
     out: *std.Io.Writer,
     probe: *host_probe.Probe,
+    raw: ?*raw_filter.Host,
 ) !Outcome {
     var in_buf: [4096]u8 = undefined;
     var in_len: usize = 0;
@@ -1587,6 +1589,7 @@ fn loop(
         try runExecs(ctx, app, &children);
         const passthrough = args.raw and (app.panes.items[0].stream.vt == null);
         if (passthrough) {
+            if (raw) |host| try host.syncImages();
             try out.flush();
             app.dirty = false;
             app.pane_damage = false;
@@ -1595,8 +1598,11 @@ fn loop(
             if (!emulating_started) {
                 // The raw program may have left modes or margins active.
                 // Start the presentation renderer on a clean alternate screen.
+                // Its images would stay on top when it used that screen too.
+                const removed = if (raw) |host| try host.filter.removeImages(out) else false;
                 try out.writeAll("\x1b[!p\x1b[r");
                 try out.writeAll(Tty.enter_sequence);
+                if (removed) try out.writeAll("\x1b[2J");
                 app.host_input_enabled = true;
                 emulating_started = true;
             }
