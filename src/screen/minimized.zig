@@ -50,9 +50,7 @@ fn showFloats(self: *App) !void {
 }
 
 fn inView(self: *const App, id: []const u8) bool {
-    if (!self.visibleNow(id)) return false;
-    const zoomed = self.zoomed() orelse return true;
-    return self.overlay(id) != null or std.mem.eql(u8, zoomed.stream.pane, id);
+    return self.visibleNow(id) and !self.behindZoom(id);
 }
 
 /// `restore-pane`: show the pane of this workspace minimized last.

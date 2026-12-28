@@ -172,25 +172,38 @@ test "a click on a pane this screen hides brings it to view and does not minimiz
     try expect(app.shared.pane("p3").?.stash == null);
 }
 
-test "a click brings a focused tile behind a zoom to view" {
-    var s = try scene(160);
-    defer s.deinit();
-    const app = &s.screen.app;
-    try s.d.ok(&s.d.owner, "pane.tag", "{\"pane\":\"p0\",\"set\":[{\"key\":\"title\",\"value\":\"behind\"}]}");
-    try s.d.ok(&s.d.owner, "pane.float", "{\"workspace\":\"w0\",\"argv\":[\"true\"]}");
-    try s.screen.sync(s.d);
-    try app.setFocus("p1");
-    try app.run(.{ .local = .zoom });
-    try app.setFocus("p3");
-    // The float goes; the focus falls to the first tile, behind the zoom.
-    try press(&s, "\x1bm");
-    try expectEqualStrings("p0", app.focus.?);
-    try expect(app.zoomed() != null);
-
-    try clickText(&s, "behind");
-    try expect(app.zoomed() == null);
-    try expectEqualStrings("p0", app.focus.?);
-    try expect(app.shared.pane("p0").?.stash == null);
+test "a focused float that goes away leaves the focus on the zoomed pane" {
+    const How = enum {
+        minimized,
+        /// With the whole float layer.
+        hidden,
+        removed,
+        /// It hands the focus back to a tile that is now behind the zoom.
+        with_back,
+    };
+    for (std.enums.values(How)) |how| {
+        var s = try scene(160);
+        defer s.deinit();
+        const app = &s.screen.app;
+        try s.d.ok(&s.d.owner, "pane.float", "{\"workspace\":\"w0\",\"argv\":[\"true\"]}");
+        try s.screen.sync(s.d);
+        try app.setFocus("p1");
+        try app.run(.{ .local = .zoom });
+        try app.setFocus("p3");
+        switch (how) {
+            .minimized => try press(&s, "\x1bm"),
+            .hidden => try app.run(.{ .local = .toggle_floats }),
+            .removed => try app.control(
+                "{\"id\":2,\"item\":{\"type\":\"pane.removed\",\"data\":{\"pane\":\"p3\"}}}",
+            ),
+            .with_back => {
+                app.overlay("p3").?.back = try a.dupe(u8, "p0");
+                try press(&s, "\x1bm");
+            },
+        }
+        try expectEqualStrings("p1", app.focus.?);
+        try expectEqualStrings("p1", app.zoomed().?.stream.pane);
+    }
 }
 
 test "a short line folds the minimized panes to a count, whose click lists them" {

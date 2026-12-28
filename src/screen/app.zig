@@ -1205,10 +1205,12 @@ pub const App = struct {
             self.pane(n.pane.?) == null) try self.addPane(n.pane.?);
         for (self.overlays.list.items) |*o| if (self.overlayVisible(o) and
             self.pane(o.pane) == null) try self.addPane(o.pane);
-        // A removed focused pane hands focus to its heir, the pane before
-        // it in the cycle, else to the lowest-ID surviving pane.
+        // A removed focused pane hands focus to the zoomed pane, the only
+        // tile drawn; with no zoom to its heir, the pane before it in the
+        // cycle, else to the lowest-ID surviving pane. A closed overlay may
+        // have handed it to a tile behind the zoom, which does not keep it.
         if (self.zoom) |z| if (w == null or !contains(w.?.nodes, z)) self.unzoom();
-        if (self.focus) |f| if (!self.visibleNow(f)) {
+        if (self.focus) |f| if (!self.visibleNow(f) or self.behindZoom(f)) {
             self.a.free(f);
             self.focus = null;
             self.refocus_due = true;
@@ -1219,7 +1221,7 @@ pub const App = struct {
 
         if (self.focus == null) if (w) |win| {
             const live = if (heir) |x| (if (contains(win.nodes, x)) x else null) else null;
-            if (live orelse lowest(win.nodes)) |id| {
+            if (self.zoomedId() orelse live orelse lowest(win.nodes)) |id| {
                 self.focus = try self.a.dupe(u8, id);
                 self.refocus_due = true;
             }
@@ -2883,6 +2885,12 @@ pub const App = struct {
         return if (std.mem.eql(u8, m, keys.root)) null else m;
     }
 
+    /// Whether `id` is a tile of the shown workspace that the zoom hides.
+    pub fn behindZoom(self: *const App, id: []const u8) bool {
+        const z = self.zoomedId() orelse return false;
+        return self.overlay(id) == null and !std.mem.eql(u8, z, id);
+    }
+
     /// The id of the zoomed pane, while it is still shown (`zoomed`).
     fn zoomedId(self: *const App) ?[]const u8 {
         return if (self.zoomed() != null) self.zoom else null;
@@ -4348,7 +4356,7 @@ pub const App = struct {
         if (!self.pushing(o)) return self.showGlobal(o, false);
         if (o.back) |b| if (self.visibleNow(b) and self.overlay(b) == null) return self.setFocus(b);
         const w = self.activeWorkspace() orelse return;
-        try self.setFocus(lowest(w.nodes) orelse return);
+        try self.setFocus(self.zoomedId() orelse lowest(w.nodes) orelse return);
     }
 
     pub fn setFocus(self: *App, id: []const u8) !void {
