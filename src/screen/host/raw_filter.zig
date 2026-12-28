@@ -619,7 +619,9 @@ pub const Filter = struct {
                 const body = p[2 .. p.len - 1];
                 const mid = std.mem.indexOfAny(u8, body, " !\"#$%&'()*+,-./") orelse body.len;
                 if (mid < body.len) {
-                    // Many of these ask for a report, so only known ones pass.
+                    // Many of these ask for a report, so only known ones pass,
+                    // and none with a private marker (`CSI > SP q` asks).
+                    if (std.mem.indexOfAny(u8, body[0..mid], "<=>?") != null) return true;
                     for (csi_intermediate) |known| {
                         if (std.mem.eql(u8, p[2 + mid ..], known)) return false;
                     }
@@ -661,11 +663,12 @@ pub const Filter = struct {
                 return switch (code) {
                     // Titles, directories, links, notifications, text sizes,
                     // prompt marks, color stacks and resets, program status.
-                    0...2, 6...9, 66, 110...119, 133, 633, 697, 777 => false,
-                    3008, 7501, 30001, 30101 => false,
+                    0...2, 6...9, 66, 133, 633, 697, 777 => false,
+                    3008, 30001, 30101 => false,
+                    7501 => std.mem.startsWith(u8, fields.rest(), "?"),
                     // Any color this filter tracks, the pointer and the
                     // font: a reply would reach the pane.
-                    4, 5, 10...19, 21, 22, 50, 104, 105 => query,
+                    4, 5, 10...19, 21, 22, 50, 104, 105, 110...119 => query,
                     52 => query or !self.clipboard,
                     99 => asksNotifications(fields.next() orelse ""),
                     1337 => for (iterm_keys) |known| {
@@ -780,6 +783,12 @@ test "what a host may answer or read is dropped, and its neighbours pass" {
         .{ "\x1b[&u", false },
         .{ "\x1b[1;1;2;2#|", false },
         .{ "\x1b[?1$p", false },
+        .{ "\x1b[> q", false },
+        .{ "\x1b[>100 q", false },
+        .{ "\x1b]110;?\x07", false },
+        .{ "\x1b]117;?\x07", false },
+        .{ "\x1b]7501;?\x1b\\", false },
+        .{ "\x1b]7501;state=blocked:why=ok?\x1b\\", true },
         .{ "\x1b[2 q", true },
         .{ "\x1b[!p", true },
         .{ "\x1b[65;1;1;2;2$x", true },
