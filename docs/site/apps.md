@@ -80,6 +80,16 @@ verb takes `--json`, and `venomx <verb> --help` lists its flags.
 | `TERM` | `xterm-256color`. |
 | `COLORTERM` | `truecolor`: a pane may use 24-bit colour. On a host that shows fewer colours, attach draws each one as the nearest colour the host has. |
 
+A pane also inherits the environment the server was started with, without what
+names a terminal whose images panes do not show: `WEZTERM_*`, `ITERM_*`,
+`WARP_*`, and `TERM_PROGRAM` with its version when it is one of those three.
+The names of Ghostty and kitty stay while `images.show` is on, because some
+programs look only at these before they send an image; with it off they go
+too, for panes opened from then on: their `TERM_PROGRAM`,
+`GHOSTTY_RESOURCES_DIR`, `GHOSTTY_BIN_DIR`, `GHOSTTY_SHELL_FEATURES`,
+`KITTY_WINDOW_ID`, `KITTY_PID` and `KITTY_LISTEN_ON`.
+`pane open --env` can set any of them.
+
 When `VENOMX_PANE` is unset, the program does not run in a venomx pane. It
 should then work as a plain terminal program, or stop and say so.
 

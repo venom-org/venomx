@@ -33,10 +33,10 @@ check() {
 }
 
 # The tmux shim speaks tmux's words on its own interface, and the stream
-# measurements talk about time windows.
+# measurements talk about time windows. KITTY_WINDOW_ID is kitty's variable.
 check '"window"' '-iE' 'window' \
     '^(src/cli/tmux_shim\.zig|test/tmux\.py|test/tmux_calls\.json|docs/site/tmux\.md|docs/measurements/.*|docs/pane-stream-defaults\.md|test/pane_stream_bench\.py|test/muxbench\.py)$' \
-    'window_ms|predicted_window_s' \
+    'window_ms|predicted_window_s|KITTY_WINDOW_ID' \
     'say "workspace" (or allowlist a tmux or time-window use in test/names_check.sh)'
 
 # Wire names of the attached terminal: client.* verbs and events (quoted or
