@@ -69,13 +69,15 @@ A program shows images in a pane with the kitty graphics protocol. It is on by
 default, and three things must hold:
 
 - **The terminal you attach from** is kitty or Ghostty, in true colour. In
-  WezTerm, iTerm2 and others the pane works and its images are not drawn.
+  WezTerm, iTerm2 and others the pane works and its images are not drawn. A
+  [raw attach](keys.md#raw-attach) passes them on to any terminal.
 - **The program sends the image itself** (`t=d`, in one escape sequence or in
   parts), as RGB, RGBA or PNG. venomx refuses the name of a file, a temporary
   file or shared memory, and answers such a query with an error, so a program
   that asks first falls back to sending the data.
-- **`images.show` is on**, and the image fits in `images.max_bytes`
-  ([Configuration](configuration.md)).
+- **`images.show` is on**, the image fits in `images.max_bytes`
+  ([Configuration](configuration.md)), and no side is over 10,000 pixels.
+  Screens draw no image over 256 MiB, whatever `max_bytes` is.
 
 An image is part of its pane: it is cut off at the pane's edge, scrolls with
 the text, is there in history and copy mode, and goes when the program deletes
@@ -92,6 +94,8 @@ because the server was started elsewhere, give the pane the name:
 ```sh
 venomx pane open --session s0 --env '[{"name":"TERM_PROGRAM","value":"ghostty"}]' --argv '["pi"]'
 ```
+
+If the server was started inside tmux, pi also needs `--env-unset '["TMUX"]'`.
 
 When it sends images that your terminal cannot show, set `images.show` to
 `false`, or use the program's own setting (`PI_IMAGE_PROTOCOL=none` for pi).

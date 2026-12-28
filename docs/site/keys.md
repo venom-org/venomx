@@ -474,8 +474,10 @@ then `d` detaches too and the leader twice sends it to the pane. Every other
 key goes to the pane.
 
 venomx strips from the stream what your terminal would answer, clipboard reads,
-file transfers, and control strings it does not know. Images pass while
-`images.show` is on, except those that name a file or shared memory. Clipboard
+kitty file transfers, and control strings it does not know. Kitty graphics pass
+while `images.show` is on, except those that name a file or shared memory;
+sixel and iTerm2 images always pass. Images sent before you attached are not
+replayed. Clipboard
 writes pass for panes you can write to, unless `pane_stream.raw_clipboard` is
 `"off"`. If your terminal's size differs from the pane's, raw mode switches to
 the normal emulated view for the rest of the attachment.
