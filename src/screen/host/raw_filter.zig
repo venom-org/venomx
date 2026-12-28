@@ -75,8 +75,6 @@ pub const Host = struct {
         const self: *Host = @ptrCast(@alignCast(ctx));
         self.filter.reset();
         try self.filter.hostReset(self.out);
-        // The output that follows need not hold the rest of a dropped image.
-        self.filter.dropping = false;
     }
 
     /// Follows the settings; images on the host go when they are hidden.
@@ -209,6 +207,8 @@ pub const Filter = struct {
     /// The baseline a VT replay expects, in place of RIS.
     pub fn hostReset(self: *Filter, out: *std.Io.Writer) !void {
         try self.endTransfer(out);
+        // What follows need not hold the rest of the image that was cut.
+        self.dropping = false;
         try self.undo(out);
         try out.writeAll(soft_reset);
     }
@@ -962,6 +962,19 @@ test "an image cut short does not swallow the next one" {
         try std.testing.expect((try term.vt.image(2)) != null);
         try std.testing.expectEqualStrings("", term.answers.written());
     }
+}
+
+test "an image right after a reset passes when the one before was cut short" {
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    var f: Filter = .{};
+    try f.feed(&out.writer, "\x1b_Ga=T,i=1,f=24,s=2,v=1,m=1;AAAA\x1b\\\x1bc");
+    out.clearRetainingCapacity();
+    try f.feed(&out.writer, "\x1b_Ga=T,i=2,f=24,s=1,v=1;AAAA\x1b\\");
+    try std.testing.expectEqualStrings(
+        "\x1b_Ga=T,i=2,f=24,s=1,v=1,q=2;AAAA\x1b\\",
+        out.written(),
+    );
 }
 
 test "aborted strings and repeated ESC cannot hide queries or clipboard reads" {
