@@ -385,9 +385,12 @@ test "the pane blocks, when listed, are the active workspace's panes in layout o
     defer arena.deinit();
     _ = try c.app.statusItems(arena.allocator());
     try expect(!c.app.top_line.pane_blocks[0].focus and c.app.top_line.pane_blocks[1].focus);
-    // A click on a block focuses its pane (p0 at column 12).
+    // A click on a block minimizes its pane (p0 at column 12), not the focused one.
     _ = try c.app.feedInput("\x1b[<0;13;1M\x1b[<0;13;1m");
-    try expectEqualStrings("p0", c.app.focus.?);
+    const asked = c.app.requests.items[c.app.requests.items.len - 1];
+    try expectEqualStrings("pane.stash", asked.verb);
+    try expect(std.mem.indexOf(u8, asked.params, "\"p0\"") != null);
+    try expectEqualStrings("p1", c.app.focus.?);
 }
 
 test "the session block shows the session's name from the snapshot, else its ID" {

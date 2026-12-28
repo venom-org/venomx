@@ -4353,8 +4353,9 @@ pub const App = struct {
 
     pub fn setFocus(self: *App, id: []const u8) !void {
         const changed = self.focus == null or !std.mem.eql(u8, self.focus.?, id);
-        // Focus moving to another tiled pane ends the zoom.
-        if (changed) if (self.zoom) |z| if (!std.mem.eql(u8, z, id) and self.overlay(id) == null) {
+        // Focusing a tiled pane behind the zoomed one ends the zoom, also
+        // when it had the focus already (a focused float went away).
+        if (self.zoom) |z| if (!std.mem.eql(u8, z, id) and self.overlay(id) == null) {
             self.unzoom();
             try self.place();
         };

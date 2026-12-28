@@ -182,7 +182,8 @@ const PaneBlock = struct {
     /// The glyph of the app in the pane, drawn before the text with a space
     /// after it; empty for none.
     glyph: []const u8 = "",
-    /// The pane a click on the block focuses; empty for none.
+    /// The pane a click on the block is about (`minimized.toggle`); empty for
+    /// none.
     pane: []const u8 = "",
     /// A pane this screen does not draw: dimmed, after its `Away.glyph`.
     away: ?Away = null,
@@ -293,7 +294,7 @@ fn foldMinimized(a: std.mem.Allocator, blocks: []const PaneBlock) ![]const PaneB
 }
 
 /// The blocks folded to the focused one (else the first) and a `+n`
-/// block for the others, which focuses nothing on a click. The minimized
+/// block for the others, which does nothing on a click. The minimized
 /// panes' count stays after them. `a` is an arena.
 fn foldBlocks(a: std.mem.Allocator, all: []const PaneBlock) ![]const PaneBlock {
     const counted = all.len > 0 and all[all.len - 1].isCount();
@@ -1057,7 +1058,7 @@ fn hiddenBlock(self: *const App, a: std.mem.Allocator, o: *const Overlay) !PaneB
         null;
     var proc = try processText(a, reported orelse o.geometry.title);
     if (proc.len == 0) proc = o.pane;
-    return .{ .cwd = "", .process = proc, .focus = false, .away = .hidden };
+    return .{ .cwd = "", .process = proc, .focus = false, .pane = o.pane, .away = .hidden };
 }
 
 /// A process name for a block: cleaned like a title line, without a login
@@ -1799,8 +1800,8 @@ pub fn click(self: *App, m: term.Input.Mouse) !void {
 
     const placed = try placeBar(self, x, items);
     const id = cs.hit(placed, @intCast(m.x)) orelse return;
-    // A pane block focuses its pane, or restores a minimized one, unless a
-    // config `click` replaces it.
+    // A pane block minimizes its pane, or brings back one that is away,
+    // unless a config `click` replaces it.
     const own_click = if (self.shared.status.segment(id)) |s| s.click != null else false;
     if (std.mem.eql(u8, id, "venomx.panes") and !own_click) {
         for (placed) |pl| if (std.mem.eql(u8, pl.id, id)) {
@@ -1814,8 +1815,7 @@ pub fn click(self: *App, m: term.Input.Mouse) !void {
                 @intCast(blockStart(self.top_line.pane_blocks, i)),
             ));
             if (blk.pane.len == 0) return;
-            if (blk.away == .minimized) return minimized.restore(self, try x.dupe(u8, blk.pane));
-            return self.setFocus(blk.pane);
+            return minimized.toggle(self, try x.dupe(u8, blk.pane));
         };
         return;
     }

@@ -19,10 +19,40 @@ const Value = std.json.Value;
 /// where it goes when that pane closes.
 pub fn minimize(self: *App) !void {
     if (self.target != .session) return self.needSession("minimize-pane");
-    const id = self.focus orelse return self.say("no pane to minimize", .{});
+    try minimizePane(self, self.focus orelse return self.say("no pane to minimize", .{}));
+}
+
+/// Stash tile or float `id`. A pane that is not focused leaves the focus
+/// where it is.
+fn minimizePane(self: *App, id: []const u8) !void {
     if (self.overlay(id)) |o| if (o.layer != .float)
         return self.say("a {s} does not minimize", .{@tagName(o.layer)});
     try self.request(Verb.minimize_pane.wire(), .{ .pane = id });
+}
+
+/// The status line block of pane `id` was clicked: a minimized pane comes
+/// back, one in view is minimized, focused or not. One this screen hides (a
+/// float with the floats hidden, a tile behind the zoomed pane) is focused,
+/// which brings it to view.
+pub fn toggle(self: *App, id: []const u8) !void {
+    if (self.target != .session) return self.setFocus(id);
+    if (self.shared.pane(id)) |info| if (info.stash != null) return restore(self, id);
+    if (inView(self, id)) return minimizePane(self, id);
+    if (self.overlay(id) != null) try showFloats(self);
+    try self.setFocus(id);
+}
+
+/// Ends this screen's hiding of the floats.
+fn showFloats(self: *App) !void {
+    if (!self.overlays.floats_hidden) return;
+    self.overlays.floats_hidden = false;
+    try self.reconcile();
+}
+
+fn inView(self: *const App, id: []const u8) bool {
+    if (!self.visibleNow(id)) return false;
+    const zoomed = self.zoomed() orelse return true;
+    return self.overlay(id) != null or std.mem.eql(u8, zoomed.stream.pane, id);
 }
 
 /// `restore-pane`: show the pane of this workspace minimized last.
@@ -51,10 +81,7 @@ pub fn restored(self: *App, ok: Value) !void {
     const workspace = json.str(ok, "workspace") orelse return;
     const info = self.shared.pane(id) orelse return;
     // A float would come back into a layer this screen hides.
-    if (self.overlays.floats_hidden) {
-        self.overlays.floats_hidden = false;
-        try self.reconcile();
-    }
+    try showFloats(self);
     try self.goToWorkspacePane(id, workspace, info.session);
 }
 

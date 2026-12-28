@@ -135,7 +135,8 @@ does not apply. What a frame's title says is in
 ## Minimizing a pane
 
 `alt+m` minimizes the focused pane, a tile or a float: it leaves the layout and
-keeps running, for every screen. The [status line](status-line.md#minimized-panes)
+keeps running, for every screen. With the mouse, click an open pane in the
+status line, focused or not. The [status line](status-line.md#minimized-panes)
 lists it after the open panes, as `▁ ○ title`, and turns it to the warning colour
 while it needs you. To bring it back where it was, with the focus on it:
 
