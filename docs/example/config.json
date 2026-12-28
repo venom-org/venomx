@@ -161,6 +161,7 @@
     ]
   },
   "clipboard": { "write": true, "max_bytes": 100000 },
+  "images": { "show": true, "max_bytes": 67108864 },
   "rules": [
     { "when": { "app": "lazygit" }, "layer": "float", "float": "user.monitor" },
     { "when": { "app": "htop" }, "workspace": "monitor", "tags": { "kind": "monitor" } },

@@ -1129,6 +1129,7 @@ const Loop = struct {
                 try self.product.registry.setPolicy(policy);
             try self.isolationPending();
             self.product.streams.config = current.pane_stream;
+            self.product.streams.image_bytes = current.images.limit();
             self.product.runs.settings = current.run;
             // A reload re-resolves every float's preset.
             floats.configure(self.product, current.floats);
@@ -1237,6 +1238,7 @@ const Daemon = struct {
         var streams = Streams.Server.init(self.a, events.source);
         defer streams.deinit();
         streams.config = config.current().pane_stream;
+        streams.image_bytes = config.current().images.limit();
         seam.init(self.environ);
         var leaders = supervisor.Leaders.init(
             self.a,

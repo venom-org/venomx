@@ -82,7 +82,16 @@ pub const sections = [_]Section{
     .{ .name = "recovery", .prefixes = &.{"recovery"} },
     .{
         .name = "advanced",
-        .prefixes = &.{ "daemon", "grants", "log", "pane_stream", "run", "clipboard", "autostart" },
+        .prefixes = &.{
+            "daemon",
+            "grants",
+            "log",
+            "pane_stream",
+            "run",
+            "clipboard",
+            "images",
+            "autostart",
+        },
     },
 };
 

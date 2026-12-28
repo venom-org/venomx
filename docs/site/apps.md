@@ -61,7 +61,7 @@ queries in a pane of a throwaway server.
 | Alternate screen (modes 1049, 47, 1047) | yes | Kept per pane. The host terminal's own screens are not touched. | code |
 | Cursor shape (`DECSCUSR`) and visibility | yes | The focused pane's shape and visibility are set on the host cursor. | code |
 | Images: sixel | no | Not supported, and not advertised in `DA1`. | code |
-| Images: kitty graphics | no | Turned off: the server drops graphics commands, and a query gets no reply, so a program that sends it with `DA1` sees no support. | code, run |
+| Images: kitty graphics | partial | Panes store images sent in the escape sequence itself (RGB, RGBA, PNG), up to `images.max_bytes`; screens do not draw them yet. Files and shared memory are refused. A program that asks gets an answer while a screen is attached whose terminal can show images (kitty, Ghostty, in true colour), or when the last screen to leave was one. Otherwise, and with `images.show` off, it gets none and sees no support. | code, run |
 
 ## Talking to venomx
 

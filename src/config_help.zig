@@ -411,6 +411,17 @@ pub const descriptions = [_]cfg.FieldPolicy{
     },
 
     .{
+        .key = "images.show",
+        .description = "Show the images programs send to a pane (kitty graphics), on terminals " ++
+            "that can. Off deletes them.",
+    },
+    .{
+        .key = "images.max_bytes",
+        .description = "Image memory for each pane, in bytes, 1 MiB to 512 MiB: the oldest " ++
+            "images go first. The alternate screen has as much again.",
+    },
+
+    .{
         .key = "launchpad.sources",
         .description = "What the launchpad lists: entries, recent, desktop and catalogue.",
     },

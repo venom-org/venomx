@@ -814,6 +814,7 @@ pub const Recovery = struct {
             const blank = Vt.init(self.a, .{ .cols = size.cols, .rows = size.rows }) catch continue;
             p.pane.vt.deinit();
             p.pane.vt = blank;
+            p.pane.images = null;
             x.text = .expired;
         };
     }
@@ -1258,6 +1259,7 @@ pub const Recovery = struct {
             const vt = try self.hydrate(rec, ar, now);
             sp.vt.deinit();
             sp.vt = vt;
+            sp.images = null;
             if (rec.exit) |e| switch (e) {
                 .code => |code| sp.status = .{ .code = code },
                 .signal => |sig| {

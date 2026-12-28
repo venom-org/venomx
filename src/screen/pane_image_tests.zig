@@ -387,3 +387,132 @@ test "a connection has a limit of open streams, and a closed one makes room" {
     try w.settle(&server, &views);
     try expectEqual(pane_stream.Phase.live, clients[3].phase);
 }
+
+const query = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+
+/// Whether a program in `p` that asks for the graphics protocol hears yes.
+fn answered(server: *Server, p: *s.Pane) !bool {
+    try server.pump(0);
+    p.input.clearRetainingCapacity();
+    try p.feed(query);
+    defer p.input.clearRetainingCapacity();
+    if (p.input.items.len == 0) return false;
+    try std.testing.expectEqualStrings("\x1b_Gi=31;OK\x1b\\", p.input.items);
+    return true;
+}
+
+test "programs hear of images while a client shows them; the last to leave decides" {
+    var server = imageServer();
+    defer server.deinit();
+    const shown = try server.createPane(size);
+    const hidden = try server.createPane(size);
+    try expect(!try answered(&server, shown));
+
+    var w1 = try Wire.init(max_frame);
+    var c1 = try client(1, 0);
+    defer c1.deinit();
+    {
+        errdefer w1.deinit(&server);
+        try c1.attach(null);
+        try w1.send(&server, &c1);
+        try w1.settle(&server, &.{&c1});
+        try expect(!try answered(&server, shown));
+        // The host answered after the attach: no snapshot for it.
+        try c1.setImages(true);
+        try w1.send(&server, &c1);
+        try expectEqual(0, c1.resyncs);
+        try expect(try answered(&server, shown));
+        try expect(try answered(&server, hidden));
+    }
+
+    // A second client without images takes nothing away.
+    var w2 = try Wire.init(max_frame);
+    var c2 = try client(1, 0);
+    defer c2.deinit();
+    {
+        errdefer w2.deinit(&server);
+        try c2.attach(null);
+        try w2.send(&server, &c2);
+        try w2.settle(&server, &.{&c2});
+        try expect(try answered(&server, shown));
+    }
+    w1.deinit(&server);
+    try expect(!try answered(&server, shown));
+    w2.deinit(&server);
+    try expect(!try answered(&server, shown));
+
+    // One that shows them and leaves: yes stays, for the next.
+    var w3 = try Wire.init(max_frame);
+    var c3 = try client(1, 0);
+    defer c3.deinit();
+    c3.images = true;
+    {
+        errdefer w3.deinit(&server);
+        try c3.attach(null);
+        try w3.send(&server, &c3);
+    }
+    w3.deinit(&server);
+    try expect(try answered(&server, shown));
+}
+
+test "a client that only watches says it shows images with a resync" {
+    var server = imageServer();
+    server.authorize = wire.reader;
+    defer server.deinit();
+    const p = try server.createPane(size);
+    var w = try Wire.init(max_frame);
+    defer w.deinit(&server);
+    var c = try client(1, 0);
+    defer c.deinit();
+    try c.attach(null);
+    try w.send(&server, &c);
+    try w.settle(&server, &.{&c});
+    try c.setImages(true);
+    try w.send(&server, &c);
+    try expect(!try answered(&server, p));
+    try c.requestResync(.cell);
+    try w.send(&server, &c);
+    try expect(try answered(&server, p));
+}
+
+test "a changed image limit reaches open panes: off deletes and answers nothing" {
+    var server = imageServer();
+    defer server.deinit();
+    server.images_shown = true;
+    const p = try server.createPane(size);
+    try p.vt.setCellSize(cell);
+    try sendImage(p, 1, 0x55);
+    try expect(try p.vt.image(1) != null);
+    server.image_bytes = 0;
+    try expect(!try answered(&server, p));
+    try expectEqual(null, try p.vt.image(1));
+    server.image_bytes = image_bytes;
+    try expect(try answered(&server, p));
+}
+
+test "a screen shows images with a host that can, 24-bit colour and the setting" {
+    const harness = @import("../testing/harness.zig");
+    var scene = try harness.Scene.init(100, 32);
+    defer scene.deinit();
+    const app = &scene.screen.app;
+    try expect(app.panes.items.len > 0);
+    const view = app.panes.items[0];
+    view.stream.vt = try Vt.init(a, .{ .cols = 80, .rows = 24, .image_bytes = app.images.limit() });
+    const vt = view.stream.vt.?;
+    const dot = "\x1b_Ga=t,f=24,i=1,s=1,v=1,q=2;AAAA\x1b\\";
+    for ([_]struct { host: bool, depth: @TypeOf(app.chrome.mode), show: bool, on: bool }{
+        .{ .host = true, .depth = .truecolor, .show = true, .on = true },
+        .{ .host = false, .depth = .truecolor, .show = true, .on = false },
+        .{ .host = true, .depth = .ansi256, .show = true, .on = false },
+        .{ .host = true, .depth = .truecolor, .show = false, .on = false },
+    }) |case| {
+        app.host_images = case.host;
+        app.chrome.mode = case.depth;
+        app.images.show = case.show;
+        try app.syncImages();
+        try expectEqual(case.on, view.stream.images);
+        // Only the setting decides what the emulator keeps.
+        try vt.feed(dot);
+        try expectEqual(case.show, try vt.image(1) != null);
+    }
+}

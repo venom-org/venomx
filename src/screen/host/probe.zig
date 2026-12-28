@@ -1,5 +1,6 @@
 //! A snapshot of the host terminal's own colors, whether it shows
-//! 24-bit color, and whether it is dark or light. Raw attach restores the colors on the way out;
+//! 24-bit color and images, and whether it is dark or light. Raw attach
+//! restores the colors on the way out;
 //! every attach reports the ones the host paints a pane in when the screen does
 //! not paint the pane itself (see `Snapshot.paneColors`).
 //!
@@ -83,6 +84,11 @@ pub const Snapshot = struct {
     cursor_shape: ?u8 = null,
     /// The host answered XTGETTCAP `RGB`: it shows 24-bit color.
     rgb: bool = false,
+    /// The host answered OK to the query for the kitty graphics protocol.
+    graphics: bool = false,
+    /// It draws an image where a program prints placeholder cells: it said
+    /// so, or its name says it does.
+    placeholders: bool = false,
     /// The host's answer to `CSI ? 996 n`, its color scheme.
     scheme: ?Scheme = null,
     /// Replies may still come, so an undo now can't be the last word.
@@ -102,6 +108,13 @@ pub const Snapshot = struct {
             c.* = spec.rgb() orelse break null;
         } else ansi;
         return if (std.meta.eql(out, pane_stream.Colors{})) null else out;
+    }
+
+    /// Whether the host can show images the way screens draw them, given
+    /// 24-bit color: a cell's color says which image it is part of.
+    /// WezTerm has the protocol without placeholders.
+    pub fn showsImages(self: *const Snapshot) bool {
+        return self.graphics and self.placeholders;
     }
 
     /// Whether the host is dark or light: its answer to `CSI ? 996 n`,
@@ -134,19 +147,31 @@ pub fn schemeReport(bytes: []const u8) ?struct { len: usize, scheme: Scheme } {
 
 /// XTGETTCAP `RGB` (hex `524742`): a terminal that shows 24-bit color says so.
 const rgb_query = "\x1bP+q524742\x1b\\";
+/// The kitty graphics protocol's own query: may one pixel be sent?
+const graphics_query = "\x1b_Gi=" ++ graphics_id ++ ",s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+/// Asks whether placeholder cells are known. A terminal that takes the query
+/// repeats the keys it knows, `U=1` among them.
+const placeholder_query = "\x1b_Gi=" ++ placeholder_id ++ ",a=q,e=T,U=1\x1b\\";
+/// XTVERSION. Ghostty draws placeholders but refuses the query for them, so
+/// its name has to do.
+const name_query = "\x1b[>0q";
+const image_queries = graphics_query ++ placeholder_query ++ name_query;
+/// The image ids of the queries, which their replies name.
+const graphics_id = "7601";
+const placeholder_id = "7602";
 /// A terminal that knows whether it is dark or light answers
 /// `CSI ? 997 ; 1|2 n`.
 const scheme_query = "\x1b[?996n";
 
-/// Cursor style, special and dynamic colors, palette, 24-bit color, color
-/// scheme, then DA1 as sentinel.
+/// Cursor style, special and dynamic colors, palette, images, 24-bit color,
+/// color scheme, then DA1 as sentinel.
 pub const queries = blk: {
     @setEvalBranchQuota(1_000_000);
     var q: []const u8 = "\x1bP$q q\x1b\\";
     for (0..special_count) |i| q = q ++ std.fmt.comptimePrint("\x1b]5;{d};?\x1b\\", .{i});
     for (dynamic_codes) |c| q = q ++ std.fmt.comptimePrint("\x1b]{d};?\x1b\\", .{c});
     for (0..256) |i| q = q ++ std.fmt.comptimePrint("\x1b]4;{d};?\x1b\\", .{i});
-    const all = q ++ rgb_query ++ scheme_query ++ "\x1b[c";
+    const all = q ++ image_queries ++ rgb_query ++ scheme_query ++ "\x1b[c";
     break :blk all;
 };
 
@@ -187,7 +212,25 @@ fn classify(s: []const u8) Shape {
             if (code != 4 and code != 5 and dynamicIndex(code) == null) return .mismatch;
             return stringBody(s[i + 1 ..]);
         },
+        '_' => {
+            // A reply names the query's image: `Gi=<id>`, more keys, `;`.
+            const head = s[2..@min(s.len, 5)];
+            if (!std.mem.startsWith(u8, "Gi=", head)) return .mismatch;
+            if (s.len < 6) return .partial;
+            const end = std.mem.indexOfAnyPos(u8, s, 5, ",;") orelse {
+                for ([_][]const u8{ graphics_id, placeholder_id }) |id|
+                    if (std.mem.startsWith(u8, id, s[5..])) return .partial;
+                return .mismatch;
+            };
+            if (!isImageId(s[5..end])) return .mismatch;
+            return stringBody(s[end..]);
+        },
         'P' => {
+            // XTVERSION (`>|name`).
+            if (s.len > 2 and s[2] == '>') {
+                if (s.len == 3) return .partial;
+                return if (s[3] == '|') stringBody(s[4..]) else .mismatch;
+            }
             // DECRQSS (`1$r`) or XTGETTCAP (`1+r`); `0` for no answer.
             for (s[2..@min(s.len, 5)], "1$r"[0..@min(s.len - 2, 3)], 0..) |b, want, i| {
                 if (b != want and !(i == 0 and b == '0') and !(i == 1 and b == '+'))
@@ -198,6 +241,10 @@ fn classify(s: []const u8) Shape {
         },
         else => return .mismatch,
     }
+}
+
+fn isImageId(id: []const u8) bool {
+    return std.mem.eql(u8, id, graphics_id) or std.mem.eql(u8, id, placeholder_id);
 }
 
 fn stringBody(body: []const u8) Shape {
@@ -231,8 +278,9 @@ pub const Probe = struct {
     /// be from before the switch.
     switched: bool = false,
 
-    /// Longer than any reply this probe asks for.
-    pub const max_held = 64;
+    /// Longer than any reply this probe asks for: a refused graphics query
+    /// comes back with a message.
+    pub const max_held = 256;
 
     /// Call after writing `queries`.
     pub fn start(self: *Probe, now: i64) void {
@@ -353,6 +401,18 @@ pub const Probe = struct {
                 std.ascii.startsWithIgnoreCase(body[3..], "524742"))
             {
                 snap.rgb = true;
+            } else if (std.mem.startsWith(u8, body, ">|")) {
+                if (std.ascii.startsWithIgnoreCase(body[2..], "ghostty")) snap.placeholders = true;
+            },
+            '_' => {
+                const cut = std.mem.indexOfScalar(u8, body, ';') orelse return;
+                var fields = std.mem.splitScalar(u8, body["G".len..cut], ',');
+                const id = fields.first()["i=".len..];
+                if (std.mem.eql(u8, id, graphics_id)) {
+                    if (std.mem.eql(u8, body[cut + 1 ..], "OK")) snap.graphics = true;
+                } else while (fields.next()) |field| {
+                    if (std.mem.eql(u8, field, "U=1")) snap.placeholders = true;
+                }
             },
             ']' => {
                 var fields = std.mem.splitScalar(u8, body, ';');
@@ -448,7 +508,7 @@ test "a reply that cannot be written back is removed and not recorded" {
         "\x1b[?1c";
     var p: Probe = .{};
     p.start(0);
-    var dest: [256]u8 = undefined;
+    var dest: [1024]u8 = undefined;
     const n = p.feed(input, &dest, 0);
     // The first aborts at its embedded ESC, so it is treated as input up to
     // there; the rest is exact reply shapes and goes.
@@ -462,7 +522,7 @@ test "a reply that cannot be written back is removed and not recorded" {
 
 test "an inert probe passes every byte through" {
     var p: Probe = .{};
-    var dest: [256]u8 = undefined;
+    var dest: [1024]u8 = undefined;
     const input = "\x1b]11;rgb:10/20/30\x1b\\\x1b[?1c";
     const n = p.feed(input, &dest, 0);
     try testing.expectEqualStrings(input, dest[0..n]);
@@ -473,7 +533,7 @@ test "an inert probe passes every byte through" {
 test "a lone ESC comes back as the Escape key, a started reply waits for the deadline" {
     var p: Probe = .{};
     p.start(1000);
-    var dest: [256]u8 = undefined;
+    var dest: [1024]u8 = undefined;
     try testing.expectEqual(@as(usize, 0), p.feed("\x1b", &dest, 1000));
     try testing.expectEqual(@as(?i64, 1000 + lone_escape_ms), p.nextWake());
     try testing.expectEqual(@as(usize, 0), p.tick(&dest, 1000 + lone_escape_ms - 1));
@@ -491,7 +551,7 @@ test "a terminal that never answers ends the probe at the deadline, input intact
     var p: Probe = .{};
     p.start(0);
     try testing.expect(p.snapshot.pending);
-    var dest: [256]u8 = undefined;
+    var dest: [1024]u8 = undefined;
     var n = p.feed("a\x1b]", &dest, 10);
     try testing.expectEqualStrings("a", dest[0..n]);
     try testing.expectEqual(@as(?i64, window_ms), p.nextWake());
@@ -522,7 +582,7 @@ test "XTGETTCAP RGB is asked before the sentinel; a yes means 24-bit color" {
     }) |case| {
         var p: Probe = .{};
         p.start(0);
-        var dest: [256]u8 = undefined;
+        var dest: [1024]u8 = undefined;
         const n = p.feed(case.reply, &dest, 0);
         try testing.expectEqual(@as(usize, 0), n);
         try testing.expectEqual(case.rgb, p.snapshot.rgb);
@@ -549,7 +609,7 @@ test "the host's colors as a pane's: 8 bits a channel, the palette only when com
 test "the host's scheme: its CSI ? 997 answer, else its background, else none" {
     var p: Probe = .{};
     p.start(0);
-    var dest: [256]u8 = undefined;
+    var dest: [1024]u8 = undefined;
     try testing.expectEqual(@as(?Scheme, null), p.snapshot.hostScheme());
     var n = p.feed("\x1b]11;rgb:f0/f0/f0\x1b\\", &dest, 0);
     try testing.expectEqual(@as(?Scheme, .light), p.snapshot.hostScheme());
@@ -587,10 +647,54 @@ test "a scheme report the queries did not ask for means the host switched during
         p.snapshot.scheme = .dark;
         p.switched = true;
         if (case.colours) p.startColours(0) else p.start(0);
-        var dest: [256]u8 = undefined;
+        var dest: [1024]u8 = undefined;
         try testing.expectEqual(@as(usize, 0), p.feed(case.replies, &dest, 0));
         try testing.expect(p.done);
         try testing.expectEqual(case.switched, p.switched);
         try testing.expectEqual(@as(?Scheme, case.scheme), p.snapshot.scheme);
     }
+}
+
+test "images: the graphics query answered OK, and placeholders by answer or by name" {
+    const ok = "\x1b_Gi=7601;OK\x1b\\";
+    const refused = "\x1b_Gi=7602;EINVAL: dimensions required\x1b\\";
+    const da1 = "\x1b[?62;22;52c";
+    for ([_]struct { replies: []const u8, shows: bool }{
+        // kitty 0.51, Ghostty 1.4, then one that has the protocol only.
+        .{
+            .replies = ok ++ "\x1b_Gi=7602,e=T,U=1;OK\x1b\\\x1bP>|kitty(0.51.1)\x1b\\",
+            .shows = true,
+        },
+        .{ .replies = ok ++ refused ++ "\x1bP>|ghostty 1.4.0-arch2.1\x1b\\", .shows = true },
+        .{
+            .replies = ok ++ refused ++ "\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\",
+            .shows = false,
+        },
+        .{ .replies = ok ++ "\x1b_Gi=7602;OK\x1b\\", .shows = false },
+        .{
+            .replies = "\x1b_Gi=7601;ENOTSUPPORTED:no\x1b\\\x1bP>|ghostty 1.4.0\x1b\\",
+            .shows = false,
+        },
+        .{ .replies = "\x1bP>|XTerm(390)\x1b\\", .shows = false },
+        .{ .replies = "", .shows = false },
+    }) |case| {
+        const input = try std.mem.concat(testing.allocator, u8, &.{ "a", case.replies, "b", da1 });
+        defer testing.allocator.free(input);
+        for (0..input.len + 1) |split| {
+            var p: Probe = .{};
+            p.start(0);
+            var dest: [1024]u8 = undefined;
+            var n = p.feed(input[0..split], &dest, 0);
+            n += p.feed(input[split..], dest[n..], 0);
+            try testing.expectEqualStrings("ab", dest[0..n]);
+            try testing.expect(p.done);
+            try testing.expectEqual(case.shows, p.snapshot.showsImages());
+        }
+    }
+    // An answer to somebody else's query is input.
+    var p: Probe = .{};
+    p.start(0);
+    var dest: [1024]u8 = undefined;
+    const other = "\x1b_Gi=76;OK\x1b\\\x1b_Gi=31;OK\x1b\\";
+    try testing.expectEqualStrings(other, dest[0..p.feed(other, &dest, 0)]);
 }
