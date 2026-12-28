@@ -271,6 +271,46 @@ pub const Stripped = struct {
     token_shaped: u64 = 0,
 };
 
+/// A variable that names the terminal the server was started from.
+const Outer = enum {
+    /// A terminal whose images panes show, while `images.show` is on.
+    /// Programs that look only at these names send images because of them.
+    shown,
+    /// A terminal with image formats panes do not show.
+    never,
+
+    const programs = [_]struct { []const u8, Outer }{
+        .{ "ghostty", .shown },
+        .{ "kitty", .shown },
+        .{ "WezTerm", .never },
+        .{ "iTerm.app", .never },
+        .{ "WarpTerminal", .never },
+    };
+    const names = std.StaticStringMap(Outer).initComptime(.{
+        .{ "GHOSTTY_RESOURCES_DIR", .shown },
+        .{ "GHOSTTY_BIN_DIR", .shown },
+        .{ "GHOSTTY_SHELL_FEATURES", .shown },
+        .{ "KITTY_WINDOW_ID", .shown },
+        .{ "KITTY_PID", .shown },
+        .{ "KITTY_LISTEN_ON", .shown },
+    });
+    const prefixes = [_][]const u8{ "WEZTERM_", "ITERM_", "WARP_" };
+
+    /// What `program`, a TERM_PROGRAM value, names; null for any other.
+    fn ofProgram(program: []const u8) ?Outer {
+        for (programs) |p| if (std.ascii.eqlIgnoreCase(program, p[0])) return p[1];
+        return null;
+    }
+
+    /// `program` is the environment's TERM_PROGRAM: its version goes with it.
+    fn of(key: []const u8, program: []const u8) ?Outer {
+        if (eq(u8, key, "TERM_PROGRAM") or eq(u8, key, "TERM_PROGRAM_VERSION"))
+            return ofProgram(program);
+        for (prefixes) |p| if (std.mem.startsWith(u8, key, p)) return .never;
+        return names.get(key);
+    }
+};
+
 extern "c" fn confstr(name: c_int, buf: ?[*]u8, len: usize) usize;
 const cs_path: c_int = 0; // _CS_PATH on Linux (glibc and musl)
 
@@ -292,6 +332,10 @@ pub const Base = struct {
         var list: std.ArrayList([*:0]const u8) = .empty;
         errdefer list.deinit(a);
         var stripped: Stripped = .{};
+        const program: []const u8 = for (environ.block.slice) |entry| {
+            const s = std.mem.span(entry.?);
+            if (std.mem.cutPrefix(u8, s, "TERM_PROGRAM=")) |v| break v;
+        } else "";
         for (environ.block.slice) |entry| {
             const bytes = std.mem.span(entry.?);
             const equal = std.mem.indexOfScalar(u8, bytes, '=') orelse continue;
@@ -304,6 +348,8 @@ pub const Base = struct {
                 stripped.venomx += 1;
             } else if (containsToken(bytes[equal + 1 ..])) {
                 stripped.token_shaped += 1;
+            } else if (Outer.of(key, program) == .never) {
+                continue;
             } else if (!eq(u8, key, "TERM") and !eq(u8, key, "COLORTERM"))
                 try list.append(a, entry.?);
         }
@@ -426,12 +472,14 @@ pub const Built = struct {
     term: []const u8 = "",
 };
 
-/// The child environment build steps and the PWD rule: the base, the
+/// The child environment build steps and the PWD rule: the base (without the
+/// names of terminals that show images, unless `images` says panes do), the
 /// session's variables, then the request's `env_unset` and `env`, so the
 /// request wins. All storage lives in `scratch`.
 pub fn build(
     scratch: *Scratch,
     base: Base,
+    images: bool,
     session: []const Var,
     r: Request,
     id: Identity,
@@ -440,7 +488,10 @@ pub fn build(
     const a = scratch.a;
     var list: std.ArrayList([*:0]const u8) = .empty;
     defer list.deinit(a);
-    try list.appendSlice(a, base.entries);
+    const program = base.get("TERM_PROGRAM") orelse "";
+    for (base.entries) |e| {
+        if (images or Outer.of(keyOf(e), program) == null) try list.append(a, e);
+    }
     for (session) |v| {
         remove(&list, v.name);
         try list.append(a, try scratch.printZ("{s}={s}", .{ v.name, v.value }));
@@ -705,6 +756,7 @@ test "environment build order, PWD and candidates" {
     const built = try build(
         &scratch,
         base,
+        true,
         &.{ .{ .name = "LANE", .value = "a" }, .{ .name = "NEW", .value = "s" } },
         r,
         .{ .token = "tok", .principal = "g2", .pane = "p1", .socket = "/s" },
@@ -733,6 +785,7 @@ test "environment build order, PWD and candidates" {
     const b2 = try build(
         &scratch,
         base,
+        true,
         &.{},
         r2,
         .{ .token = "t", .principal = "g", .pane = "p", .socket = "s" },
@@ -837,6 +890,66 @@ test "program and argv syntax, before any environment rule" {
         const e = r.value.object.get("error").?.object;
         try testing.expectEqualStrings("invalid_params.argv", e.get("code").?.string);
         try testing.expectEqualStrings(case.param, e.get("data").?.object.get("param").?.string);
+    }
+}
+
+test "panes know the outer terminal only while they show its images" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const x = arena.allocator();
+    const Case = struct {
+        base: []const [*:0]const u8,
+        images: bool = true,
+        json: []const u8 = "{}",
+        want: []const u8,
+    };
+    const ghostty = [_][*:0]const u8{
+        "TERM_PROGRAM_VERSION=1.4.0",
+        "TERM_PROGRAM=ghostty",
+        "GHOSTTY_RESOURCES_DIR=/g",
+        "WEZTERM_PANE=0",
+        "ITERM_SESSION_ID=w0",
+        "WARP_IS_LOCAL_SHELL_SESSION=1",
+        "A=1",
+    };
+    const kitty = [_][*:0]const u8{ "KITTY_WINDOW_ID=1", "KITTY_PID=2", "KITTY_LISTEN_ON=unix:k" };
+    const other = [_][*:0]const u8{ "TERM_PROGRAM=tmux", "TERM_PROGRAM_VERSION=3.5" };
+    for ([_]Case{
+        .{
+            .base = &ghostty,
+            .want = "TERM_PROGRAM_VERSION=1.4.0;TERM_PROGRAM=ghostty;GHOSTTY_RESOURCES_DIR=/g;A=1;",
+        },
+        .{ .base = &ghostty, .images = false, .want = "A=1;" },
+        .{
+            .base = &ghostty,
+            .images = false,
+            .json = "{\"env\":[{\"name\":\"TERM_PROGRAM\",\"value\":\"x\"}]}",
+            .want = "A=1;TERM_PROGRAM=x;",
+        },
+        .{ .base = &kitty, .want = "KITTY_WINDOW_ID=1;KITTY_PID=2;KITTY_LISTEN_ON=unix:k;" },
+        .{ .base = &kitty, .images = false, .want = "" },
+        .{ .base = &.{ "TERM_PROGRAM=WezTerm", "TERM_PROGRAM_VERSION=1" }, .want = "" },
+        .{ .base = &.{ "TERM_PROGRAM=iTerm.app", "TERM_PROGRAM_VERSION=1" }, .want = "" },
+        .{ .base = &.{ "TERM_PROGRAM=warpterminal", "TERM_PROGRAM_VERSION=1" }, .want = "" },
+        .{ .base = &other, .images = false, .want = "TERM_PROGRAM=tmux;TERM_PROGRAM_VERSION=3.5;" },
+    }) |case| {
+        const block = try x.allocSentinel(?[*:0]const u8, case.base.len, null);
+        for (block, case.base) |*to, from| to.* = from;
+        var base = try Base.init(testing.allocator, .{ .block = .{ .slice = block } });
+        defer base.deinit(testing.allocator);
+        var scratch: Scratch = .{ .a = testing.allocator };
+        defer scratch.deinit();
+        const id: Identity = .{ .token = "t", .principal = "g", .pane = "p", .socket = "s" };
+        const r = try parse(x, case.json);
+        const built = try build(&scratch, base, case.images, &.{}, r, id, null);
+        var got: std.ArrayList(u8) = .empty;
+        var i: usize = 0;
+        while (built.envp[i]) |e| : (i += 1) {
+            const s = std.mem.span(e);
+            const ours = eq(u8, s, Base.term) or eq(u8, s, Base.colorterm);
+            if (!ours and !reserved(s)) try got.print(x, "{s};", .{s});
+        }
+        try testing.expectEqualStrings(case.want, got.items);
     }
 }
 

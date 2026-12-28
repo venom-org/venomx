@@ -2969,6 +2969,7 @@ pub const Product = struct {
         const built = try spawn_env.build(
             &scratch,
             base.*,
+            self.streams.image_bytes > 0,
             if (session_) |x| x.env else &.{},
             syntax.request,
             .{
