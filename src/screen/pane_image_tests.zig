@@ -140,6 +140,59 @@ test "images in history and images not placed come with the whole history" {
     try expectEqual(1, top.len);
 }
 
+test "a client with less history has the images of every row it got" {
+    var server = imageServer();
+    defer server.deinit();
+    const p = try server.createPane(size);
+    try p.vt.setCellSize(cell);
+    const pixels: [40 * 20 * 3]u8 = @splat(0x55);
+    var text: [pixels.len / 3 * 4]u8 = undefined;
+    _ = std.base64.standard.Encoder.encode(&text, &pixels);
+    for (0..1500) |i| {
+        var buf: [text.len + 64]u8 = undefined;
+        if (i % 60 == 0) try p.feed(try std.fmt.bufPrint(
+            &buf,
+            "\x1b_Ga=T,f=24,i={d},s=40,v=20,C=1,q=2;{s}\x1b\\",
+            .{ i + 1, text },
+        ));
+        try p.feed("line\r\n");
+    }
+    var w = try Wire.init(max_frame);
+    defer w.deinit(&server);
+    const there = p.vt.rows();
+    var fewest: u64 = there.end;
+    var most: u64 = 0;
+    for ([_]u64{ 0, 100, 300, 500, 800, 1100, 10_000 }, 0..) |history, i| {
+        errdefer std.debug.print("history {d}\n", .{history});
+        var c = try client(@intCast(2 * i + 1), history);
+        defer c.deinit();
+        try c.attach(null);
+        try w.send(&server, &c);
+        try w.settle(&server, &.{&c});
+        try expectEqual(pane_stream.Backfill.done, c.backfill);
+        const here = c.vt.?.rows();
+        try expectEqual(there.end, here.end);
+        fewest = @min(fewest, here.end - here.oldest);
+        most = @max(most, here.end - here.oldest);
+        var top = here.oldest;
+        while (top <= here.active) : (top += 1) {
+            const want = try p.vt.imagePlacements(a, there.epoch, top);
+            defer a.free(want);
+            const got = try c.vt.?.imagePlacements(a, here.epoch, top);
+            defer a.free(got);
+            try expectEqual(want.len, got.len);
+            for (want, got) |x, y| {
+                try expectEqual(x.id, y.id);
+                try expectEqual(x.row, y.row);
+            }
+        }
+        try c.detach();
+        try w.send(&server, &c);
+    }
+    try expect(fewest < most);
+    try expectEqual(there.end - there.oldest, most);
+}
+
 test "output goes between the pieces of an image, and an overflow brings the image again" {
     var server = imageServer();
     defer server.deinit();
