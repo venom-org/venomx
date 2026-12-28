@@ -200,50 +200,63 @@ test "Pace spends its credit, rests until a stream keeps up, and earns it back" 
     try std.testing.expect(pace.hold(.behind, now + 3 + Pace.calm_us));
 }
 
-/// The rate limit on one stream's overflow snapshots: a token bucket. A
-/// stream may take `burst` of them back to back and earns one more every
-/// `refill_ms`, so in any T ms it takes at most `burst + T / refill_ms`.
-/// A snapshot costs the reactor 1 to 1.5 ms, so a client that keeps
-/// falling behind costs it under 2% of its time. Only overflows spend
-/// tokens: the attach snapshot and requested ones do not, so a flood just
-/// after attach resyncs the client at once instead of holding its screen.
-pub const OverflowBudget = struct {
+/// The rate limit on the snapshots one stream gets for one cause: a token
+/// bucket. A snapshot costs one token, and one more for each
+/// `bytes_per_token` it holds, as images make large ones. Its size is known
+/// only once it is encoded, so a stream may take one whenever it has a token
+/// and then owes the rest. A stream may take `burst` small snapshots back to
+/// back and earns a token every `refill_ms`. Without images a snapshot costs
+/// the reactor up to 1.5 ms, with them 2 to 3 ms for each token, so a client
+/// that always wants the next costs 1 to 3% of its time.
+pub const SnapshotBudget = struct {
     pub const burst = 4;
     pub const refill_ms = 100;
+    pub const bytes_per_token = 8 << 20;
 
-    tokens: u32 = burst,
+    /// Negative while the stream owes for a large snapshot.
+    tokens: i64 = burst,
     /// When the bucket last earned a token, or last started to spend.
     since: i64 = 0,
 
-    /// Spends a token at `now` (ms), or returns false when there is none.
-    pub fn take(self: *OverflowBudget, now: i64) bool {
+    /// Whether the stream may take a snapshot at `now` (ms).
+    pub fn ready(self: *SnapshotBudget, now: i64) bool {
         if (self.tokens < burst) {
             const earned = @divFloor(now - self.since, refill_ms);
             if (earned > 0) {
-                self.tokens = @intCast(@min(burst, self.tokens + earned));
+                self.tokens = @min(burst, self.tokens + earned);
                 self.since += earned * refill_ms;
             }
         }
+        return self.tokens > 0;
+    }
 
-        if (self.tokens == 0) return false;
+    /// The stream took a snapshot of `bytes` at `now`.
+    pub fn spend(self: *SnapshotBudget, now: i64, bytes: u64) void {
         if (self.tokens == burst) self.since = now;
-        self.tokens -= 1;
-        return true;
+        self.tokens -= @intCast(1 + bytes / bytes_per_token);
     }
 };
 
-test "OverflowBudget spends a burst, then earns one token per refill" {
-    var budget: OverflowBudget = .{};
-    // (now, granted): four at once, then one per 100 ms, then a full bucket.
-    const steps = [_]struct { i64, bool }{
-        .{ 0, true },    .{ 0, true },    .{ 0, true },    .{ 0, true },
-        .{ 0, false },   .{ 99, false },  .{ 100, true },  .{ 150, false },
-        .{ 210, true },  .{ 299, false }, .{ 300, true },  .{ 2000, true },
-        .{ 2000, true }, .{ 2000, true }, .{ 2000, true }, .{ 2000, false },
+test "SnapshotBudget spends a burst, then earns one token per refill" {
+    const large = 7 * SnapshotBudget.bytes_per_token;
+    // (now, bytes, granted): four at once, then one per 100 ms, then a full
+    // bucket. A large snapshot needs one token and is paid off after it.
+    const steps = [_]struct { i64, u64, bool }{
+        .{ 0, 0, true },        .{ 0, 1 << 20, true },  .{ 0, 0, true },
+        .{ 0, 0, true },        .{ 0, 0, false },       .{ 99, 0, false },
+        .{ 100, 0, true },      .{ 150, 0, false },     .{ 210, 0, true },
+        .{ 299, 0, false },     .{ 300, 0, true },      .{ 2000, 0, true },
+        .{ 2000, 0, true },     .{ 2000, 0, true },     .{ 2000, 0, true },
+        .{ 2000, 0, false },    .{ 2100, large, true }, .{ 2899, 0, false },
+        .{ 2900, large, true }, .{ 3699, 0, false },    .{ 9000, large, true },
+        .{ 9499, 0, false },    .{ 9500, 0, true },
     };
+    var budget: SnapshotBudget = .{};
     for (steps, 0..) |step, i| {
         errdefer std.debug.print("step {d}\n", .{i});
-        try std.testing.expectEqual(step[1], budget.take(step[0]));
+        const granted = budget.ready(step[0]);
+        try std.testing.expectEqual(step[2], granted);
+        if (granted) budget.spend(step[0], step[1]);
     }
 }
 
@@ -336,6 +349,25 @@ pub const Options = struct {
     /// The client draws images on its host terminal. It never changes which
     /// bytes the client receives.
     images: bool = false,
+};
+
+/// The options that decide what a snapshot holds and how it is written.
+const Contents = struct {
+    mode: Mode,
+    format: Format,
+    history: u64,
+
+    fn of(options: Options) Contents {
+        return .{ .mode = options.mode, .format = options.format, .history = options.history };
+    }
+
+    fn apply(self: Contents, options: Options) Options {
+        var out = options;
+        out.mode = self.mode;
+        out.format = self.format;
+        out.history = self.history;
+        return out;
+    }
 };
 
 pub const OwnedFrame = struct {
@@ -1051,9 +1083,19 @@ pub const Stream = struct {
     exit_sent: bool = false,
     phase: enum { attached, prepare, snapshot, ready, live, resync, closed } = .attached,
     reason: []const u8 = "requested",
+    /// What the client's RESYNC asked for while a snapshot with other
+    /// contents was on its way: the next snapshot, after that one's READY.
+    asked: ?Contents = null,
     failure: ?[]const u8 = null,
     closed: bool = false,
-    overflows: OverflowBudget = .{},
+    /// Bounds the snapshots after an overflow, and those the client asks
+    /// for. Two, so that asking never delays an overflow's.
+    overflows: SnapshotBudget = .{},
+    requests: SnapshotBudget = .{},
+    /// Which of the two the next snapshot is charged to. None for the attach
+    /// snapshot and for a changed policy, neither of which a live client can
+    /// repeat.
+    charge: enum { none, overflows, requests } = .none,
     colors_at: u64 = 0,
     cell_at: u64 = 0,
     published_input: bool = false,
@@ -1176,13 +1218,45 @@ pub const Stream = struct {
         if (self.grants.write) try self.pane.desiredSize(now, false);
     }
 
-    pub fn requestResync(self: *Stream) void {
-        if (self.phase != .live) return;
-        self.reason = "requested";
-        self.phase = .resync;
+    /// The options as the client last asked for them.
+    pub fn askedOptions(self: *const Stream) Options {
+        return if (self.asked) |asked| asked.apply(self.options) else self.options;
     }
 
-    fn prepare(self: *Stream, max_frame: usize) !void {
+    /// The client asked for a new snapshot, by `options`. It gets one, or
+    /// the one on its way when that has the same contents.
+    pub fn requestResync(self: *Stream, options: Options) void {
+        const contents = Contents.of(self.options);
+        const asked = Contents.of(options);
+        const other = !std.meta.eql(contents, asked);
+        self.options = options;
+        switch (self.phase) {
+            .live => {
+                self.reason = "requested";
+                self.charge = .requests;
+                self.phase = .resync;
+            },
+            // The client has not heard of this one yet.
+            .resync => if (other) {
+                self.reason = "requested";
+            },
+            .attached, .prepare, .snapshot, .ready => {
+                self.options = contents.apply(options);
+                self.asked = if (other) asked else null;
+            },
+            .closed => {},
+        }
+    }
+
+    fn budget(self: *Stream) ?*SnapshotBudget {
+        return switch (self.charge) {
+            .none => null,
+            .overflows => &self.overflows,
+            .requests => &self.requests,
+        };
+    }
+
+    fn prepare(self: *Stream, now: i64, max_frame: usize) !void {
         const p = self.pane;
         self.clearSnapshot();
         self.waiting = self.wanted > self.room;
@@ -1233,6 +1307,8 @@ pub const Stream = struct {
         }
 
         self.wanted = self.held();
+        // Also for one that does not fit: encoding it is what costs.
+        if (self.budget()) |b| b.spend(now, self.wanted);
         if (self.wanted > self.room) {
             self.waiting = true;
             self.discarded = true;
@@ -1271,6 +1347,7 @@ pub const Stream = struct {
             // Publish changed filtering permissions before any further PTY
             // bytes. RESYNC's optional metadata is ignored by older clients.
             self.reason = "policy_changed";
+            self.charge = .none;
             self.phase = .resync;
         }
 
@@ -1299,7 +1376,7 @@ pub const Stream = struct {
                 );
             },
             .prepare => {
-                self.prepare(max_frame) catch |err| {
+                self.prepare(now, max_frame) catch |err| {
                     if (err == error.SnapshotUnavailable) return null;
                     // The largest allocation there is: without memory for it
                     // this stream ends, not the server.
@@ -1308,10 +1385,9 @@ pub const Stream = struct {
                 return self.next(max_frame, now);
             },
             .resync => {
-                // Throttled: send nothing on this stream until it earns a token.
-                if (std.mem.eql(u8, self.reason, "overflow") and
-                    !self.overflows.take(now)) return null;
                 self.clearSnapshot();
+                // Throttled: send nothing on this stream until it earns a token.
+                if (self.budget()) |b| if (!b.ready(now)) return null;
                 self.phase = .prepare;
                 p.resync_count += 1;
                 self.published_input = self.grants.write;
@@ -1341,6 +1417,10 @@ pub const Stream = struct {
             },
             .ready => {
                 self.phase = .live;
+                if (self.asked) |asked| {
+                    self.asked = null;
+                    self.requestResync(asked.apply(self.options));
+                }
                 const r = self.ready;
                 return try json(
                     a,
@@ -1371,6 +1451,7 @@ pub const Stream = struct {
             } else true;
             if (fastest) p.pace.overflowed();
             self.reason = "overflow";
+            self.charge = .overflows;
             self.phase = .resync;
             return self.next(max_frame, now);
         }

@@ -20,6 +20,8 @@ Scenarios (--only a,b,c):
   memory    Daemon RSS for 32 panes with full rings.
   snapshot  Requested snapshots per second: encode cost, CPU, sibling latency.
   overflow  N slow clients on a flood: the real overflow path and its throttle.
+  images    A pane full of images: what a client that always overflows, or asks
+            for a snapshot after each one, costs the daemon.
   hold      latest_hold_ms x two scripted writers: flips, take-over delay.
   coalesce  resize_coalesce_ms x a window drag: applied sizes, settle time.
   frames    A slow reader on a flood: largest PTY frame, freeze, and the delay of
@@ -107,6 +109,15 @@ elif mode == 'winch':
         signal.pause() if not flag[0] else None
 else:
     fill(int(args[0]) if args else 0)
+    if mode == 'images':
+        import base64
+        text = base64.b64encode(bytes(range(256)) * (1920 * 1080 * 4 // 256))
+        for i in range(int(args[1])):
+            if i == 7:
+                out(b'\x1b[?1049h')
+            out(b'\x1b_Ga=T,f=32,s=1920,v=1080,c=40,r=10,C=1,q=2,m=1,i=%d\x1b\\' % (i + 1))
+            for at in range(0, len(text), 4096):
+                out(b'\x1b_Gm=%d;%s\x1b\\' % (at + 4096 < len(text), text[at:at + 4096]))
     out(b'GATE')
     os.read(0, 1)
     import time
@@ -115,6 +126,14 @@ else:
         block = (b'x' * width + b'\r\n') * (65536 // (width + 2) + 1)
         while True:
             out(block)
+    elif mode == 'images':
+        # About 20 MiB/s in place, so the images stay on screen.
+        block = (b'\x1b[50;1H' + b'x' * 190) * 1000
+        at = time.monotonic()
+        while True:
+            out(block)
+            at += .01
+            time.sleep(max(0, at - time.monotonic()))
     elif mode == 'build':
         rnd = random.Random(7)
         lines = [f'[{i}/40000] \x1b[32mcc\x1b[0m -c src/mod_{i % 97}/file_{i}.c -o build/mod_{i % 97}/file_{i}.o -O2 -Wall -Iinclude\r\n'.encode() for i in range(4000)]
@@ -677,7 +696,7 @@ def snapshot(args, rows):
     for load in ('idle', 'flood80'):
         for prefill in (0, 10000):
             for fmt_name in ('ghostty', 'vt'):
-                for per_second in (0, 1, 4, 10, 30, 100):
+                for per_second in (0, 1, 4, 10):
                     with Bench(args.exe) as bench:
                         fmt = bench.ghostty if fmt_name == 'ghostty' else 'vt'
                         pane = bench.gen('flood' if load == 'flood80' else 'build', prefill, 78)
@@ -937,7 +956,45 @@ def coalesce(args, rows):
                          redraw_mib=round(redraw / MIB, 2), daemon_cpu_pct=round(used / wall * 100, 1))
 
 
-SCENARIOS = dict(rates=rates, ring=ring, resume=resume, real=real, trials=trials, memory=memory, snapshot=snapshot, overflow=overflow, hold=hold, coalesce=coalesce, frames=frames, stalled=stalled)
+def images(args, rows):
+    # Seven of 1920 by 1080 fill one terminal screen's limit, fourteen both.
+    for count in (0, 1, 7, 14):
+        for case in ('watching', 'overflowing', 'asking'):
+            with Bench(args.exe) as bench:
+                pane = bench.gen('images', 2000, count)
+                first = bench.client(pane, history=10000)
+                wait_gate(first, 60)
+                loop([first], .5)
+                first.close()
+                bench.clients.remove(first)
+                probe = Probe(bench)
+                began = time.monotonic()
+                client = bench.client(pane, history=10000, rate=2 * MIB if case == 'overflowing' else None)
+                loop([client], until=lambda: client.ready is not None)
+                attach = time.monotonic() - began
+                every = [client, probe.client]
+                if case != 'asking':
+                    bench.go(pane)
+                loop(every, .5)
+                # Past the first snapshots, which come back to back.
+                state = {'asked': client.snapshots}
+
+                def tick(now):
+                    probe.tick(now)
+                    if case == 'asking' and client.snapshots == state['asked']:
+                        client.send(RESYNC, {})
+                        state['asked'] += 1
+                loop(every, 2, tick=tick)
+                client.max_freeze = 0.0
+                cpu, snaps, elapsed = bench.cpu(), client.snapshots, args.seconds * 3
+                loop(every, elapsed, tick=tick)
+                emit(rows, scenario='images', images=count, case=case, attach_to_ready_ms=round(attach * 1000, 2),
+                     snapshots_per_s=round((client.snapshots - snaps) / elapsed, 2),
+                     daemon_cpu_pct=round((bench.cpu() - cpu) / elapsed * 100, 1),
+                     max_freeze_ms=round(client.max_freeze * 1000), gaps=client.gaps, **probe.result())
+
+
+SCENARIOS = dict(images=images, rates=rates, ring=ring, resume=resume, real=real, trials=trials, memory=memory, snapshot=snapshot, overflow=overflow, hold=hold, coalesce=coalesce, frames=frames, stalled=stalled)
 
 
 def machine(exe):

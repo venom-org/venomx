@@ -59,9 +59,104 @@ test "a client that keeps falling behind gets a burst of overflow snapshots, the
         try drain(client, now);
     }
     // The burst in the first ticks, then one at 100, 200, ... 900 ms.
-    const budget = s.OverflowBudget;
+    const budget = s.SnapshotBudget;
     try std.testing.expectEqual(@as(usize, budget.burst + 1000 / budget.refill_ms - 1), resyncs);
     try std.testing.expectEqual(resyncs, p.resync_count);
+}
+
+test "a snapshot full of images is paid off before the next, for overflows and requests apart" {
+    const p = try s.Pane.create(a, "p0", .{ .cols = 20, .rows = 4 }, .{
+        .ring_bytes = 65536,
+        .client_backlog_bytes = 65536,
+    });
+    defer p.destroy();
+    const budget = s.SnapshotBudget;
+    // Pixels for two tokens past the first.
+    const width = 4096;
+    const height = 2 * budget.bytes_per_token / (width * 4);
+    try p.setImages(.{ .bytes = 4 * budget.bytes_per_token, .replies = false });
+    try sendBlank(p, width, height);
+    const client = try s.Stream.create(p, "venomx/test", .{}, .{}, 0);
+    defer client.destroy();
+    try drain(client, 0);
+
+    // The attach snapshot was free, and either bucket has its burst: one
+    // token is left after the first snapshot, and the second needs all of
+    // the debt it leaves paid.
+    const owed = 3 * budget.refill_ms;
+    for ([_]enum { overflow, request }{ .overflow, .request }) |cause| {
+        errdefer std.debug.print("cause {t}\n", .{cause});
+        for ([_]struct { i64, bool }{
+            .{ 0, true },
+            .{ 0, true },
+            .{ owed - 1, false },
+            .{ owed, true },
+        }) |step| {
+            switch (cause) {
+                .overflow => try floodPastRing(p),
+                .request => client.requestResync(client.options),
+            }
+            const f = (try client.next(4096, step[0])) orelse {
+                try std.testing.expect(!step[1]);
+                // It waits with nothing held, and is not forgotten.
+                try std.testing.expectEqual(0, client.held());
+                continue;
+            };
+            defer f.deinit(a);
+            try std.testing.expect(step[1]);
+            try std.testing.expectEqual(s.Kind.resync, f.kind);
+            try drain(client, step[0]);
+            try std.testing.expectEqual(.live, client.phase);
+        }
+    }
+}
+
+test "a RESYNC during a snapshot is taken in, and answered when it asks for other contents" {
+    const Server = @import("server.zig").Server;
+    const proto = @import("proto");
+    for ([_]struct { []const u8, usize }{
+        .{ "{\"images\":true}", 0 },
+        .{ "{\"images\":true,\"history\":7}", 1 },
+        .{ "{\"images\":true,\"mode\":\"raw\",\"formats\":[\"vt\"]}", 1 },
+    }, 0..) |case, i| {
+        errdefer std.debug.print("case {d}\n", .{i});
+        var server = Server.init(a, "venomx/test");
+        defer server.deinit();
+        const p = try server.createPane(.{ .cols = 80, .rows = 24 });
+        var conn = proto.Connection.init(a, -1);
+        defer conn.deinit();
+        defer server.closed(&conn);
+        conn.protocol = .binary;
+        conn.ready = true;
+        try conn.caps.append(a, stream_capability);
+        const attach = "{\"pane\":\"p0\",\"mode\":\"emulate\",\"formats\":[\"vt\"]," ++
+            "\"size\":{\"cols\":80,\"rows\":24}}";
+        try server.message(
+            &conn,
+            .{ .frame = .{ .kind = s.Kind.attach, .stream = 1, .payload = attach } },
+        );
+        // ATTACHED is out, the snapshot is not.
+        try server.pump(0);
+        conn.output.clearRetainingCapacity();
+        try server.message(
+            &conn,
+            .{ .frame = .{ .kind = s.Kind.resync, .stream = 1, .payload = case[0] } },
+        );
+        try std.testing.expect(server.images_shown);
+        const stream = server.attachments.items[0].stream;
+        try std.testing.expectEqual(s.Mode.emulate, stream.options.mode);
+
+        const last = stream.askedOptions();
+        for (0..20) |_| {
+            try server.pump(0);
+            conn.output.clearRetainingCapacity();
+        }
+        try std.testing.expectEqual(.live, stream.phase);
+        try std.testing.expectEqual(case[1], p.resync_count);
+        try std.testing.expectEqual(1 + case[1], stream.snap);
+        try std.testing.expectEqual(last.mode, stream.options.mode);
+        try std.testing.expectEqual(last.history, stream.options.history);
+    }
 }
 
 test "a pane observes each RIS once, wherever the reads split it" {
@@ -106,6 +201,33 @@ fn countReset(context: ?*anyopaque) void {
 fn floodPastRing(p: *s.Pane) !void {
     var block: [4096]u8 = @splat('x');
     for (0..p.config.ring_bytes / block.len + 1) |_| try p.feed(&block);
+}
+
+/// Sends an RGBA image of zeroes, compressed, so that it takes few bytes.
+fn sendBlank(p: *s.Pane, width: usize, height: usize) !void {
+    const flate = std.compress.flate;
+    var out: std.Io.Writer.Allocating = .init(a);
+    defer out.deinit();
+    try out.ensureUnusedCapacity(64);
+    const history = try a.alloc(u8, 64 * 1024);
+    defer a.free(history);
+    var compress = try flate.Compress.init(&out.writer, history, .zlib, .fastest);
+    const zeroes: [4096]u8 = @splat(0);
+    for (0..width * height * 4 / zeroes.len) |_| try compress.writer.writeAll(&zeroes);
+    try compress.finish();
+
+    const encoder = std.base64.standard.Encoder;
+    const text = try a.alloc(u8, encoder.calcSize(out.written().len));
+    defer a.free(text);
+    _ = encoder.encode(text, out.written());
+    var buf: [96]u8 = undefined;
+    try p.feed(try std.fmt.bufPrint(
+        &buf,
+        "\x1b_Ga=T,f=32,o=z,i=1,s={d},v={d},c=2,r=2,C=1,q=2;",
+        .{ width, height },
+    ));
+    try p.feed(text);
+    try p.feed("\x1b\\");
 }
 
 fn drain(client: *s.Stream, now: i64) !void {
@@ -357,7 +479,7 @@ test "snapshots restore a live client and epoch changes abort history" {
     const actual = try live.?.exportRows(a, lr.epoch, lr.active, lr.end);
     defer a.free(actual);
     try std.testing.expectEqualStrings(expected, actual);
-    client.requestResync();
+    client.requestResync(client.options);
     // Stop immediately after new READY, then cause a new epoch.
     while (true) {
         const f = (try client.next(1024 * 1024, 1001)).?;
