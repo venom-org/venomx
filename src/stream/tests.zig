@@ -76,10 +76,19 @@ test "a snapshot full of images is paid off before the next, for overflows and r
     const height = 2 * budget.bytes_per_token / (width * 4);
     try p.setImages(.{ .bytes = 4 * budget.bytes_per_token, .replies = false });
     try sendBlank(p, width, height);
-    const client = try s.Stream.create(p, "venomx/test", .{}, .{}, 0);
-    defer client.destroy();
-    try drain(client, 0);
+    // The vt format leaves the images out, and encodes them all the same.
+    for ([_]s.Format{ .ghostty, .vt }) |format| {
+        errdefer std.debug.print("format {t}\n", .{format});
+        const client = try s.Stream.create(p, "venomx/test", .{ .format = format }, .{}, 0);
+        defer client.destroy();
+        try drain(client, 0);
+        try expectPaidOff(p, client);
+    }
+}
 
+/// Both buckets of a client whose snapshots take three tokens.
+fn expectPaidOff(p: *s.Pane, client: *s.Stream) !void {
+    const budget = s.SnapshotBudget;
     // The attach snapshot was free, and either bucket has its burst: one
     // token is left after the first snapshot, and the second needs all of
     // the debt it leaves paid.

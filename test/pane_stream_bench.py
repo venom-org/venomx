@@ -1004,13 +1004,14 @@ class Fan(Client):
     def __init__(self, bench, pane, **options):
         self.streams, self.last, self.live = {}, 1, 0
         self.on_ready = None
+        self.fmt = options.get('fmt') or bench.ghostty
         super().__init__(bench, pane, **options)
         self.streams[1] = False
 
     def attach(self, bench, pane):
         self.last += 2
         self.streams[self.last] = False
-        self.send(ATTACH, {'pane': pane, 'mode': 'emulate', 'formats': [bench.ghostty], 'history': 10000,
+        self.send(ATTACH, {'pane': pane, 'mode': 'emulate', 'formats': [self.fmt], 'history': 10000,
                            'size': {'cols': 200, 'rows': 50}, 'claim': False}, stream=self.last)
 
     def detach(self, stream):
@@ -1033,7 +1034,7 @@ class Fan(Client):
 
 def connection(args, rows):
     for count in args.counts:
-        for case in ('attaching', 'asking', 'overflowing'):
+        for case in ('attaching', 'attaching vt', 'asking', 'overflowing'):
             with Bench(args.exe) as bench:
                 pane = bench.gen('images', 2000, count)
                 first = bench.client(pane)
@@ -1041,11 +1042,12 @@ def connection(args, rows):
                 first.close()
                 bench.clients.remove(first)
                 probe = Probe(bench)
-                fan = Fan(bench, pane, history=10000, rate=8 * MIB if case == 'overflowing' else None)
+                fan = Fan(bench, pane, history=10000, rate=8 * MIB if case == 'overflowing' else None,
+                          fmt='vt' if case == 'attaching vt' else None)
                 bench.clients.append(fan)
                 every = [fan, probe.client]
                 loop(every, until=lambda: fan.snapshots)
-                if case == 'attaching':
+                if case.startswith('attaching'):
                     def again(stream):
                         fan.detach(stream)
                         fan.attach(bench, pane)
@@ -1060,7 +1062,7 @@ def connection(args, rows):
                     else:
                         bench.go(pane)
                 # Past the burst.
-                loop(every, 2, tick=probe.tick)
+                loop(every, 5, tick=probe.tick)
                 cpu, snaps = bench.cpu(), fan.snapshots
                 probe.samples.clear()
                 loop(every, args.seconds, tick=probe.tick)

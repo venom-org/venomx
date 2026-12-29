@@ -1178,6 +1178,11 @@ pub const Stream = struct {
         self.record = "";
     }
 
+    /// The next call of `next` tries to encode a snapshot.
+    pub fn wantsEncode(self: *const Stream) bool {
+        return self.phase == .prepare and self.failure == null and !self.closed;
+    }
+
     /// The bytes of the snapshot this stream holds.
     pub fn held(self: *const Stream) u64 {
         if (self.snapshot) |s| return s.bytes.len;
@@ -1301,7 +1306,8 @@ pub const Stream = struct {
                 p.allocator,
                 .{ .history = if (self.options.mode == .raw) self.options.history else 0 },
             );
-            self.encoded = self.held();
+            // Far more than it holds: the text leaves out images and history.
+            self.encoded = self.replay.?.encoded;
             self.snap_offset = p.ring.head - self.replay.?.unfinished;
             // A continuation older than the ring cannot be replayed exactly.
             if (self.snap_offset < p.ring.tail) {
@@ -1322,7 +1328,7 @@ pub const Stream = struct {
 
         self.wanted = self.held();
         // Also for one that does not fit: encoding it is what costs.
-        if (self.budget()) |b| b.spend(now, self.wanted);
+        if (self.budget()) |b| b.spend(now, self.encoded.?);
         if (self.wanted > self.room) {
             self.waiting = true;
             self.clearSnapshot();

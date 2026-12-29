@@ -500,6 +500,51 @@ test "attaching in a loop is paced, and a pane not shown before is not held up b
     try expectEqual(looped.ring.head, shown.offset);
 }
 
+test "streams that all want snapshots share the connection's limit evenly" {
+    var server = imageServer();
+    defer server.deinit();
+    const p = try server.createPane(size);
+    var w = try Wire.init(max_frame);
+    defer w.deinit(&server);
+    var clients: [64]PaneStream = undefined;
+    var views: [clients.len]*PaneStream = undefined;
+    for (&clients, &views, 0..) |*c, *view, i| {
+        c.* = try client(@intCast(2 * i + 1), 0);
+        view.* = c;
+        a.free(c.pane);
+        c.pane = try a.dupe(u8, p.id);
+    }
+    defer for (&clients) |*c| c.deinit();
+    for (views) |c| {
+        try c.attach(null);
+        try w.send(&server, c);
+    }
+
+    // Output goes to the first at every turn, and each other asks again as
+    // soon as it is live. The burst is gone after 6 s.
+    var asked: [clients.len]usize = @splat(0);
+    var now: i64 = 1000;
+    while (now < 12_000) {
+        if (now >= 8000 and now < 8010) asked = @splat(0);
+        for (0..20) |_| {
+            try p.feed("x");
+            _ = try w.stepAt(&server, &views, now);
+        }
+        now += 10;
+        for (views[1..], asked[1..]) |c, *n| {
+            if (c.phase != .live or c.discarding) continue;
+            try c.requestResync(.gap);
+            try w.send(&server, c);
+            n.* += 1;
+        }
+    }
+    const least = std.mem.min(usize, asked[1..]);
+    const most = std.mem.max(usize, asked[1..]);
+    errdefer std.debug.print("least {d}, most {d}\n", .{ least, most });
+    // 160 each second for 63 streams, over 4 s: 10 each.
+    try expect(least >= 8 and most <= 12);
+}
+
 test "a connection has a limit of open streams, and a closed one makes room" {
     var server = imageServer();
     defer server.deinit();

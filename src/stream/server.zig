@@ -19,6 +19,9 @@ const Peer = struct {
     /// ATTACH, RESIZE or RESYNC said; null before the first ATTACH.
     images: ?bool = null,
     encodes: EncodeBudget = .{},
+    /// The stream that last tried to encode. They take turns, apart from
+    /// `turn`, or one that is always ready first would take all of `encodes`.
+    encode_turn: u32 = 0,
     /// Panes this connection had a snapshot of.
     seen: std.AutoHashMapUnmanaged(*const s.Pane, void) = .empty,
 
@@ -44,7 +47,7 @@ const Peer = struct {
 const EncodeBudget = struct {
     /// Switching between workspaces attaches their panes again each time:
     /// enough for a few switches in a row between panes full of images.
-    const burst = 512 << 20;
+    const burst = 1 << 30;
     const refill_per_ms = s.SnapshotBudget.bytes_per_token / s.SnapshotBudget.refill_ms;
     /// What the smallest snapshot counts as, for the work around it.
     const least = 512 << 10;
@@ -304,6 +307,19 @@ pub const Server = struct {
         return out;
     }
 
+    /// The stream whose turn it is to encode, of those that want to and may.
+    fn nextToEncode(self: *const Server, peer_state: *Peer, now: i64) ?u32 {
+        var after: ?u32 = null;
+        var first: ?u32 = null;
+        for (self.attachments.items) |x| {
+            if (x.conn != peer_state.conn or !x.stream.wantsEncode()) continue;
+            if (!peer_state.mayEncode(x.stream.pane, now)) continue;
+            first = @min(first orelse x.id, x.id);
+            if (x.id > peer_state.encode_turn) after = @min(after orelse x.id, x.id);
+        }
+        return after orelse first;
+    }
+
     fn fail(self: *Server, conn: *proto.Connection, stream: u32, code: []const u8) !void {
         const bytes = try std.json.Stringify.valueAlloc(
             self.allocator,
@@ -535,6 +551,7 @@ pub const Server = struct {
             // An encode can take tens of milliseconds, and nothing is served
             // meanwhile: a turn has one, also when its snapshot does not fit.
             var encoded = false;
+            const due = self.nextToEncode(peer_state, now);
             // Try every stream once; an idle first stream must not starve others.
             for (0..self.attachments.items.len) |delta| {
                 const a = self.attachments.items[(start + delta) % self.attachments.items.len];
@@ -560,8 +577,10 @@ pub const Server = struct {
                         a.stream.closed = true;
                     }
                 }
-                if (a.stream.phase == .prepare and a.stream.failure == null) {
-                    if (encoded or !peer_state.mayEncode(a.stream.pane, now)) continue;
+                if (a.stream.wantsEncode()) {
+                    if (encoded or a.id != due) continue;
+                    // Also when it then has to wait for room.
+                    peer_state.encode_turn = a.id;
                     try peer_state.seen.ensureUnusedCapacity(self.allocator, 1);
                 }
                 a.stream.encoded = null;
