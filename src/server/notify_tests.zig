@@ -342,6 +342,35 @@ test "a mute rule keeps a post out of toasts and counts; a rule can raise a post
     try expectEqual(@import("../ui/root.zig").notify_history.Level.err, counts.worst);
 }
 
+test "with notifications off every post is kept muted, whatever its urgency or a rule says" {
+    const d = try Daemon.create();
+    defer d.destroy();
+    try topology(d);
+    const rules = [_]@import("../notify/root.zig").rules.Rule{
+        .{ .mute = false, .forward = true },
+    };
+    d.product.notify = .{ .enabled = false, .rules = &rules, .forward = .{ .when = .always } };
+    var screen = d.connection(g.owner);
+    defer screen.deinit();
+    try d.ok(&screen, "screen.hello", "{\"session\":\"s0\"}");
+    const critical: notify.Post = .{
+        .principal = g.owner,
+        .namespace = "venomx",
+        .summary = "disk full",
+        .urgency = .critical,
+    };
+
+    const off = try notify.post(&d.product, critical);
+    try expect(off.n.muted and !off.n.toast);
+    try expect(!lastEventHas(d, "\"forward\""));
+
+    d.product.notify.enabled = true;
+    const on = try notify.post(&d.product, critical);
+    try expect(!on.n.muted and on.n.toast);
+    try expect(lastEventHas(d, "\"forward\""));
+    d.server.closed(&screen);
+}
+
 test "a tag is its namespace's: replace keeps the id, count counts, keep names the kept one" {
     const d = try Daemon.create();
     defer d.destroy();
