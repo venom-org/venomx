@@ -440,6 +440,111 @@ test "snapshots of one connection wait for room, also behind a pane that floods"
     try expectEqual(0, flooding.resync_count + quiet.resync_count);
 }
 
+test "attaching in a loop is paced, and a pane not shown before is not held up by it" {
+    var server = imageServer();
+    defer server.deinit();
+    const looped = try server.createPane(size);
+    const other = try server.createPane(size);
+    var w = try Wire.init(max_frame);
+    defer w.deinit(&server);
+    var shown = try client(1, 0);
+    defer shown.deinit();
+    a.free(shown.pane);
+    shown.pane = try a.dupe(u8, looped.id);
+    try shown.attach(null);
+    try w.send(&server, &shown);
+    try w.settle(&server, &.{&shown});
+
+    // A new stream as soon as the last one is live, for `ms` after `from`.
+    const Loop = struct {
+        id: u32 = 3,
+        fn run(self: *@This(), srv: *Server, link: *Wire, pane: []const u8, from: i64, ms: i64) !usize {
+            var c = try client(self.id, 0);
+            defer c.deinit();
+            a.free(c.pane);
+            c.pane = try a.dupe(u8, pane);
+            try c.attach(null);
+            try link.send(srv, &c);
+            var snapshots: usize = 0;
+            var now = from;
+            while (now < from + ms) {
+                if (!try link.stepAt(srv, &.{&c}, now)) now += 1;
+                if (c.phase != .live) continue;
+                snapshots += 1;
+                try c.detach();
+                try link.send(srv, &c);
+                try c.reattach(self.id + 2);
+                self.id += 2;
+                try link.send(srv, &c);
+            }
+            try c.handle(pane_stream.Kind.close, "{}");
+            try srv.message(&link.conn, .{ .frame = .{
+                .kind = pane_stream.Kind.close,
+                .stream = self.id,
+                .payload = "{}",
+            } });
+            self.id += 2;
+            return snapshots;
+        }
+    };
+    var loop: Loop = .{};
+    // The burst, then a steady rate.
+    try expect(try loop.run(&server, &w, looped.id, 1000, 100) > 500);
+    const paced = try loop.run(&server, &w, looped.id, 1100, 1000);
+    try expect(paced > 100 and paced < 200);
+    // The budget is spent: another pane comes at once all the same, and a
+    // stream that is live goes on.
+    try expect(try loop.run(&server, &w, other.id, 2100, 1) >= 1);
+    try looped.feed("still here");
+    while (try w.stepAt(&server, &.{&shown}, 2101)) {}
+    try expectEqual(looped.ring.head, shown.offset);
+}
+
+test "streams that all want snapshots share the connection's limit evenly" {
+    var server = imageServer();
+    defer server.deinit();
+    const p = try server.createPane(size);
+    var w = try Wire.init(max_frame);
+    defer w.deinit(&server);
+    var clients: [64]PaneStream = undefined;
+    var views: [clients.len]*PaneStream = undefined;
+    for (&clients, &views, 0..) |*c, *view, i| {
+        c.* = try client(@intCast(2 * i + 1), 0);
+        view.* = c;
+        a.free(c.pane);
+        c.pane = try a.dupe(u8, p.id);
+    }
+    defer for (&clients) |*c| c.deinit();
+    for (views) |c| {
+        try c.attach(null);
+        try w.send(&server, c);
+    }
+
+    // Output goes to the first at every turn, and each other asks again as
+    // soon as it is live. The burst is gone after 6 s.
+    var asked: [clients.len]usize = @splat(0);
+    var now: i64 = 1000;
+    while (now < 12_000) {
+        if (now >= 8000 and now < 8010) asked = @splat(0);
+        for (0..20) |_| {
+            try p.feed("x");
+            _ = try w.stepAt(&server, &views, now);
+        }
+        now += 10;
+        for (views[1..], asked[1..]) |c, *n| {
+            if (c.phase != .live or c.discarding) continue;
+            try c.requestResync(.gap);
+            try w.send(&server, c);
+            n.* += 1;
+        }
+    }
+    const least = std.mem.min(usize, asked[1..]);
+    const most = std.mem.max(usize, asked[1..]);
+    errdefer std.debug.print("least {d}, most {d}\n", .{ least, most });
+    // 160 each second for 63 streams, over 4 s: 10 each.
+    try expect(least >= 8 and most <= 12);
+}
+
 test "a connection has a limit of open streams, and a closed one makes room" {
     var server = imageServer();
     defer server.deinit();
