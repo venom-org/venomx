@@ -22,6 +22,10 @@ Scenarios (--only a,b,c):
   overflow  N slow clients on a flood: the real overflow path and its throttle.
   images    A pane full of images: what a client that always overflows, or asks
             for a snapshot after each one, costs the daemon.
+  connection  One connection that attaches in a loop, or overflows or asks on
+            many streams of one pane.
+  screen    A screen that attaches to many panes of images on one connection, and
+            then switches between two workspaces of four.
   hold      latest_hold_ms x two scripted writers: flips, take-over delay.
   coalesce  resize_coalesce_ms x a window drag: applied sizes, settle time.
   frames    A slow reader on a flood: largest PTY frame, freeze, and the delay of
@@ -57,7 +61,7 @@ MIB = 1024 * 1024
 RINGS = [64 * KIB, 256 * KIB, MIB, 4 * MIB]
 DEFAULT_RING = MIB
 HEADER = struct.Struct('>HII')
-ERROR, HELLO, HELLO_OK = 3, 1, 2
+ERROR, HELLO, HELLO_OK, CLOSE = 3, 1, 2, 6
 ATTACH, ATTACHED, SNAPSHOT, READY, PTY, SCROLLBACK, INPUT, RESIZE, RESYNC, EXIT = range(0x100, 0x10A)
 SIBLING = 3  # second stream on a connection, used by the frames scenario
 
@@ -994,7 +998,110 @@ def images(args, rows):
                      max_freeze_ms=round(client.max_freeze * 1000), gaps=client.gaps, **probe.result())
 
 
-SCENARIOS = dict(images=images, rates=rates, ring=ring, resume=resume, real=real, trials=trials, memory=memory, snapshot=snapshot, overflow=overflow, hold=hold, coalesce=coalesce, frames=frames, stalled=stalled)
+class Fan(Client):
+    """One binary connection with any number of streams, each on its own pane."""
+
+    def __init__(self, bench, pane, **options):
+        self.streams, self.last, self.live = {}, 1, 0
+        self.on_ready = None
+        super().__init__(bench, pane, **options)
+        self.streams[1] = False
+
+    def attach(self, bench, pane):
+        self.last += 2
+        self.streams[self.last] = False
+        self.send(ATTACH, {'pane': pane, 'mode': 'emulate', 'formats': [bench.ghostty], 'history': 10000,
+                           'size': {'cols': 200, 'rows': 50}, 'claim': False}, stream=self.last)
+
+    def detach(self, stream):
+        if self.streams.pop(stream, None) is not None:
+            self.send(CLOSE, {}, stream=stream)
+
+    def handle(self, kind, payload, now):
+        if kind == ERROR:
+            raise AssertionError(payload)
+        if kind != READY or self.frame_stream not in self.streams:
+            return
+        self.snapshots += 1
+        self.streams[self.frame_stream] = True
+        if self.on_ready:
+            self.on_ready(self.frame_stream)
+
+    def shown(self):
+        return all(self.streams.values())
+
+
+def connection(args, rows):
+    for count in args.counts:
+        for case in ('attaching', 'asking', 'overflowing'):
+            with Bench(args.exe) as bench:
+                pane = bench.gen('images', 2000, count)
+                first = bench.client(pane)
+                wait_gate(first, 60)
+                first.close()
+                bench.clients.remove(first)
+                probe = Probe(bench)
+                fan = Fan(bench, pane, history=10000, rate=8 * MIB if case == 'overflowing' else None)
+                bench.clients.append(fan)
+                every = [fan, probe.client]
+                loop(every, until=lambda: fan.snapshots)
+                if case == 'attaching':
+                    def again(stream):
+                        fan.detach(stream)
+                        fan.attach(bench, pane)
+                    fan.on_ready = again
+                    again(1)
+                else:
+                    for _ in range(63):
+                        fan.attach(bench, pane)
+                    if case == 'asking':
+                        fan.on_ready = lambda stream: fan.send(RESYNC, {}, stream=stream)
+                        fan.on_ready(1)
+                    else:
+                        bench.go(pane)
+                # Past the burst.
+                loop(every, 2, tick=probe.tick)
+                cpu, snaps = bench.cpu(), fan.snapshots
+                probe.samples.clear()
+                loop(every, args.seconds, tick=probe.tick)
+                emit(rows, scenario='connection', images=count, case=case,
+                     snapshots_per_s=round((fan.snapshots - snaps) / args.seconds, 1),
+                     daemon_cpu_pct=round((bench.cpu() - cpu) / args.seconds * 100, 1), **probe.result())
+
+
+def screen(args, rows):
+    for count, panes in ((0, 24), (2, 12)):
+        with Bench(args.exe) as bench:
+            names = []
+            for _ in range(panes):
+                names.append(bench.gen('images', 2000, count))
+                client = bench.client(names[-1])
+                wait_gate(client, 60)
+                client.close()
+                bench.clients.remove(client)
+            began = time.monotonic()
+            fan = Fan(bench, names[0], history=10000)
+            bench.clients.append(fan)
+            for name in names[1:]:
+                fan.attach(bench, name)
+            assert loop([fan], until=fan.shown)
+            attach = time.monotonic() - began
+            # Two workspaces of four panes, switched five times a second.
+            switches = []
+            for turn in range(8):
+                for stream in list(fan.streams):
+                    fan.detach(stream)
+                began = time.monotonic()
+                for name in names[turn % 2 * 4:][:4]:
+                    fan.attach(bench, name)
+                assert loop([fan], until=fan.shown)
+                switches.append(time.monotonic() - began)
+                loop([fan], max(0, .2 - switches[-1]))
+            emit(rows, scenario='screen', images=count, panes=panes,
+                 all_ready_ms=round(attach * 1000, 1), switch_ms=[round(x * 1000, 1) for x in switches])
+
+
+SCENARIOS = dict(images=images, connection=connection, screen=screen, rates=rates, ring=ring, resume=resume, real=real, trials=trials, memory=memory, snapshot=snapshot, overflow=overflow, hold=hold, coalesce=coalesce, frames=frames, stalled=stalled)
 
 
 def machine(exe):
@@ -1013,6 +1120,8 @@ def main():
     parser.add_argument('--only', default=','.join(SCENARIOS), help='Comma-separated scenarios')
     parser.add_argument('--seconds', type=float, default=3, help='Length of each load run')
     parser.add_argument('--trials', type=int, default=5, help='Repeats per case of the trials scenario')
+    parser.add_argument('--counts', type=lambda v: [int(x) for x in v.split(',')], default=[0, 1, 7, 14],
+                        help='Images in the pane of the connection scenario')
     parser.add_argument('--typing', type=float, default=60, help='Length of each typing trace')
     parser.add_argument('--drag', type=float, default=2, help='Length of each window drag')
     parser.add_argument('--report', type=Path, help='Merge results into this JSON file, replacing the scenarios run')

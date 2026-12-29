@@ -18,7 +18,75 @@ const Peer = struct {
     /// Whether the client draws images on its host terminal, as its latest
     /// ATTACH, RESIZE or RESYNC said; null before the first ATTACH.
     images: ?bool = null,
+    encodes: EncodeBudget = .{},
+    /// Panes this connection had a snapshot of.
+    seen: std.AutoHashMapUnmanaged(*const s.Pane, void) = .empty,
+
+    /// Whether a stream may encode a snapshot of `pane` at `now` (ms).
+    fn mayEncode(self: *Peer, pane: *const s.Pane, now: i64) bool {
+        return self.encodes.ready(now) or !self.seen.contains(pane);
+    }
+
+    /// A stream encoded a snapshot of `pane`. The first of each pane is free,
+    /// so a screen gets all its panes at once however large they are. `seen`
+    /// has room for one more.
+    fn encoded(self: *Peer, pane: *const s.Pane, now: i64, bytes: u64) void {
+        if (self.seen.getOrPutAssumeCapacity(pane).found_existing) self.encodes.spend(now, bytes);
+    }
 };
+
+/// The rate limit on the snapshots of all streams of one connection, on top
+/// of each stream's own (`s.SnapshotBudget`): a client may attach in a loop
+/// or open many streams on one pane. It counts bytes, as they decide what an
+/// encode costs, and may go into debt for the last one. It refills as fast as
+/// one stream's does, so streams that all fall behind on images share that,
+/// while 16 on text get what each would get alone.
+const EncodeBudget = struct {
+    /// Switching between workspaces attaches their panes again each time:
+    /// enough for a few switches in a row between panes full of images.
+    const burst = 512 << 20;
+    const refill_per_ms = s.SnapshotBudget.bytes_per_token / s.SnapshotBudget.refill_ms;
+    /// What the smallest snapshot counts as, for the work around it.
+    const least = 512 << 10;
+
+    left: i64 = burst,
+    /// When `left` was last brought up to date.
+    at: i64 = 0,
+
+    fn ready(self: *EncodeBudget, now: i64) bool {
+        const elapsed: i64 = @max(0, now -| self.at);
+        self.at = now;
+        self.left = @min(burst, self.left +| elapsed *| refill_per_ms);
+        return self.left > 0;
+    }
+
+    fn spend(self: *EncodeBudget, now: i64, bytes: u64) void {
+        _ = self.ready(now);
+        self.left -= @intCast(@max(bytes, least));
+    }
+};
+
+test EncodeBudget {
+    const burst = EncodeBudget.burst;
+    const rate = EncodeBudget.refill_per_ms;
+    var budget: EncodeBudget = .{};
+    // (now, bytes, granted): one past the burst is still granted, and paid
+    // off before the next. A full budget saves up nothing.
+    for ([_]struct { i64, u64, bool }{
+        .{ 5000, burst - 1, true },
+        .{ 5000, 100 * rate, true },
+        .{ 5099, 0, false },
+        .{ 5100, 0, true },
+        .{ 5100, 0, false },
+        .{ 60_000, burst, true },
+        .{ 60_000, 0, false },
+    }, 0..) |step, i| {
+        errdefer std.debug.print("step {d}\n", .{i});
+        const granted = budget.ready(step[0]);
+        try std.testing.expectEqual(step[2], granted);
+        if (granted) budget.spend(step[0], step[1]);
+    }
+}
 /// Open streams of one connection. A screen has one for each pane it shows.
 pub const max_streams = 256;
 /// The snapshots of one connection's streams, all but the largest, hold at
@@ -65,6 +133,7 @@ pub const Server = struct {
         for (self.panes.items) |p| p.destroy();
         self.attachments.deinit(self.allocator);
         self.panes.deinit(self.allocator);
+        for (self.peers.items) |*p| p.seen.deinit(self.allocator);
         self.peers.deinit(self.allocator);
         self.wake.close();
     }
@@ -204,7 +273,8 @@ pub const Server = struct {
                 self.attachments.orderedRemove(i).stream.destroy();
             } else i += 1;
         }
-        for (self.peers.items, 0..) |p, j| if (p.conn == conn) {
+        for (self.peers.items, 0..) |*p, j| if (p.conn == conn) {
+            p.seen.deinit(self.allocator);
             _ = self.peers.orderedRemove(j);
             break;
         };
@@ -490,8 +560,11 @@ pub const Server = struct {
                         a.stream.closed = true;
                     }
                 }
-                if (encoded and a.stream.phase == .prepare and a.stream.failure == null) continue;
-                a.stream.discarded = false;
+                if (a.stream.phase == .prepare and a.stream.failure == null) {
+                    if (encoded or !peer_state.mayEncode(a.stream.pane, now)) continue;
+                    try peer_state.seen.ensureUnusedCapacity(self.allocator, 1);
+                }
+                a.stream.encoded = null;
                 a.stream.room = snapshots_held.room(self.snapshot_budget);
                 a.stream.hurry = snapshots_held.waiting;
                 const next_frame = a.stream.next(conn.max_frame, now) catch |err| blk: {
@@ -501,7 +574,10 @@ pub const Server = struct {
                     a.stream.closed = true;
                     break :blk try a.stream.next(conn.max_frame, now);
                 };
-                encoded = encoded or a.stream.discarded;
+                if (a.stream.encoded) |bytes| {
+                    encoded = true;
+                    peer_state.encoded(a.stream.pane, now, bytes);
+                }
                 if (next_frame) |frame| {
                     defer frame.deinit(self.allocator);
                     try conn.sendMessage(
@@ -533,6 +609,7 @@ pub const Server = struct {
             const p = self.panes.items[i];
             if (p.removed and p.streams.items.len == 0) {
                 _ = self.panes.orderedRemove(i);
+                for (self.peers.items) |*peer_state| _ = peer_state.seen.remove(p);
                 p.destroy();
             } else i += 1;
         }

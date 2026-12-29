@@ -756,7 +756,9 @@ test "raw replay, filtered live bytes, input, resume and size fallback" {
     try std.testing.expectEqualStrings("resumed", out.written());
     // A watcher cannot resize the shared pane. Stop forwarding immediately,
     // request emulation, and replace the display only at the next READY.
-    c.writer = false;
+    server.authorize = reader;
+    try w.settle(&server, &.{&c});
+    try expect(!c.writer and c.mode == .raw);
 
     out.clearRetainingCapacity();
     try c.viewport(.{ .cols = 20, .rows = 3 });

@@ -1087,8 +1087,9 @@ pub const Stream = struct {
     /// is when that much fits.
     waiting: bool = false,
     wanted: u64 = 0,
-    /// The last `next` encoded a snapshot that did not fit.
-    discarded: bool = false,
+    /// The bytes of the snapshot that `next` encoded, whether or not it could
+    /// be sent. The server clears it before each call.
+    encoded: ?u64 = null,
     /// The last frame in a hurry was backfill, so output is next.
     backfilled: bool = false,
     exit_sent: bool = false,
@@ -1283,6 +1284,7 @@ pub const Stream = struct {
                 error.Unavailable => return if (p.status == null) error.SnapshotUnavailable else err,
                 else => return err,
             };
+            self.encoded = self.held();
             // Up to every row the pane holds, so the client's oldest row
             // matches the server's. The pane's scrollback bounds the work, not
             // `max_history_rows`: the pane keeps more than that, and the
@@ -1299,6 +1301,7 @@ pub const Stream = struct {
                 p.allocator,
                 .{ .history = if (self.options.mode == .raw) self.options.history else 0 },
             );
+            self.encoded = self.held();
             self.snap_offset = p.ring.head - self.replay.?.unfinished;
             // A continuation older than the ring cannot be replayed exactly.
             if (self.snap_offset < p.ring.tail) {
@@ -1322,7 +1325,6 @@ pub const Stream = struct {
         if (self.budget()) |b| b.spend(now, self.wanted);
         if (self.wanted > self.room) {
             self.waiting = true;
-            self.discarded = true;
             self.clearSnapshot();
             return error.SnapshotUnavailable;
         }
