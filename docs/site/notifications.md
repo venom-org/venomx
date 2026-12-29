@@ -57,7 +57,7 @@ venomx notify dnd --set on --for 30m                          # do-not-disturb; 
 | `posted_at_ms` | Set by the server: when it was posted, in Unix milliseconds. |
 | `toast` | Set by the server: it shows as a toast. False for `low`, for a muted one, and while do-not-disturb is on unless it is `critical`. |
 | `toast_screen` | Set by the server: the one screen that shows the toast. Absent when no screen was attached; then the first screen that attaches while it is open takes it. |
-| `muted` | Set by the server when a rule muted it (see below); absent otherwise. |
+| `muted` | Set by the server when a rule muted it or notifications are off (see below); absent otherwise. |
 | `read` | Read or not, the same for every screen. |
 | `actions` | Up to 4 `{id, label}` the person may pick (see below); absent when none. Not kept across a restart of the server. |
 | `closed` | Why it closed: `expired`, `dismissed`, `withdrawn`, `action`, `replaced` or `evicted`. A closed notification stays in the history. |
@@ -163,6 +163,21 @@ same rules; with `"off"` it does nothing.
 
 ```json
 { "notify": { "inband": true, "bell": "attention", "limits": { "inband_per_minute": 6 } } }
+```
+
+## Turning notifications off
+
+`"notify": { "enabled": false }`, or the `enabled` row under notifications in
+the [settings](configuration.md), turns notifications off. A post still
+succeeds and the history keeps it, `muted`, but none shows as a toast, is
+counted in the status line or is forwarded: critical ones and those a rule
+forwards included. It applies to posts from then on, without a restart. Panes
+that need you are still marked. To silence all but the critical ones, or
+only for a while, use do-not-disturb.
+
+```sh
+venomx config set --key notify.enabled --value false
+venomx config reload
 ```
 
 ## Do-not-disturb

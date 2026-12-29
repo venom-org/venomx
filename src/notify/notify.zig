@@ -69,6 +69,9 @@ pub fn defaultStyle(u: Urgency) Style {
 
 /// The `.notify` config key.
 pub const Config = struct {
+    /// Off mutes every post, whatever its urgency or the rules say: the
+    /// history keeps it, but it is no toast, not counted and not forwarded.
+    enabled: bool = true,
     /// Notifications kept, open and closed together.
     history: u16 = 256,
     /// Notifications kept per app: a noisy app evicts only its own.
@@ -226,8 +229,8 @@ pub const Notification = struct {
     /// the post); null when no screen was connected, and then the first
     /// screen to attach takes it (`claimToasts`).
     toast_screen: ?[]u8 = null,
-    /// A rule muted it: kept in the history, but no toast, not counted and
-    /// not forwarded.
+    /// A rule, or `notify.enabled` off, muted it: kept in the history, but
+    /// no toast, not counted and not forwarded.
     muted: bool = false,
     /// Monotonic ms of the post, for the TTL.
     posted: i64,
@@ -595,7 +598,7 @@ fn evictees(
     return out.toOwnedSlice(a);
 }
 
-/// What `notify.rules` and do-not-disturb make of a post.
+/// What `notify.enabled`, `notify.rules` and do-not-disturb make of a post.
 const Policy = struct {
     spec: Post,
     toast: bool,
@@ -606,7 +609,8 @@ const Policy = struct {
 
 /// Applies every matching rule to `spec` (matched as it arrived), then
 /// do-not-disturb: with it on, only a critical one shows as a toast or
-/// is forwarded, unless a rule says `forward`.
+/// is forwarded, unless a rule says `forward`. With `notify.enabled` off it
+/// is muted and never forwarded.
 fn policy(p: *Product, spec: Post) Policy {
     const sender = senderPane(p, spec.principal);
     const about: ?*Pane = if (spec.subject) |x| p.pane(x) else sender;
@@ -623,14 +627,15 @@ fn policy(p: *Product, spec: Post) Policy {
     if (e.urgency) |u| out.urgency = u;
     if (e.ttl_ms) |t| out.ttl_ms = t;
     if (e.style) |x| out.style = x;
-    const muted = e.mute orelse false;
+    const off = !p.notify.enabled;
+    const muted = off or (e.mute orelse false);
     const quiet = p.notices.quiet(wallMs()) and
         out.urgency != .critical;
     return .{
         .spec = out,
         .toast = !muted and !quiet and out.urgency != .low,
         .muted = muted,
-        .forward = e.forward orelse if (muted or quiet) false else null,
+        .forward = if (off) false else e.forward orelse if (muted or quiet) false else null,
     };
 }
 

@@ -341,6 +341,11 @@ pub const descriptions = [_]cfg.FieldPolicy{
             "background shows through. Popups and bars keep their fill.",
     },
 
+    .{
+        .key = "notify.enabled",
+        .description = "Show notifications. Off, the history still keeps them, but none shows as " ++
+            "a toast, is counted or is forwarded, critical ones included.",
+    },
     .{ .key = "notify.history", .description = "How many notifications the history keeps." },
     .{
         .key = "notify.history_per_app",

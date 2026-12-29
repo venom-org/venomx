@@ -175,7 +175,8 @@ that it is blocked, marks a pane that has no attention yet) and `sticky`
 (default `false`: focusing a pane clears its attention; `true` keeps it until
 it is cleared on purpose).
 
-**`notify`** sets how notifications are kept and delivered: how many the
+**`notify`** sets how notifications are kept and delivered: whether they show
+at all (`enabled`, default `true`), how many the
 history keeps (`history`, and `history_per_app` so a noisy app evicts only
 its own), how fast each program may post (`limits`), whether a pane's program
 may post with escape sequences (`inband`), what a bell does (`bell`), when
